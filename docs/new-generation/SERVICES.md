@@ -67,7 +67,7 @@
 
 - `cParse.detectLanguage` 语言识别
 - `cParse.structure` 结构访问
-- `cParse.extractTargets` 命令目标 / 调用点提取
+- `cParse.extractTargets` 调用点 / 引用点提取, 供 `c_file_refs`
 - 解析失败不调模型: 回执里带明确信号(未知语言 / 空结构 / 空目标)并提示用模型解析, 由上层决定是否兜底
 
 ## 二、基础能力(组合)
