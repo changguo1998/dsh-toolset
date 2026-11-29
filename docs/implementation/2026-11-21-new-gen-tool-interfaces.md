@@ -160,6 +160,85 @@
      1. `md-table-check`：弃用。
      1. 待定：`output-compress` / `command-template`。
    - 落点：`TOOLS.md` §十 的「无模型工具的包」改为按去向分类；`TOOLS-PACKAGES.md` 的 c-flow 与 TUI 节补吸收关系；`SERVICES-PACKAGES.md` 的 cSync 与 cSpawn 补吸收关系。
+1. 新增包级总览 `docs/new-generation/PACKAGES.md`（2026-11-21，用户裁定）
+   - (a) 保持四篇分工，不新增总览
+   - (b) 把四篇整合成一份包级总览：每章一个包，写明功能 / 服务面 / 模型面 / slash 命令
+   - 选定 **(b)**，逐项：
+     1. 章节按分层排：9 个最底层服务包 → 4 个组合服务包 → 10 个工具面与界面包，共 23 章；模型面工具 18 个（被决策 19 取代：合为 21 章）。
+     1. 只写新代设计，不带现状包与迁移判定；现状内容仍留在 `TOOLS.md` §十 与本文件。
+     1. slash 命令栏只填已知，其余写「无」；命令面尚未规划的事实在引言注明。
+     1. 原四篇暂时保留，用户确认后再删除。
+   - 未定：c-flow 的服务面接口（总览里写「接口待定」）。
+1. 包名与服务名分家（2026-11-21，用户裁定）
+   - (a) 沿用旧口径：包名 = 服务名 = `cSync`
+   - (b) 包名取 kebab（`c-sync`），服务名 camelCase（`cSync`），模型面工具 `c_<对象>_<动作>`；`cSync` 是包提供的服务，不是包名
+   - 选定 **(b)**，逐项：
+     1. 本轮只改 `docs/new-generation/PACKAGES.md` 的章标题与相关表述；其余四篇暂不动，口径后续统一。
+     1. 撞名处理：记忆薄壳工具包与 `c-memory` 服务包撞名、工具咨询包与 `c-tool` 服务包撞名，两个工具薄壳并入同名服务包（模型面记在同一节），包数 23 → 21；模型面工具仍 18 个。
+     1. 版式：一个包提供多个服务面 / 模型面时改嵌套列表，单个条目保持一行。
+1. 包级总览的字段口径（2026-11-21，用户裁定）
+   - (a) 只写功能 / 服务面 / 模型面 / slash 命令四栏
+   - (b) 把「库面」与「包装宿主接口」也按同一层级单列
+   - 选定 **(b)**，逐项：
+     1. 六栏固定顺序：功能 → 服务面 → 库面 → 包装宿主接口 → 模型面 → slash 命令；没有的写「无」。
+     1. 库面 = 经库导出 import 调用的接口：`cTool.register`（c-tool）、`cCommand.register` / `cCommand.completions`（c-command），这两个包的服务面改为「无」。
+     1. 包装宿主接口 = 包装宿主工具并沿用宿主名：只有 c-file 有（`read` / `edit`）。
+     1. 多条目仍按嵌套列表。
+1. c-memory 模型面口径（2026-11-21，用户裁定）
+   - (a) 查询工具把 C 级保持项一起查
+   - (b) 查询只覆盖 G / P / S 三级；C 级只留一个登记 / 撤销工具
+   - 选定 **(b)**：`c_memory_query` 只查 G / P / S；C 级保持项由 `c_memory_retain` 登记 / 撤销，展示走 TUI 的 `cMemory.snapshot`；C 级内容本来就在模型上下文里，不必再查。
+1. cMemory 服务面函数名口径（2026-11-21，用户裁定）
+   - G / P / S 仍用 `read` / `write`（记笔记口径）
+   - C 级改用描述人脑记忆的词，备选 memorize / recall、encode / retrieve、remember / recall、memorize / recall / forget
+   - 选定 **memorize / recall**：`cMemory.memorize` 写 C 级内容（保持），`cMemory.recall` 取 C 级保持项快照给展示层；撤销仍由 memorize 承担，参数与空串语义留 DESIGN。
+   - 范围：只改 `docs/new-generation/PACKAGES.md`；模型面工具名 `c_memory_retain` 不动。
+1. c-memory 模型面工具数（2026-11-21，用户裁定）
+   - 模型面给三个工具：读 G / P / S、写 G / P / S、登记与撤销 C 级
+   - 名称选定 `c_memory_query` / `c_memory_note` / `c_memory_retain`：查询沿用原名，写侧用笔记口径（note），C 级沿用原名
+   - 范围：只改 `docs/new-generation/PACKAGES.md`，模型面工具总数 18 → 19
+1. 规则查看入口（2026-11-21，用户裁定）
+   - (a) 加 slash 命令查看已登记规则
+   - (b) 补只读服务面，展示归 TUI
+   - 选定 **(b)**：`cBoundary` 补 `list`（列出时机 / 注册者 / 顺序）、`cGuide` 补 `list`（列出注入规则）；命令面留到统一规划时再定，不为查看单开命令。
+   - 范围：只改 `docs/new-generation/PACKAGES.md`。
+1. 工具揭示机制的能力口径（2026-11-21，用户裁定）
+   - 逐条核对现状 `tool-consult` 的能力，裁定：
+     1. 关键词检索取消：模型首轮就能拿到工具名与一句话，`c_tool_query` 只按名取全文。
+     1. 初始工具名单保留：保留宿主完整定义，不参与揭示，名单可配。
+     1. 条件工具处理保留：豁免 / 白名单 / 其余静态移除三类。
+     1. 子代理范围保留：只到根代理，或含全部代理。
+     1. 失败整体不接管：注册自检、静态移除、残留任一失败即回退宿主默认并告警一次。
+   - 参数名与细节留 DESIGN，文档只写能力与分工。
+   - 范围：只改 `docs/new-generation/PACKAGES.md` 的 c-tool 章。
+1. 总览的吸收口径（2026-11-21，用户裁定）
+   - 其他四篇里有、`PACKAGES.md` 里没有的内容逐章补齐；四篇在整体过完后标记归档，总览是唯一留存处。
+   - 逐章过时同步补，不等到归档前再补。
+1. 四篇内容并入总览（2026-11-21，用户裁定）
+   - (a) 保留四篇分工，总览只做索引
+   - (b) 把四篇的功能、接口、分工与边界并入 `PACKAGES.md`，保持 21 章六栏结构
+   - 选定 **(b)**：逐章吸收 `SERVICES.md`（接口明细）、`SERVICES-PACKAGES.md`（要做什么 / 后端 / 和宿主的关系 / 不做什么）、`TOOLS.md`（工具目的与分工注）、`TOOLS-PACKAGES.md`（规划 / 不做什么）；现状包名与迁移判定不进总览，随四篇归档保留。
+1. 总览版式改为三组（2026-11-21，用户裁定）
+   - (a) 每章六栏平铺（功能 / 服务面 / 库面 / 包装宿主接口 / 模型面 / slash 命令）
+   - (b) 每章三组：功能边界（做什么 / 不做什么 / 和宿主的关系）、技术方案（后端、存续、定时、组合、分工等按包取用）、接口工具（服务 / 模型 / 库 / 宿主包装 / slash 命令）
+   - 选定 **(b)**，21 章一次改齐；缺项仍写「无」。
+1. 总览补漏项的处置（2026-11-29，用户裁定）
+   - 逐项（对照 2026-11-29 补漏核对：5 条遗漏 + 1 个待定项）：
+     1. 命名沿用规则与「宿主包装不计入工具数」：TUI 工具名称尚未审阅，后议，本轮不加。
+     1. 口径句（服务面划分不涉模型交互 / 单工具与多工具的取舍只属模型面 / 服务面调用形态对齐宿主 `ctx.<服务>.<方法>`）：加入 `PACKAGES.md` 引言。
+     1. 接线机制：前半句（catalog 为包级、模型面查询端经库导出读取）用户问含义，已在对话中说明；2026-11-29 裁定不写进总览（合包后查询端与 catalog 同包，不再需要跨包 import 说明）。后半句（揭示写会话授权，授权状态经 C 级保持）加入 c-tool 章「揭示投递」。
+     1. 分层理由与命名理由（「什么不是」两条、`tool` / `command` 用单数避开宿主 `tools` / `commands`）：不加。
+     1. 规划假设（所需新服务面均已就绪，不以建成与否调整方案）：加入 `PACKAGES.md` 引言。
+     1. c-flow 提供流程选择 / 仲裁：加入 c-flow 章（功能边界与服务栏各一处）。
+   - 范围：只改 `docs/new-generation/PACKAGES.md` 与本文件。
+1. 删除四篇旧规划文档（2026-11-29，用户裁定）
+   - (a) 移入 `docs/archived/` 并加归档说明
+   - (b) 直接删除四篇
+   - (c) 原位保留、只加废弃标记
+   - (d) 逐条修正四篇到与总览一致
+   - 选定 **(b)**：删除 `docs/new-generation/` 的 `SERVICES.md` / `SERVICES-PACKAGES.md` / `TOOLS.md` / `TOOLS-PACKAGES.md`，目录只留 `PACKAGES.md`；现状 41 包 57 个工具的逐项去向与迁移判定只在 git 历史可查。
+   - 连带：`PACKAGES.md` 引言写明四篇已并入并删除、本文件是新代规划唯一现行来源；`docs/BACKLOG.md` 条目改写为已收敛状态、去掉对已删文件的指向；本文件补删除记录与偏差注记。
+   - 附带裁定：接线机制前半句不写进总览。
 
 ## 规划
 
@@ -171,6 +250,8 @@
 - `docs/new-generation/TOOLS-PACKAGES.md`（工具数与新增工具包小节，随决策 9 / 10 / 13 更新）
 - `docs/new-generation/SERVICES.md`（`cParse.extractTargets` 提取口径，随决策 13）
 - `docs/new-generation/SERVICES-PACKAGES.md`（cSync 文件归属与 cParse 提取口径，随决策 13）
+- `docs/new-generation/PACKAGES.md`（包级总览，随决策 18 / 29）
+- 注：上列四篇（`SERVICES.md` / `SERVICES-PACKAGES.md` / `TOOLS.md` / `TOOLS-PACKAGES.md`）已按决策 30 于 2026-11-29 删除，内容并入 `PACKAGES.md`。
 
 明确不做：不改任何包源码与测试；不动 `docs/STATUS.md`。
 
@@ -191,6 +272,21 @@
 - 2026-11-21（偏好存储轮）：按决策 15 改 `TOOLS.md`（§五 注与 `preference_list` 目的）、`TOOLS-PACKAGES.md`（内容分析节规划 / 存储 / 不做什么），本文件补决策 15 与取代标注。
 - 2026-11-21（c-run 定位轮）：按决策 16 改 `TOOLS.md`（§九 目的）、`TOOLS-PACKAGES.md`（c-run 规划与不做什么），本文件补决策 16。
 - 2026-11-21（现状包去向轮）：按决策 17 改 `TOOLS.md`（§十「无模型工具的包」按去向分类）、`TOOLS-PACKAGES.md`（c-flow 补吸收 `flow-arbiter`，TUI 补吸收三包）、`SERVICES-PACKAGES.md`（cSync 吸收 `clock-base`，cSpawn 吸收 `herdr-integration`），本文件补决策 17。
+- 2026-11-21（包级总览轮）：按决策 18 新建 `docs/new-generation/PACKAGES.md`（23 章，每包写功能 / 服务面 / 模型面 / slash 命令；只写新代内容），本文件补决策 18 与计划清单。
+- 2026-11-21（命名与合包轮）：按决策 19 改 `docs/new-generation/PACKAGES.md`——13 个服务包章标题改 kebab（`c-sync` … `c-constrain`），服务面条目保留 camelCase；`c-memory`（记忆薄壳）与 `c-tool`（工具咨询）两章并入同名服务包、模型面记在同一节，23 章 → 21 章；多条目服务面 / 模型面改嵌套列表，单条目保持一行；引言补命名口径与「共 21 个包」。
+- 2026-11-21（字段补齐轮）：按决策 20 改 `docs/new-generation/PACKAGES.md`——六栏齐全（功能 / 服务面 / 库面 / 包装宿主接口 / 模型面 / slash 命令，缺项写「无」）；`cTool.register` 与 `cCommand.register` / `cCommand.completions` 从服务面移到库面，两包服务面改「无」；`c-file` 的包装宿主 `read` / `edit` 单列；引言补字段口径。
+- 2026-11-21（c-memory 口径轮）：按决策 21 改 `docs/new-generation/PACKAGES.md`——`c-memory` 章的功能与模型面收窄为「`c_memory_query` 只查 G / P / S」「`c_memory_retain` 登记 / 撤销 C 级」；模型面工具仍 18 个。
+- 2026-11-21（C 级函数名轮）：按决策 22 改 `docs/new-generation/PACKAGES.md`——`c-memory` 章服务面的 C 级两个函数改名：`cMemory.snapshot` → `cMemory.recall`（取 C 级保持项快照）、`cMemory.retain` → `cMemory.memorize`（写 C 级内容）；G / P / S 的 `read` / `write` 不动。
+- 2026-11-21（模型面三工具轮）：按决策 23 改 `docs/new-generation/PACKAGES.md`——`c-memory` 章模型面加 `c_memory_note`（写 G / P / S），与 `c_memory_query` / `c_memory_retain` 并列；功能行改「读写 G / P / S」；引言工具总数 18 → 19。
+- 2026-11-21（总览补漏轮）：`docs/new-generation/PACKAGES.md` 第 3 章 c-boundary 的功能行补「规则本体与判定逻辑由注册方声明，有具体规则时新建规则包」，与 `SERVICES-PACKAGES.md` 的边界口径一致。
+- 2026-11-21（规则查看轮）：按决策 24 改 `docs/new-generation/PACKAGES.md`——`c-boundary` 服务面补 `cBoundary.list`，`c-guide` 服务面补 `cGuide.list`，两处都是只读列举、供 TUI 展示；slash 命令仍写「无」。
+- 2026-11-21（揭示能力轮）：按决策 25 改 `docs/new-generation/PACKAGES.md` 的 c-tool 章功能行——补「初始工具保留宿主完整定义、不参与揭示」「条件工具三类处理」「管理范围根代理或全部」「任一失败即整体不接管」「不做关键词检索」；模型面仍 `c_tool_query` 按名取。
+- 2026-11-21（事件订阅补齐轮）：按决策 26 改 `docs/new-generation/PACKAGES.md` 的 c-cascade 章功能行——补「宿主缺插件之间的订阅顺序契约」与「不定义具体动作（由上层决定）」「定时唤醒归 cPush，事件只是唤醒来源之一」，对齐 `SERVICES-PACKAGES.md` 的边界口径。
+- 2026-11-21（命令注册补齐轮）：按决策 26 改 `docs/new-generation/PACKAGES.md` 的 c-command 章——功能行补「回调拿到已校验参数、不再见原始字符串」「词法切段经 cParse」「进程内执行、不发模型、不另开执行接口」「宿主只按命令名分发、列表只有 name 与 description、子命令散在 `input.hint`」「不做模型侧工具注册、不实现命令内容与渲染、不改动宿主命令服务」；库面条目注明 `completions` 兼作查结构读口。
+- 2026-11-21（内容集中轮）：按决策 27 重写 `docs/new-generation/PACKAGES.md`（321 行）——功能栏按包改为分项（要做什么 / 后端 / 存续 / 定时 / 组合 / 和宿主的关系 / 不做什么），服务面与库面条目补全用途，模型面工具补目的，工具包补分工与不做什么；仍 21 章、六栏、19 个模型面工具。
+- 2026-11-21（三组版式轮）：按决策 28 重排 `docs/new-generation/PACKAGES.md`（391 行）——每章改为功能边界 / 技术方案 / 接口工具三组；接口工具下按服务 / 模型 / 库 / 宿主包装 / slash 命令分层，缺项写「无」；21 章一次改齐，引言补分组口径。
+- 2026-11-29（补漏处置轮）：按决策 29 改 `docs/new-generation/PACKAGES.md`（391 → 392 行）——引言补「前提」行（规划假设）与命名 / 取向两处口径（对齐宿主 `ctx.<服务>.<方法>`、服务面划分不涉模型交互）；c-tool 章「揭示投递」改为「揭示写会话授权与全文，两者都经 cMemory C 级保持」；c-flow 章功能边界与服务栏各补「流程选择 / 仲裁」。
+- 2026-11-29（四篇删除轮）：按决策 30 删除 `docs/new-generation/` 的 `SERVICES.md` / `SERVICES-PACKAGES.md` / `TOOLS.md` / `TOOLS-PACKAGES.md`（目录只留 `PACKAGES.md`）；`PACKAGES.md` 引言写明四篇已并入并删除、本文件是唯一现行来源；`docs/BACKLOG.md` 条目改写为「已收敛为单篇总览」并去掉对已删文件的指向。
 
 ## 偏差
 
@@ -199,6 +295,16 @@
 - 计划外未改文件：符合。
 - 2026-11-21：决策 12 刚把断链归 `c_file_links`，决策 13 按能力收敛删掉该工具，断链改归 `check:docs`；旧决策原文保留，标注取代关系。
 - 2026-11-21：决策 11 第 6 项（偏好账簿独立存储）被决策 15 取代；现状包的老化 / 退休 / 自动应用门槛在新代不保留。
+- 2026-11-21：决策 19 只落在 `PACKAGES.md`；`SERVICES-PACKAGES.md`（「包名 = 服务名」）与 `TOOLS-PACKAGES.md`（独立的 `c-memory` / `c-tool` 工具包）仍是旧口径，四篇与总览暂不一致，待用户定统一轮次。
+- 2026-11-21：决策 21 只落在 `PACKAGES.md`；`TOOLS.md` §八与 `TOOLS-PACKAGES.md:38` 仍写 `c_memory_query` 查含 C 级保持项，待统一。
+- 2026-11-21：决策 22 只落在 `PACKAGES.md`；`SERVICES.md:34-36`（`cMemory.snapshot` / `cMemory.retain`）、`SERVICES-PACKAGES.md:43` 与 `TOOLS.md:76` / `:90` 的注仍用旧名，待统一。
+- 2026-11-21：决策 23 只落在 `PACKAGES.md`；`TOOLS.md` 目的与 §八（2 个工具、总数 18）、`TOOLS-PACKAGES.md:38`（两个工具）与各项自查仍按 18 计，待统一。
+- 2026-11-21：决策 24 只落在 `PACKAGES.md`；`SERVICES.md` 与 `SERVICES-PACKAGES.md` 尚无 `cBoundary.list` / `cGuide.list`，待统一。
+- 2026-11-21：决策 25 只落在 `PACKAGES.md`；`TOOLS-PACKAGES.md` 的 c-tool 节仍只列 6 条分工，未含初始名单、条件工具、子代理范围与失败回退，待统一。
+- 2026-11-21：决策 27 之后四篇与本文件内容重复；`TOOLS.md` §十（现状判定与迁移映射）与各篇现状对照不进总览，随四篇归档保留，归档时点按用户安排。
+- 2026-11-29：`TOOLS.md:15-16` 的「TUI / preference-analysis 工具沿用现名」与「宿主包装不计入工具数」仍未进总览；TUI 工具名称待审阅，审阅后再定是否补入（preference-analysis 与计数口径一并后议）。
+- 2026-11-29：接线机制前半句（catalog 为包级、模型面查询端经库导出读取）已说明含义，用户裁定不写进总览；本轮不再保留为待定项。
+- 2026-11-29：决策 19 至 25 记的「四篇仍是旧口径、待统一」随决策 30 删除四篇而失效；现状 41 包 57 个工具的逐项去向与迁移判定只在 git 历史可查（提交 `bdfcfcab` 及之前）。
 
 ## 测试与证据
 
@@ -215,6 +321,19 @@
 - 偏好自查：三个工具仍在（`preference_list` / `preference_add` / `preference_remove`）；存储改 cMemory 分级、生命周期永久，新代不再有老化 / 退休 / 自动应用门槛；两篇文档的 §五 与内容分析节口径一致。
 - c-run 自查：定位写明「bash 之外的解释器 + 按目录解析解释器与环境」，与宿主 `bash` 的分工仍在注里；「不做什么」补「不创建虚拟环境、不改动项目环境」；与现状 `script-interpreter` 的主功能一致。
 - 现状包自查：13 个原未覆盖包逐个有去向（吸收 6 / 独立保留 4 / 弃用 1 / 待定 2），`TOOLS.md` §十 与新代三篇文档的吸收关系一致。
+- 包级总览自查：`PACKAGES.md` 共 23 章 = 13 个服务包 + 10 个工具面 / 界面包；模型面 18 个工具与 `TOOLS.md` 一致；每章四栏（功能 / 服务面 / 模型面 / slash 命令）齐全；正文不含现状包与迁移判定（决策 19 后合为 21 章）。
+- 2026-11-21（命名与合包轮）：`mdformat docs/new-generation/PACKAGES.md` → 施加成功；`mdformat --check` → 通过；`pnpm run check:docs` → `✓ check:docs 通过: 129 篇现行 Markdown / 1004 个 .ts, 规则 0 项, 错误 0 / 警告 0`。
+- 命名与合包自查：`PACKAGES.md` 21 章 = 13 个服务包（章标题全 kebab，服务面条目全 `cSync.<方法>` camelCase）+ 8 个工具面 / 界面包；模型面工具仍 18 个（`c-memory` 2 个、`c-tool` 1 个已记在同名服务包节）；多条目服务面 / 模型面 13 处改为嵌套列表，单条目仍写一行。
+- 2026-11-21（字段补齐轮）：`mdformat docs/new-generation/PACKAGES.md` → 施加成功；`mdformat --check` → 通过；`pnpm run check:docs` → `✓ check:docs 通过: 129 篇现行 Markdown / 1004 个 .ts, 规则 0 项, 错误 0 / 警告 0`。
+- 字段自查：21 章六栏各 21 条（功能 / 服务面 / 库面 / 包装宿主接口 / 模型面 / slash 命令）；库面只有 c-tool（1 条）与 c-command（2 条），包装宿主接口只有 c-file（2 条），其余写「无」。
+- 2026-11-21（c-memory 口径轮）：`mdformat docs/new-generation/PACKAGES.md` + `mdformat --check` → 通过；`pnpm run check:docs` → `✓ check:docs 通过: 129 篇现行 Markdown / 1004 个 .ts, 规则 0 项, 错误 0 / 警告 0`；自查：`PACKAGES.md` 的 `c_memory_query` 条目已不含 C 级，`c_memory_retain` 仍为登记 / 撤销 C 级，模型面 2 个工具、总数 18 个不变。
+- 2026-11-21（C 级函数名轮）：`mdformat docs/new-generation/PACKAGES.md` + `mdformat --check` → 通过；`pnpm run check:docs` → `✓ check:docs 通过: 129 篇现行 Markdown / 1004 个 .ts, 规则 0 项, 错误 0 / 警告 0`；自查：`PACKAGES.md` 的 c-memory 章服务面为 `read` / `recall` / `write` / `memorize`，模型面工具名与总数不变。
+- 2026-11-21（模型面三工具轮）：`mdformat docs/new-generation/PACKAGES.md` + `mdformat --check` → 通过；`pnpm run check:docs` → `✓ check:docs 通过: 129 篇现行 Markdown / 1004 个 .ts, 规则 0 项, 错误 0 / 警告 0`；自查：`PACKAGES.md` 模型面条目数为 19（c-file 3 + c-flow 3 + 模式 2 + c-group 1 + preference 3 + TUI 2 + c-tool 1 + c-memory 3 + c-run 1），引言写 19。
+- 2026-11-21（内容集中轮）：`mdformat docs/new-generation/PACKAGES.md` + `mdformat --check` → 通过；`pnpm run check:docs` → `✓ check:docs 通过: 129 篇现行 Markdown / 1004 个 .ts, 规则 0 项, 错误 0 / 警告 0`；覆盖自查：四篇独有表述（`promise 链` / `TTL 租约` / `SQLite 三层库` / `input.hint` / `sessionQuery` / `peer mailbox` / `agents.followup` / `encodeSegment` / `workingDirectory` / `tree-sitter` / `空结构` / `阶段记录` / `只留尾部` / `无老化与退休` / `旁路日志` / `传递闭包`）均已出现在总览；六栏各 21 条，模型面 19 个（嵌套 14 + 单条 5）。
+- 2026-11-21（三组版式轮）：`mdformat docs/new-generation/PACKAGES.md` + `mdformat --check` → 通过；`pnpm run check:docs` → `✓ check:docs 通过: 129 篇现行 Markdown / 1004 个 .ts, 规则 0 项, 错误 0 / 警告 0`；自查：21 章各含功能边界 / 技术方案 / 接口工具三组；接口工具下五个子项各 21 条（服务 / 模型 / 库 / 宿主包装 / slash 命令）；模型面工具仍 19 个（嵌套 14 + 单条 5）。
+- 2026-11-29（补漏处置轮）：`mdformat docs/new-generation/PACKAGES.md` + `mdformat --check` → 通过；本文件 `mdformat` + `--check` → 通过；`pnpm run check:docs` → `✓ check:docs 通过: 129 篇现行 Markdown / 1004 个 .ts, 规则 0 项, 错误 0 / 警告 0`；自查：决策 29 的 6 项处置中 4 项已落（引言 2 处、c-tool 1 处、c-flow 2 处），2 项待定（TUI 工具名称后议、接线机制前半句待答复）；21 章与 19 个模型面工具不变。
+- 2026-11-29（接线前半句裁定）：用户裁定前半句不写进总览，前述「待答复」关闭为「不写」。
+- 2026-11-29（四篇删除轮）：`ls docs/new-generation/` → 只剩 `PACKAGES.md`；`mdformat` 施加于 `PACKAGES.md` 后 `mdformat --check` → 通过（`docs/BACKLOG.md` 按既有风格手工编辑，未格式化）；`pnpm run check:docs` → 通过（篇数随四篇删除减 4）；`git status --porcelain` → 四篇删除、`PACKAGES.md` 未跟踪、`docs/BACKLOG.md` 与本文件修改，无其它改动。
 - `git diff --stat`：`docs/BACKLOG.md` 加四篇 `docs/new-generation/` 文档（TOOLS / TOOLS-PACKAGES / SERVICES / SERVICES-PACKAGES），无源码与测试改动；本文件为新增未跟踪。
 
 ## 收尾
