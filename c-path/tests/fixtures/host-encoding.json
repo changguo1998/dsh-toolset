@@ -1,0 +1,41 @@
+{
+  "source": "recorded from real host: @deepseek-ai/dsh 0.2.2-rc.5, dsh-base profile, sessionPersistence.stat().location.path",
+  "recordedAt": "2026-12-05T23:14:41.124Z",
+  "sessionsRoot": "/sessions",
+  "samples": [
+    {
+      "cwd": "/tmp/c-path-record/project",
+      "hostRelative": "--tmp-c-path-record-project--/record-plain",
+      "sessionId": "record-plain"
+    },
+    {
+      "cwd": "/home/someone/Projects/dsh-toolset/c-path",
+      "hostRelative": "--home-someone-Projects-dsh-toolset-c-path--/record-nested",
+      "sessionId": "record-nested"
+    },
+    {
+      "cwd": "/tmp/c-path-record/中文 目录",
+      "hostRelative": "--tmp-c-path-record-~4E2D~6587~0020~76EE~5F55--/record-non-ascii",
+      "sessionId": "record-non-ascii"
+    },
+    {
+      "cwd": "/",
+      "hostRelative": "--root--/record-root",
+      "sessionId": "record-root"
+    },
+    {
+      "cwd": "/tmp/c-path-record/dir/",
+      "hostRelative": "--tmp-c-path-record-dir---/record-trailing",
+      "sessionId": "record-trailing"
+    },
+    {
+      "cwd": "/tmp/c-path-record/project",
+      "hostRelative": "--tmp-c-path-record-project--/record~0020id~007E~4E2D~6587~002Fx",
+      "sessionId": "record id~中文/x"
+    },
+    {
+      "hostRelative": "_no-cwd/record-no-cwd",
+      "sessionId": "record-no-cwd"
+    }
+  ]
+}
