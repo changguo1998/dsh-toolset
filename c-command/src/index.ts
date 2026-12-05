@@ -1,0 +1,179 @@
+/**
+ * c-command 插件入口（DSH bundle 接入面）。
+ *
+ * 职责：导出命令声明与回执类型（声明方只按结构化类型赋值，不 import 实现细节），装配
+ * 进程内命令目录、服务面 `cCommand` 与宿主命令表 handler，并在 `apply` 里串联各段：
+ * 登记（spec.ts / catalog.ts）→ 词法（parse.ts）→ 路由与派发（route.ts）→ 宿主（host.ts）
+ * → 补全投影（completions.ts）。
+ * 边界：词法单一归属 c-parse，本包不回退简单分词；本包无模型工具、无自有 slash 命令。
+ * 契约见 `docs/new-generation/IMPLEMENTATION.md` 5.0.1 / 5.0.3 / 5.0.5 / 5.6。
+ */
+
+import { Catalog } from "./catalog.ts";
+import { filterCompletions, projectCompletions } from "./completions.ts";
+import { attachToHost, createDiagnostics } from "./host.ts";
+import type { HostCommandInvocation } from "./host.ts";
+import {
+  firstCommandWords,
+  parseCommandLine,
+  parseFailureReceipt,
+  resolveParser,
+} from "./parse.ts";
+import type { Diagnostics } from "./parse.ts";
+import { dispatchCommand, matchRoute } from "./route.ts";
+import { normalizeCommandSpec, SpecError } from "./spec.ts";
+import type {
+  CCommand,
+  CommandResult,
+  CommandSpec,
+  CompletionNode,
+  NormalizedCommand,
+} from "./spec.ts";
+
+/** bundle 条目 id（与 cordis.patch.yml / profile 层一致）。 */
+export const name = "c-command";
+
+/** 服务面挂载声明：其他包经 `ctx.get("cCommand")` 取用。 */
+export const provide = ["cCommand"];
+
+export type {
+  CCommand,
+  CommandResult,
+  CommandSpec,
+  CompletionNode,
+  ExecuteResult,
+  NormalizedCommand,
+  ParamSpec,
+  ParamType,
+  RouteInput,
+  ValidateResult,
+} from "./spec.ts";
+export type { CommandLine, CommandPosition, WordSegment } from "./parse.ts";
+export type {
+  HostCommandDefinition,
+  HostCommandInvocation,
+  HostCommands,
+} from "./host.ts";
+export { SpecError } from "./spec.ts";
+
+/** 把截断与管道提示附到回执文案上；不改回执形状。 */
+function withNotes(
+  receipt: CommandResult,
+  restSegments: number,
+  truncated: boolean,
+): CommandResult {
+  const notes: string[] = [];
+  if (restSegments > 0) notes.push(`管道其后 ${restSegments} 段未执行`);
+  if (truncated) notes.push("词段过多已截断，按已得词段路由");
+  if (notes.length === 0) return receipt;
+  const note = `（提示：${notes.join("；")}）`;
+  if (receipt.kind === "success") {
+    return receipt.text === undefined
+      ? { kind: "success", text: note }
+      : { kind: "success", text: `${receipt.text}${note}` };
+  }
+  return { kind: "error", text: `${receipt.text}${note}` };
+}
+
+/** 造宿主 handler：词法经 c-parse、两路匹配、派发回调，异常一律转回执不冒泡。 */
+function createHandler(
+  resolveCommandLineParser: () => ReturnType<typeof resolveParser>,
+  spec: NormalizedCommand,
+  diagnostics: Diagnostics,
+): (invocation: HostCommandInvocation) => Promise<CommandResult> {
+  return async (invocation) => {
+    let line;
+    try {
+      line = await parseCommandLine(
+        resolveCommandLineParser(),
+        invocation.rawInput,
+      );
+    } catch (error) {
+      return parseFailureReceipt(error, diagnostics);
+    }
+    const { words, restSegments } = firstCommandWords(line);
+    const outcome = matchRoute(spec, words);
+    if (!outcome.ok)
+      return withNotes(outcome.receipt, restSegments, line.truncated);
+    const receipt = await dispatchCommand(outcome.node, {
+      path: outcome.path,
+      params: outcome.params,
+      rawInput: invocation.rawInput,
+      attachments: invocation.attachments ?? [],
+    });
+    return withNotes(receipt, restSegments, line.truncated);
+  };
+}
+
+/** 服务面实现：目录、补全投影与宿主接入。 */
+export class CCommandService implements CCommand {
+  constructor(
+    readonly catalog: Catalog,
+    private readonly ctx: unknown,
+    private readonly diagnostics: Diagnostics,
+  ) {}
+
+  register(spec: CommandSpec): () => void {
+    const normalized = normalizeCommandSpec(spec);
+    if (this.catalog.has(normalized.name)) {
+      throw new SpecError(`命令已登记：${normalized.name}`);
+    }
+    const handler = createHandler(
+      () => resolveParser(this.ctx),
+      normalized,
+      this.diagnostics,
+    );
+    // 先接宿主再落目录：宿主登记失败时回退成空注销函数，register 本身不抛错（PLAN 第 4 节第 8 条）。
+    const disposeHost = attachToHost({
+      ctx: this.ctx,
+      spec: normalized,
+      diagnostics: this.diagnostics,
+      handler,
+    });
+    this.catalog.add({ name: normalized.name, spec: normalized, disposeHost });
+    let disposed = false;
+    return () => {
+      if (disposed) return;
+      disposed = true;
+      this.catalog.remove(normalized.name);
+      disposeHost();
+    };
+  }
+
+  completions(prefix?: string): readonly CompletionNode[] {
+    const roots = this.catalog
+      .entries()
+      .map((entry) => projectCompletions(entry.spec));
+    return filterCompletions(roots, prefix);
+  }
+}
+
+/** 挂载：把服务面挂到 ctx（cordis `provide`）；极简 ctx 无 `provide` 时退回直接属性挂载。 */
+export function apply(ctx: unknown): void {
+  if (ctx === null || typeof ctx !== "object") {
+    process.stderr.write(
+      "[c-command] warn: ctx 无 provide，服务面 cCommand 未注册\n",
+    );
+    return;
+  }
+  const service = new CCommandService(new Catalog(), ctx, createDiagnostics());
+  const c = ctx as Record<string, unknown>;
+  const provideFn = c["provide"];
+  if (typeof provideFn === "function") {
+    try {
+      provideFn.call(ctx, "cCommand", service);
+    } catch (error) {
+      process.stderr.write(
+        `[c-command] warn: 服务面注册失败：${String(error)}\n`,
+      );
+    }
+    return;
+  }
+  try {
+    c["cCommand"] = service;
+  } catch (error) {
+    process.stderr.write(
+      `[c-command] warn: 服务面注册失败：${String(error)}\n`,
+    );
+  }
+}
