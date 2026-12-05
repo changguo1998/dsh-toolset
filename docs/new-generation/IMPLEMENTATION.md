@@ -228,7 +228,7 @@
   - `subscribe`: 订阅事件。
     - 事件名: 订阅的事件。
     - 类别: notify / hook。
-    - 回调: notify 收事件载荷; hook 收载荷与 next, 可返回改写后的载荷。
+    - 回调: notify 收事件载荷; hook 收宿主实参与 `next`, 返回宿主判定对象(第 13 至 16 行的 `PreStepDecision` / `ApprovalOutcome` / `PreToolDecision` / `PostToolDecision`), 本包原样交回, 不改载荷、不改判定。
     - 事件载荷: 字段以宿主事件定义为准, 见 `docs/host/DSH-CTX-API.md`。
     - 置前(可选): hook 注册时置前, 对应宿主 `prepend`。
     - 返回: 注销函数。
@@ -354,6 +354,13 @@
     - 环境变量(可选): 追加到执行环境。
     - 超时(可选): 执行上限。
     - 返回: 标准输出、标准错误、退出码、可选截断标记与可选溢写路径。
+
+批次 1 参数增补(实现期回写, 2026-12-05; 方法名与工具名未变, 只补参数与返回字段):
+
+1. `cParse.structure` 返回增 `reason?`(`grammar-unavailable` / `parse-error` / `unknown-language` / `empty-input` / `read-error`)与 `commands?`(命令位 `{ word, depth, source }`); `extractTargets` 返回增 `reason?`, `targets[]` 增 `path?`; 结构节点增可选 `level` / `href` / `lang` / `path` / `value`。
+2. `cSync.register` 增 `capacity?`(仅队列, 号位上限, 缺省 1); `exclusive` 增 `waitMs?`(等锁上限, 缺省 2000); `allocate` 未取到时经错误对象 `code` 表述(`timeout` / `closed` / `invalid` / `unavailable`), 返回仍是号码列表; 配置增 `retryIntervalMs` / `pollIntervalMs`。
+3. `cBoundary` 的上下文增 `stage` / `agent` / `session` / `turn` / `step` / `approval` / `result` 字段(取不到的省略); `list` 返回项增 `kind` 判别位, 判别面订阅失败时追加 `face-unavailable` 报告项; `order` 在每个时机链内从 1 起算。
+4. `cCommand.register` 的声明增 `definitionId` / `attachments` / `recordInput` 三个可选字段, 对应宿主 `CommandDefinition` 的同名字段。
 
 c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.0.2, 命令见 5.0.3; `preference-analysis` 本分支仅骨架。上面的服务方法与参数为当前草案; 类型与字段设计由各包在 `src/index.ts` 与 `PLAN.md` 定稿, 本文不展开。
 
@@ -593,19 +600,21 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 | 5    | `step/end`           | notify | c-guide(边界节点)                             |
 | 6    | `user/message`       | notify | c-guide(文本节点) / preference-analysis(暂缓) |
 | 7    | `assistant/message`  | notify | c-guide(文本节点)                             |
-| 8    | `tool/call`          | notify | c-guide(文本节点) / c-boundary(上下文)        |
+| 8    | `tool/call`          | notify | c-guide(文本节点)                             |
 | 9    | `tool/result`        | notify | c-guide(文本节点)                             |
 | 10   | `compaction/end`     | notify | c-memory(保持位)                              |
 | 11   | `approval/asked`     | notify | —                                             |
 | 12   | `approval/decided`   | notify | —                                             |
 | 13   | `agent/pre-step`     | hook   | c-memory(保持位) / TUI(直连)                  |
-| 14   | `approval/request`   | hook   | TUI(直连) / c-boundary                        |
-| 15   | `tools/pre-execute`  | hook   | c-boundary                                    |
-| 16   | `tools/post-execute` | hook   | c-boundary                                    |
+| 14   | `approval/request`   | hook   | TUI(直连)                                     |
+| 15   | `tools/pre-execute`  | hook   | —                                             |
+| 16   | `tools/post-execute` | hook   | —                                             |
 | 17   | `session/disposed`   | notify | c-flow / TUI(直连, 清理)                      |
 | 18   | `developer/message`  | notify | —                                             |
 
 第 1、17 为宿主 context 事件; 第 13 至 16 为 agent / 工具链 waterfall; 其余为 session/event。边界节点指 `session/created` / `turn/start` / `step/start` / `step/end`; 文本节点指 `user/message` / `assistant/message` / `tool/call` / `tool/result`。现状直连不逐行列明, 旧包订阅只作事件存在佐证, 不进入新代。`preference-analysis` 新代只消费 `user/message`(本分支暂缓, 骨架不订阅); `session/disposed` 由 c-flow / TUI 做清理; `developer/message` 新代无消费者, 只为订阅面完整保留。消费方列为空不表示事件无效, 不为凑消费方新增依赖。TUI 的会话 / 回合 / 工具事件经宿主 `session/event` 聚合流消费, 审批与 `agent/pre-step` 等 context 事件直连; 表中 TUI 只在直连的 context 事件行标 `直连`, 不逐行重复会话事件。
+
+补充口径(批次 1 定稿): c-boundary 不经本包 —— 它按 5.3 直接订阅宿主 `tool/call` 会话事件与 `tools/pre-execute` / `tools/post-execute` / `approval/request` 三个钩子, 故第 8、15、16 行的消费方列不列它, 第 14 行只留 TUI(直连)。第 3 行的 12 个会话事件名在宿主侧不是独立 ctx 事件, 订阅方经 `session/event` 按 `event.type` 精确匹配分派, 实参 `(session, event)`; 第 1、2 行为两个独立 context 事件, 实参 `(session)`; 第 4 至 7 行各对应一个 waterfall 通道。hook 的返回值是宿主判定对象, 不是载荷改写, 本包原样交回、不改判定; 表外事件名与类别不符在注册期拒绝并告警一次。
 
 - 依赖: 宿主事件。
 - 参考: 现状各包自行订阅的写法(分散在 `rule-engine` / `pin-note` / `cache-hit-monitor`); 新代收敛为一处。

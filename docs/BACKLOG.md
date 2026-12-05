@@ -12,7 +12,7 @@
 
 ## 1. 已完成索引
 
-新代（21 包）重建中，**尚无已完成项**：进度以 `docs/new-generation/IMPLEMENTATION.md` 第 4 节的批次表与各包 `PLAN.md` / `TASKS.md` 为准；各批次通过后在对应条目记录。
+新代（21 包）重建中：批次 0「工程骨架」已通过（2026-12-05，提交 `724af742`，追踪文档 `docs/implementation/2026-12-05-new-gen-batch0.md`）；其余批次进度以 `docs/new-generation/IMPLEMENTATION.md` 第 4 节的批次表与各包 `PLAN.md` / `TASKS.md` 为准，各批次通过后在此记录。
 
 旧代（41 包）的完成索引已整体归档：`docs/archived/2026-12-05-backlog-old-gen-index.md`（含旧包名、旧计数与旧验收结论，只作历史对照，不再是现状来源）。旧代状态表归档见 `docs/archived/2026-12-05-status-old-gen-snapshot.md`；旧代复用审计归档见 `docs/archived/2026-12-05-architecture-reuse-old-gen-snapshot.md`。
 
@@ -20,7 +20,7 @@
 
 > 顺序依据：**修复类置顶 → 依赖链 → 工作量升序**（2026-11-03 用户裁定重排并重新编号, 取代 2026-10-18 的「修复类优先 → 依赖深度升序 → 工作量升序」; 组内先看前置关系, 有前置项排在各自前置之后, 再按工作量升序）；同工时任「缺陷优先于行为改动 → 高优先级优先 → 保持原相对顺序」。前置关系另写在各条行内；模块级条目在跨层引用时写明文件路径（如 `<包名>/docs/BACKLOG.md`）。优先级：P0 > P1 > P2 > P3。
 
-- **新代实现 批次 0: 工程骨架**〔进行中: 2026-12-05〕（登记 2026-12-05）：按 `docs/new-generation/IMPLEMENTATION.md` 第 2 节, 在工作树 `.worktree/new-gen`(分支 `next`) 内做骨架 —— 装依赖、删现状 41 个包、清单与脚本改到 21 包口径(新增 `scripts/pkg-order.sh` 按 `@dsh-toolset/*` 依赖拓扑排序构建序)、删 `--take-over-title` 标题接管逻辑、旧 e2e 用例与注入审计脚本一并移除, 根 `README.md` / `README.zh.md` / `AGENTS.md` / `docs/PACKAGES.md` / `docs/DEVELOPMENT.md` 与 `profiles/example` 改到 21 包; 21 个包目录不在本批创建 → P1 → 来源：用户 2026-12-05 会话指令（按方案继续, 先做完批次 0）。追踪文档 `docs/implementation/2026-12-05-new-gen-batch0.md`。
+- **新代实现 批次 1: 底座甲**〔进行中: 2026-12-05〕（登记 2026-12-05）：按 `docs/new-generation/IMPLEMENTATION.md` 第 3 节与第 4 节批次表第 1 行, 在工作树 `.worktree/new-gen`(分支 `next`) 内建 `c-parse` / `c-command` / `c-path` / `c-cascade` / `c-boundary` / `c-sync` 六个包: 每包先写 `PLAN.md` 与 `TASKS.md`(先经审阅通过再动代码), 再实现 `src/` 与 `tests/` 并登记 cordis bundle; 构建与联调按 `c-parse` → `c-command` → `c-sync` 三波, 同批引用先交桩再替换真实实现 → P1 → 来源：用户 2026-12-05 会话指令（开始批次 1）。追踪文档 `docs/implementation/2026-12-05-new-gen-batch1.md`。
 
 - **新代规划: 模型面工具清单同构与逐包核定**〔进行中: 2026-11-21〕（登记 2026-11-21）：新代规划原为四篇（服务面 / 服务面包 / 模型面 / 模型面包）, 形态与口径不一, 且未逐包核对现状 41 个包的模型面工具归属 → 已按用户裁定收敛为单篇包级总览 `docs/new-generation/PACKAGES.md`（21 个包, 每包按功能边界 / 技术方案 / 接口工具三组; 模型面工具 19 个）, 原四篇内容并入后已删除（现状 41 包 57 个工具的逐项去向与迁移判定只在 git 历史可查, 提交 `bdfcfcab` 及之前）→ P1 → 来源：用户 2026-11-21 会话指令（先补全接口, 后裁定格式对齐, 再逐包核定）。
 
