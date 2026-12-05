@@ -8,7 +8,7 @@
     "build": "TEST_SCRIPT=build sh scripts/test-parallel.sh",
     "test": "sh scripts/test-parallel.sh",
     "test:integration": "TEST_SCRIPT=test:integration sh scripts/test-parallel.sh",
-    "test:e2e": "node --experimental-transform-types --test --test-force-exit --test-concurrency=4 'e2e/*.test.ts'",
+    "test:e2e": "sh scripts/test-e2e.sh",
     "test:e2e:tui": "TEST_SCRIPT=test:e2e sh scripts/test-parallel.sh TUI",
     "test:coverage": "node dev/coverage/collect.mjs && node dev/coverage/report.mjs",
     "check:docs": "node dev/standard/index.mjs",

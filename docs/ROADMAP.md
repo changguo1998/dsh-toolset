@@ -7,42 +7,43 @@
 ## 1. 定位与边界
 
 - 本仓是 DSH 的**进程内集成插件集**加一套自带终端界面（TUI）：能力在本机单用户、进程内生效，经 cordis 服务面与宿主交互。
-- 现有基座：41 个包（TUI 与 40 个插件，含任务引擎、知识库、规则注入、代码地图、文件摘要、符号规范、会话通道、Markdown 结构 / 文档地图、模板体系等）；集成契约以各包 `cordis.patch.yml` + `package.json` 的 `dsh.bundle` 为准，包与能力清单见根 `README.md`「组成」。
-- 边界（沿用既有裁定）：不做跨机传输、不复用系统 Redis、不做离线消息队列、不引入**进程外**常驻守护（进程内定时投递由 `background-daemon` 承担）；需要时先在 `docs/BACKLOG.md` 立项讨论。
+- 现有基座：本仓 21 个包 = TUI 与 20 个插件（新代按批次从空树重建，分层为底座甲 / 底座乙 / 组合与执行 / 流程 / 固定模式 / 工具面 / 业务级，见 `docs/new-generation/IMPLEMENTATION.md` 第 3 节；包与能力清单见 `docs/PACKAGES.md`）。集成契约以各包 `cordis.patch.yml` + `package.json` 的 `dsh.bundle` 为准。
+- 边界（沿用既有裁定）：不做跨机传输、不复用系统 Redis、不做离线消息队列、不引入**进程外**常驻守护（进程内定时投递由 c-sync 的定时资源与 c-push 承担）；需要时先在 `docs/BACKLOG.md` 立项讨论。
 
 ## 2. 方向
 
-> 依据一律用**文档路径**引用（`docs/BACKLOG.md` 的 `#n` 随整理重编，不作跨引用）；已完成项的完成记录见 `docs/BACKLOG.md` §1 索引与各层 `docs/archived/`。
+> 依据一律用**文档路径**引用（`docs/BACKLOG.md` 的 `#n` 随整理重编，不作跨引用）；已完成项的完成记录见各层 `docs/archived/`。
+> 旧代（41 包）的方向进度快照已归档：`docs/archived/2026-12-05-roadmap-old-gen-progress.md`。下列判据是**新代目标**，落地情况随批次在 `docs/BACKLOG.md` 记录，不在本节写进度。
 
 ### A. 工作流能力成为一等公民
 
 - **目标**：把「多步 / 多角色 / 可复用」的工作流，从临时编排变成可声明、可复用、可观测的能力。
-- **判据**：模板族可声明并复用（**已落地**：`/playbook` 统一入口 + 五族模板，见 `command-template/README.md`）；命令模板可组合（pre-steps / chain / best-of-N，已支持）；每步可指定模型并记账用量（模型覆盖 + 叶子 `executor` 的 `subagent` / `workflow` / `command` 后端与用量标注**已落地**，见追踪文档 `docs/archived/2026-10-02-task-engine-usage-metric.md`）；需要时能隔离执行（git worktree，**已落地**：`task-engine/README.md`「执行后端与隔离」、追踪文档 `docs/archived/2026-10-02-executor-worktree-isolation.md`）；流程可声明并按序执行（**已落地**：流程定义插件 `flow-track` / `plan-mode` + task-engine 节点基础工具——顺序强制、编程建树、当前节点推送，流程选择由 `flow-arbiter` 仲裁，见追踪文档 `docs/archived/2026-11-15-task-engine-template-framework.md`）。
-- **边界**（2026-09-30 决策）：执行机制（并发 / 隔离 / 模型路由 / 计量）复用宿主 `workflow` / `subagents` / `llm` / `token-meter`；本仓只补「不变量与声明」——task-engine 自研帧栈、拆解门禁、验收与事件溯源，模板负责入口与内容，叶子用 `executor` 声明执行后端（见 `task-engine/README.md`「边界与外包」）。
+- **判据**：流程结构可声明并按阶段顺序推进（c-flow 的任务树 + 阶段门禁）；节点验收由引擎按声明的验收命令自动执行；固定分解模式可复用（三段 `plan` / 八段 `pipeline8`）；需要时能按节点指定执行后端（command 经 c-run，subagent / workflow 经宿主面）；拆解出的任务可机械验证。
+- **依据**：`docs/new-generation/IMPLEMENTATION.md` §5.15–5.17（c-flow 与两个固定模式）。
 
 ### B. 会话之间可协作
 
-- **目标**：多个 dsh 会话能互发消息、委托任务、同步状态，并在界面里可读。
-- **判据**：消息通道可用（已落地）；会话别名支持可读寻址；委托-回收具备任务语义；插件状态可跨会话共享；界面能显示别名。
-- **依据**：`session-channel/README.md`、`session-channel/docs/DESIGN.md`；追踪文档 `docs/archived/2026-09-29-cross-session-intercom.md`、`docs/archived/2026-09-30-cross-session-delegation.md`、`session-channel/docs/archived/2026-09-29-shared-kv.md`。
+- **目标**：多个 dsh 会话能互发消息、被作为成员编组、同步状态，并在界面里可读。
+- **判据**：跨会话共享资源与别名可登记与寻址（c-sync）；消息可收发（c-channel）；成员可建组、发指令并结算（c-group）；常驻会话可拉起与退出（c-spawn）；界面能显示在线会话与别名（TUI 的 `lived-sessions`）。
+- **依据**：`docs/new-generation/IMPLEMENTATION.md` §5.1 / §5.7 / §5.10 / §5.18。
 
 ### C. 会话资产自动沉淀
 
-- **目标**：会话过程里的决策、结论与工具结果自动进入知识库，并被巩固与淘汰。
-- **判据**：事件入库具备过滤 / 去重 / 容量 / 隐私边界；记忆能自动提升、合并相似项、淘汰陈旧项。
-- **依据**：`memory-base/README.md`、`memory-base/docs/DESIGN.md`、追踪文档 `docs/archived/2026-10-02-knowledge-events-and-memory-consolidation.md`。
+- **目标**：会话过程中值得留下的内容进入分层记忆，并被后续会话与流程复用。
+- **判据**：全局 / 项目 / 会话 / 上下文四级记忆可读写（c-memory）；工具全文的按需揭示与上下文保持走同一套保持位（c-tool + c-memory）；上下文与用量可分桶查看（TUI 的 `stats` / `usage` / `context`）。
+- **依据**：`docs/new-generation/IMPLEMENTATION.md` §5.2 / §5.4 / §5.21。
 
 ### D. 宿主演进与文档资产
 
-- **目标**：宿主演进（新版本、新契约）能被稳定跟进；调研结论沉淀为可复用文档；宿主能力按需接成插件（如 PDF / 文档结构视图）。
-- **判据**：升级后有复核机制与记录（`docs/host/`）；规划文档分工明确（方向在本文、进度在 BACKLOG）；宿主能力接入有明确取舍（对照表见 `docs/ARCHITECTURE-REUSE.md`）。
-- **依据**：`docs/host/HOST-UPGRADE-*.md`、`docs/ARCHITECTURE-REUSE.md`、`docs/BACKLOG.md` §1 索引。
+- **目标**：宿主演进（新版本、新契约）能被稳定跟进；调研结论沉淀为可复用文档；宿主能力按需接成插件。
+- **判据**：升级后有复核机制与记录（`docs/host/`）；规划文档分工明确（方向在本文、需求与接口在 `docs/new-generation/`、进度在 BACKLOG）；宿主能力接入有明确取舍（写进对应包 `DESIGN.md` / `README.md`）。
+- **依据**：`docs/host/HOST-UPGRADE-*.md`、`docs/PACKAGES.md`、`docs/new-generation/IMPLEMENTATION.md` 第 3 节。
 
 ### E. 界面与输出规范
 
 - **目标**：界面体验与模型输出规范收敛到「确定、可预期」。
-- **判据**：符号规范在会话开始即生效（推荐白名单 + 使用标准），且不误伤代码段与引用示例；会话标题随工作进展保持贴切。
-- **依据**：`symbol-normalizer/README.md`（规则表）、`session-title-cutoff/README.md`。
+- **判据**：符号规范在会话开始即生效且不误伤代码段与引用示例（由 `dev/standard` 守仓库内文档，会话内提示由规则通道承担）；会话标题由 TUI 自带的唯一 provider 承担；术语口径由 `docs/GLOSSARY.md` 与检查器统一守护。
+- **依据**：`dev/standard/README.md`、`docs/GLOSSARY.md`、`docs/new-generation/IMPLEMENTATION.md` §5.21。
 
 ## 3. 当前非目标
 

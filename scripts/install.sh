@@ -31,7 +31,6 @@ skip_dsh=0
 skip_build=0
 force=0
 sync=0
-take_over_title=0
 dry_run=0
 skip_verify=0
 
@@ -39,9 +38,9 @@ repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 profile_asset_dir="$repo_root/profiles/example"
 # 插件清单（canonical_pkgs）：集合与根 package.json 的 check/build 链一致，顺序与
 # scripts/test-parallel.sh 的 default_pkgs 同序（scripts/test-install.sh 有校验）。
-# `clock-base` 置首：它注册服务 `clock`，要排在消费方（TUI / session-channel / background-daemon /
-# metric-loop）之前激活，否则消费方启动时读不到服务（会回落各自的进程内定时器）。
-canonical_pkgs="clock-base shell-parse tool-surface TUI herdr-integration herdr-use memory-base task-engine ast-tools md-logic md-map fs-digest goal-contract hash-edit metric-loop output-compress security-guard code-map context-report rule-engine behavior-correction symbol-normalizer session-channel session-title-cutoff command-template md-table-check auto-approve background-daemon preference-analysis session-paths script-interpreter agent-group coagent tool-consult escalation-hint term-check pin-note flow-track cache-hit-monitor plan-mode flow-arbiter"
+# 顺序即激活序，按 IMPLEMENTATION.md 第 3 节的层序排，层内按依赖先后；构建序不依赖本顺序，
+# 由 scripts/pkg-order.sh 按各包 package.json 的 `@dsh-toolset/*` 依赖拓扑分波。
+canonical_pkgs="c-parse c-command c-path c-cascade c-boundary c-sync c-tool c-memory c-spawn c-constrain c-run c-channel c-guide c-push c-flow c-flow-plan c-flow-pipeline8 c-file c-group preference-analysis TUI"
 usage() {
     cat << 'EOF'
 用法：scripts/install.sh [选项]
@@ -60,12 +59,7 @@ usage() {
   --force               覆盖已存在的 profile 配置文件（内容有变化时才写入并备份）
   --sync                更新已存在的 profile：本仓库插件按**当前选择集**刷新（选择集变小则
                         移除已不在选择集的本仓库依赖 / bundle），非本仓库条目保留，再跑
-                        pnpm install；不改写 cordis.patch.yml 的标题 provider 配置（见下）
-  --take-over-title     与 --sync 同用：禁用 profile patch 里活跃的官方 all-prompts 标题
-                        provider 条目，并把其 provider/model 复制给本仓库的
-                        session-title-cutoff（宿主只允许一个标题 provider；不带本开关只提示、
-                        不改 patch）。以 patch 内容为准：缺则补、取值失败下次重试；撤销 = 删除
-                        patch 里以「# install.sh generated: title-takeover-」开头的生成区
+                        pnpm install；不改写 cordis.patch.yml
   --dry-run             只打印将要执行的操作，不落盘
   --skip-verify         跳过收尾自检（dsh --profile <name> --dump-config；无 dsh / CI 场景）
   -h, --help            显示本帮助
@@ -111,7 +105,7 @@ is_bundle() {
 }
 # 子包依赖是否就绪：node_modules 存在，且 package.json 里声明的每条 link: 依赖都已落到
 # node_modules/<name>。只看目录存在会把旧装误判成已装——npm 时期留下的 node_modules 里没有
-# 后来才加进清单的 link: 链接（`@dsh-toolset/clock-base` 等），编译随即报 TS2307。
+# 后来才加进清单的 link: 链接（`@dsh-toolset/*` 等），编译随即报 TS2307。
 deps_ready() { # deps_ready <包目录名>：就绪返回 0，未就绪时把缺的项打到 stdout 供调用方提示
     check_deps_dir="$repo_root/$1"
     if [ ! -d "$check_deps_dir/node_modules" ]; then
@@ -223,10 +217,6 @@ while [ $# -gt 0 ]; do
             sync=1
             shift
             ;;
-        --take-over-title)
-            take_over_title=1
-            shift
-            ;;
         --dry-run)
             dry_run=1
             shift
@@ -254,13 +244,10 @@ if [ "$enable_test_profile" = 1 ]; then
     check_name "$test_profile" "伴随 profile 名"
     [ "$test_profile" != "$profile_name" ] || die "伴随 profile 名不能与主 profile 相同：$test_profile（用 --profile-test 换一个，或 --no-test-profile 关掉）"
 fi
-if [ "$take_over_title" = 1 ] && [ "$sync" != 1 ]; then
-    die "--take-over-title 需要与 --sync 一起用（它更新已存在的 profile 的 cordis.patch.yml）"
-fi
 if [ "$sync" = 1 ] && [ "$force" = 1 ]; then
-    die "『--sync --force』组合不支持：清单按 --sync 合并、资产文件按 --force 覆盖，语义不一致；且 --force 会用示例 patch 覆盖 cordis.patch.yml（本脚本生成的标题接管生成区一并丢失，示例里官方行是注释 → 之后无法自动重建），并重渲染 package.json（用户自加的依赖与额外 bundle 丢失）。二选一：
-    a) 只更新挂载、保留 patch 与自加项：sh scripts/install.sh --sync [--take-over-title]
-    b) 确认重置资产：先备份 profile 的 cordis.patch.yml 与 package.json（覆盖前本脚本也会留 .bak），再单独跑 sh scripts/install.sh --force（不带 --sync）；重置后恢复接管 = 用 .bak 恢复 patch，或重挂官方行（依赖 + insert 行）后再跑 --sync --take-over-title"
+    die "『--sync --force』组合不支持：清单按 --sync 合并、资产文件按 --force 覆盖，语义不一致；且 --force 会用示例 patch 覆盖 cordis.patch.yml、重渲染 package.json（用户自加的依赖与额外 bundle 丢失）。二选一：
+    a) 只更新挂载、保留 patch 与自加项：sh scripts/install.sh --sync
+    b) 确认重置资产：先备份 profile 的 cordis.patch.yml 与 package.json（覆盖前本脚本也会留 .bak），再单独跑 sh scripts/install.sh --force（不带 --sync）；重置后恢复自加项 = 用 .bak 恢复 patch 与清单"
 fi
 dsh_home="${DSH_HOME:-$HOME/.dsh}"
 
@@ -414,21 +401,15 @@ else
             run_in "$repo_root/$d" pnpm install --ignore-workspace
         fi
     done
-    # 构建并行。跨包源码依赖只有两处（code-map → ast-tools、md-map → md-logic），
-    # 依赖方放到第二批，保证全新环境（dist/ 尚不存在）也能一次构建成功。
+    # 构建并行。构建序按各包 package.json 的 `@dsh-toolset/*` 依赖拓扑分波
+    # （scripts/pkg-order.sh，与 scripts/test-parallel.sh 同口径），前一波建完再建下一波，
+    # 保证全新环境（dist/ 尚不存在）也能一次构建成功；包名不写死在本脚本里。
     if [ "$dry_run" = 1 ]; then
         for d in $final; do
             run_in "$repo_root/$d" pnpm run build
         done
     else
-        phase1=""
-        phase2=""
-        for d in $final; do
-            case "$d" in
-                code-map | md-map) phase2="$phase2 $d" ;;
-                *) phase1="$phase1 $d" ;;
-            esac
-        done
+        build_waves="$(sh "$repo_root/scripts/pkg-order.sh" $final)" || die "计算构建序失败（scripts/pkg-order.sh）"
         build_jobs="${BUILD_JOBS:-$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 4)}"
         build_runner="${BUILD_RUNNER:-auto}"
         case "$build_runner" in
@@ -491,8 +472,11 @@ EOS
                 done
             fi
         }
-        run_build_batch "$phase1"
-        run_build_batch "$phase2"
+        printf '%s\n' "$build_waves" > "$build_log_dir/waves"
+        while IFS= read -r wave; do
+            [ -n "$wave" ] || continue
+            run_build_batch "$wave"
+        done < "$build_log_dir/waves"
         failed=""
         for d in $final; do
             safe=$(printf '%s' "$d" | tr '/.' '__')
@@ -728,8 +712,8 @@ process.exit(stripped === fs.readFileSync(asset, "utf8") ? 0 : 1);
         continue
     fi
     if [ -f "$target" ] && [ "$force" = 1 ] &&
-        grep -q -E '^# install\.sh (generated: title-takeover|title-takeover (route )?marker v1)' "$target"; then
-        warn "--force 将用示例文件覆盖 $target：其中的标题接管生成区 / 标记会丢失（覆盖前会备份，恢复用 .bak；之后可重跑 --sync --take-over-title 重建）"
+        grep -q -E '^# install\.sh (generated: hmr-root-(begin|end)|generated: overrides-(begin|end))' "$target"; then
+        warn "--force 将用示例文件覆盖 $target：其中的生成区（hmr / overrides）会丢失（覆盖前会备份，恢复用 .bak；重跑 --sync 或 --force 会按当前选择集重建）"
     fi
     backup "$target"
     run cp "$profile_asset_dir/$asset" "$target"
@@ -737,8 +721,8 @@ process.exit(stripped === fs.readFileSync(asset, "utf8") ? 0 : 1);
     [ "$asset" = pnpm-workspace.yaml ] && ws_copied=1
 done
 # ── profile overrides 生成区（copy 模式）────────────────────────────────────
-# copy 模式把包落成 `file:` 快照副本；pnpm 解析副本里嵌套的 `link:../clock-base` 时按
-# **消费方目录**（profile）算相对路径，于是指向 `~/.dsh/profiles/clock-base`（不存在），
+# copy 模式把包落成 `file:` 快照副本；pnpm 解析副本里嵌套的 `link:../<同层包>` 时按
+# **消费方目录**（profile）算相对路径，于是指向 `~/.dsh/profiles/<同层包>`（不存在），
 # 每次装 profile 都刷一串 `[WARN] Installing a dependency from a non-existent directory: ...`，
 # 并在 `.pnpm/<包>/node_modules/@dsh-toolset/` 下留悬空链接。这里把被嵌套引用的
 # `@dsh-toolset/*` 用 overrides 重写成指向仓库的绝对路径（pnpm 11 起 overrides 只认
@@ -881,16 +865,7 @@ process.stdout.write(out.join("\n").replace(/\n*$/, "\n"));
         esac
     fi
 fi
-# --sync：标题 provider 接管是**显式开关**（--take-over-title）。
-# 文本判据分不清「宿主挂载的行」与「用户自己 insert 的行」，故 --sync 单独**绝不改写** patch
-# （只按内容提示）；带开关时才维护**本脚本的生成区**——判定全部以 patch 内容为准：命中条目按
-# 官方包名匹配（token 边界）、禁用态按条目 id + `disabled: true` 认、生成区按 sentinel 注释认；
-# 缺则补、取值失败只 warn 留待重试；**删除生成区 = 放弃接管**。
-# 注：--dump-default-config 不是只读判据（会物化 profile 派生文件），故不用它做判据。
 patch_file="$pdir/cordis.patch.yml"
-title_official_key="dsh-session-title-all-prompts-llm"
-title_disable_sentinel="# install.sh generated: title-takeover-disable v1"
-title_route_sentinel="# install.sh generated: title-takeover-route v1"
 
 # ── hmr 生成区（主 / 伴随 profile 分形态）───────────────────────────────────
 # 主 profile（默认 copy 快照，file: 依赖）写入「配置热重载版」：启用 hmr 但只监听
@@ -992,233 +967,12 @@ process.stdout.write(out.join("\n").replace(/\n*$/, "\n"));
             ;;
     esac
 fi
-if [ "$sync" = 1 ] && [ -f "$patch_file" ]; then
-    # 结构化读取（node；只读）：`id <id> <行>` / `disabled <id>` / `value <p> <m>` / `route <p> <m>` /
-    # `generated-disable <id> <行>` / `generated-route <行>` / `legacy-marker`。
-    # 取值一律白名单清洗（剥成对引号 / 去行内注释；含空格或非法字符视为取不到）。
-    title_state="$(
-        node -e '
-const fs = require("fs");
-const [file, key] = process.argv.slice(1);
-const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
-const active = (s) => !/^\s*#/.test(s);
-const clean = (v) => {
-  let t = (v == null ? "" : v).trim();
-  if (/^["\x27].*["\x27]$/.test(t)) t = t.slice(1, -1).trim();
-  t = t.replace(/\s+#.*$/, "").trim();
-  return /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(t) ? t : "";
-};
-const hasKey = (s) => {
-  for (let i = s.indexOf(key); i >= 0; i = s.indexOf(key, i + 1)) {
-    const b = i === 0 ? "" : s[i - 1];
-    const a = s[i + key.length] == null ? "" : s[i + key.length];
-    if (!/[A-Za-z0-9._-]/.test(b) && !/[A-Za-z0-9._-]/.test(a)) return true;
-  }
-  return false;
-};
-const items = [];
-let cur = null;
-for (let idx = 0; idx < lines.length; idx += 1) {
-  const line = lines[idx];
-  if (!active(line)) continue;
-  const m = line.match(/^(\s*)- /);
-  if (m) {
-    if (cur && m[1].length <= cur.indent) {
-      items.push(cur);
-      cur = null;
-    }
-    if (!cur) cur = { indent: m[1].length, line: idx + 1, fields: {} };
-    const fm = line.slice(m[0].length).match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
-    if (fm) cur.fields[fm[1]] = fm[2];
-    continue;
-  }
-  if (!cur) continue;
-  const im = line.match(/^(\s*)([A-Za-z0-9_-]+):\s*(.*)$/);
-  if (!im) continue;
-  if (im[1].length <= cur.indent) {
-    items.push(cur);
-    cur = null;
-    continue;
-  }
-  if (!(im[2] in cur.fields)) cur.fields[im[2]] = im[3];
-}
-if (cur) items.push(cur);
-const out = [];
-const hits = items.filter((it) =>
-  [it.fields.name, it.fields.id].some((v) => v && hasKey(v)),
-);
-const seen = new Set();
-for (const it of hits) {
-  const id = clean(it.fields.id);
-  if (!id || seen.has(id)) continue;
-  seen.add(id);
-  out.push(`id ${id} ${it.line}`);
-  if (/^true$/.test((it.fields.disabled == null ? "" : it.fields.disabled).trim()))
-    out.push(`disabled ${id}`);
-}
-// 禁用态按 id 扫**全部**条目（本脚本生成的禁用块只有 id、没有 name，不在 hits 里）
-for (const it of items) {
-  const id = clean(it.fields.id);
-  if (!id || !seen.has(id)) continue;
-  if (/^true$/.test((it.fields.disabled == null ? "" : it.fields.disabled).trim()))
-    out.push(`disabled ${id}`);
-}
-const val = hits
-  .map((it) => [clean(it.fields.provider), clean(it.fields.model)])
-  .find((pair) => pair[0] && pair[1]);
-if (val) out.push(`value ${val[0]} ${val[1]}`);
-const cutoff = items.find((it) => clean(it.fields.id) === "session-title-cutoff");
-if (cutoff) {
-  const cp = clean(cutoff.fields.provider);
-  const cm = clean(cutoff.fields.model);
-  if (cp && cm) out.push(`route ${cp} ${cm}`);
-}
-for (let idx = 0; idx < lines.length; idx += 1) {
-  const line = lines[idx];
-  if (line.indexOf("# install.sh generated: title-takeover-disable v1") === 0) {
-    const rest = lines.slice(idx + 1).find((l) => l.trim() !== "" && active(l));
-    const m = rest == null ? null : rest.match(/^\s*- id:\s*(\S+)/);
-    out.push(`generated-disable ${m ? clean(m[1]) : "-"} ${idx + 1}`);
-  }
-  if (line.indexOf("# install.sh generated: title-takeover-route v1") === 0)
-    out.push(`generated-route ${idx + 1}`);
-  if (/^# install\.sh title-takeover (route )?marker v1/.test(line)) out.push("legacy-marker");
-}
-process.stdout.write(`${out.join("\n")}\n`);
-' "$patch_file" "$title_official_key"
-    )" || die "读取标题条目状态失败：$patch_file"
-    title_ids="$(printf '%s\n' "$title_state" | awk '/^id /{printf "%s ", $2}')"
-    title_missing=""
-    for title_id in $title_ids; do
-        printf '%s\n' "$title_state" | grep -qx "disabled $title_id" || title_missing="$title_missing $title_id"
-    done
-    title_route="$(printf '%s\n' "$title_state" | awk '/^route /{print $2 " " $3; exit}')"
-    if [ "$take_over_title" != 1 ]; then
-        # 只读：绝不改写（按内容给精确提示）
-        case " $final " in
-            *" session-title-cutoff "*)
-                if [ -n "$title_missing" ]; then
-                    warn "$patch_file 里官方 all-prompts 标题 provider 仍启用（id:$title_missing），而本 profile 也挂了 session-title-cutoff（宿主只允许一个标题 provider，同挂会有一个注册失败、且可能静默不生效）。二选一："
-                    warn "  a) 让 cutoff 接管：sh scripts/install.sh --sync --take-over-title（禁用这些条目并按需复制 provider/model）"
-                    warn "  b) 保留官方实现：把 session-title-cutoff 从 profile 的 bundles 移除，或给它加 disabled: true"
-                elif [ -n "$title_ids" ] && [ -z "$title_route" ]; then
-                    log "标题接管：禁用块已在，但未见 session-title-cutoff 的显式路由（provider/model）——带 --take-over-title 可补齐"
-                else
-                    log "profile patch 未见活跃的官方 all-prompts 标题 provider 行（不判断宿主基础层；如你另行挂载，请手工加 disabled: true）"
-                fi
-                ;;
-            *)
-                if [ -n "$title_missing" ]; then
-                    log "profile patch 有活跃的 all-prompts 行，但本 profile 未挂 session-title-cutoff（不冲突）：不改动 patch"
-                else
-                    log "profile patch 未见活跃的官方 all-prompts 标题 provider 行（不判断宿主基础层）"
-                fi
-                ;;
-        esac
-    else
-        case " $final " in
-            *" session-title-cutoff "*) ;;
-            *) die "--take-over-title 需要 profile 里挂 session-title-cutoff（否则禁用官方实现后没有替代标题 provider）：请把它加进 --plugins" ;;
-        esac
-        if [ "$dry_run" = 1 ]; then
-            printf '[dry-run] 按当前 patch 补齐 / 校正标题接管生成区（含旧标记行清理）：%s\n' "$patch_file"
-        else
-            # 宿主按 patch 顺序索引（insert 先于 disabled）→ 生成区必须排在命中条目之后
-            title_gen_line="$(printf '%s\n' "$title_state" | awk '/^generated-disable /{print $3; exit}')"
-            title_last_hit="$(printf '%s\n' "$title_state" | awk '/^id /{l=$3} END{print l}')"
-            title_order_bad=0
-            if [ -n "$title_gen_line" ] && [ -n "$title_last_hit" ] && [ "$title_gen_line" -lt "$title_last_hit" ]; then
-                title_order_bad=1
-            fi
-            title_wrote=0
-            # 生成区写入：本次运行首次写入前备份一次
-            title_write() {
-                [ "$title_wrote" = 1 ] || backup "$patch_file"
-                title_wrote=1
-                cat >> "$patch_file"
-            }
-            if [ -n "$title_missing" ]; then
-                title_write << EOF
-
-$title_disable_sentinel
-# 禁用官方 all-prompts 实现（宿主 ctx.sessionTitle 只允许注册一个 provider，二次注册会抛错）。
-# id 取自 patch 里命中的官方条目本身；删除本生成区 = 放弃接管。
-EOF
-                for title_id in $title_missing; do
-                    title_write << EOF
-- id: $title_id
-  disabled: true
-EOF
-                done
-                log "已补写标题接管禁用块（id:$title_missing）"
-            elif [ "$title_order_bad" = 1 ]; then
-                title_write << EOF
-
-$title_disable_sentinel
-# 生成区重放（原生成区在命中条目之前，宿主按 patch 顺序索引会失效）：同 id 再禁用一次。
-EOF
-                for title_id in $title_ids; do
-                    title_write << EOF
-- id: $title_id
-  disabled: true
-EOF
-                done
-                log "已按顺序重放禁用块（原生成区在命中条目之前）"
-                warn "旧生成区（第 $title_gen_line 行起）在命中条目之前、可能不生效：已补一份到文件尾；建议手工删除旧生成区（以 $title_disable_sentinel 开头）"
-            fi
-            if [ -z "$title_route" ]; then
-                title_value="$(printf '%s\n' "$title_state" | awk '/^value /{print $2 " " $3; exit}')"
-                if [ -n "$title_value" ]; then
-                    title_write << EOF
-
-$title_route_sentinel
-# 复制自官方 all-prompts 条目的显式路由（provider/model 必须成对）。注意：本条 config 是整键替换，
-# session-title-cutoff 的其它配置走插件默认值（与本仓库 bundle 层缺省一致）。
-- id: session-title-cutoff
-  config:
-    provider: ${title_value%% *}
-    model: ${title_value##* }
-EOF
-                    log "已补写 session-title-cutoff 显式路由（${title_value%% *} / ${title_value##* }）"
-                else
-                    warn "未能在官方 all-prompts 条目块内读到可用的 provider/model（缺失或格式不受支持）；未补路由——修正后重跑 --sync --take-over-title 会重试"
-                fi
-            fi
-            # 过期生成区（id 已无对应活跃条目）：只提示、不自动删（删是破坏性动作）
-            title_gen_id="$(printf '%s\n' "$title_state" | awk '/^generated-disable /{print $2; exit}')"
-            if [ -n "$title_gen_id" ] && [ "$title_gen_id" != "-" ]; then
-                case " $title_ids " in
-                    *" $title_gen_id "*) ;;
-                    *) warn "生成区里的禁用条目「$title_gen_id」已无对应的活跃官方行（可能已撤挂载）：未自动删除——确认无用后可手工删掉该生成区" ;;
-                esac
-            fi
-            # 上一版实现的权威标记行不再使用：带开关时清理（我们的行，行首锚定）
-            if printf '%s\n' "$title_state" | grep -q '^legacy-marker$'; then
-                tmp_patch="$patch_file.tmp.$$"
-                if grep -v -E '^# install\.sh title-takeover (route )?marker v1' "$patch_file" > "$tmp_patch" &&
-                    cat "$tmp_patch" > "$patch_file"; then
-                    rm -f "$tmp_patch"
-                    log "已清理上一版的权威标记行（生成区自证接管；删除生成区 = 放弃接管）"
-                else
-                    rm -f "$tmp_patch"
-                    die "清理旧标记行失败：$patch_file"
-                fi
-            fi
-            if [ "$title_wrote" = 1 ]; then
-                log "标题接管生成区已更新（$patch_file；删除以「# install.sh generated: title-takeover-」开头的生成区 = 放弃接管）"
-            else
-                log "标题接管生成区与当前 patch 一致（幂等：未写盘）"
-            fi
-        fi
-    fi
-fi
+# 标题 provider 归 TUI：本脚本不再改写 patch 的标题条目（旧代的 --take-over-title 与生成区随
+# 承担标题的旧包一并删除）；官方 provider 的停用在 profiles/example/cordis.patch.yml
+# 里声明，用户层需要不同写法时自行改 patch。
 case " $final " in
     *" TUI "*) ;;
-    *) warn "未选中 TUI：profiles/example/cordis.patch.yml 里针对 - id: tui 的配置会被跳过（启动日志有 patch 告警）" ;;
-esac
-case " $final " in
-    *" memory-base "*) ;;
-    *) warn "未选中 memory-base：profiles/example/cordis.patch.yml 里针对 - id: memory-base 的配置会被跳过" ;;
+    *) warn "未选中 TUI：本 profile 无标题 provider，会话标题由宿主缺省行为承担" ;;
 esac
 log "profile 依赖：pnpm install（依赖协议：$dep_proto；本地包，无需联网下载本项目插件）"
 # copy 模式要拿到**当前**仓库内容：pnpm 对 `file:` 目录依赖不跟踪内容变化（lockfile +

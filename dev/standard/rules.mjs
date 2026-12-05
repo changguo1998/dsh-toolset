@@ -97,13 +97,11 @@ const FALSE_POSITIVES = {
 };
 
 /**
- * 术语与数量检查整文件豁免:
- * `docs/STATUS.md` 由用户择时更新（流程内不改），`docs/ARCHITECTURE-REUSE.md` 是审计快照。
+ * 术语与数量检查整文件豁免（当前为空）：
+ * 旧代 `docs/STATUS.md`（用户择时更新）与 `docs/ARCHITECTURE-REUSE.md`（审计快照）已移入
+ * `docs/archived/`，由归档目录规则整体豁免；将来重建状态表时把路径加回本集合。
  */
-export const EXEMPT_FILES = new Set([
-  "docs/STATUS.md",
-  "docs/ARCHITECTURE-REUSE.md",
-]);
+export const EXEMPT_FILES = new Set([]);
 
 /** 行豁免标记: 讨论字符本身的句子（例举码点、字符宽度）不按符号规范判。 */
 const SYMBOL_LINE_MARKERS = ["U+", "码点", "字符"];

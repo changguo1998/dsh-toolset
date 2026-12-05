@@ -6,11 +6,11 @@
 
 ## 内容
 
-| 文件 | 作用 |
-|------|------|
-| `example/package.json` | profile 清单：`dsh.profile.bundles` 列出要加载的 bundle 层，`dependencies` 指向本仓库包（`link:` 实时开发 / `file:` 稳定快照，见下方「用法」） |
-| `example/cordis.patch.yml` | 用户层 patch：`- id:` 覆盖既有条目、`- insert:` 新增条目；含个人模型配置的 `PROVIDER` / `MODEL` 占位写法 |
-| `example/pnpm-workspace.yaml` | profile 内 pnpm 行为（`nodeLinker: hoisted`），与宿主 `initProfile` 生成的默认内容一致 |
+| 文件                          | 作用                                                                                                                                           |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `example/package.json`        | profile 清单：`dsh.profile.bundles` 列出要加载的 bundle 层，`dependencies` 指向本仓库包（`link:` 实时开发 / `file:` 稳定快照，见下方「用法」） |
+| `example/cordis.patch.yml`    | 用户层 patch：`- id:` 覆盖既有条目、`- insert:` 新增条目；含个人模型配置的 `PROVIDER` / `MODEL` 占位写法                                       |
+| `example/pnpm-workspace.yaml` | profile 内 pnpm 行为（`nodeLinker: hoisted`），与宿主 `initProfile` 生成的默认内容一致                                                         |
 
 ## 用法
 
@@ -49,7 +49,7 @@ dsh --profile myprofile
 ## 边界
 
 - 只放配置骨架，**不含凭据、令牌、私有端点或真实模型名**：模型 provider 名、访问凭据与端点由 profile patch 中的对应插件条目管理（如 `llm-pi-ai`），本目录**不包含它们**，个人模型配置一律以 `PROVIDER` / `MODEL` 占位、复制后替换；示例里的依赖路径一律用 `/path/to/...` 占位（`link:` / `file:` 两种写法见「用法」），需自行替换。
-- 用户层 patch 的 `config` 是**整键替换**（`dsh-app-boot` 的 `composeEntries` → `cordis-plugin-include` 的 `applyEntryPatches` 按顶层键赋值）：覆盖带默认表的条目（如 `compaction-basic` / `goal`）时，未重述的字段回落到插件 schema 默认值，故示例只重述要改的字段。
+- 用户层 patch 的 `config` 是**整键替换**（`dsh-app-boot` 的 `composeEntries` → `cordis-plugin-include` 的 `applyEntryPatches` 按顶层键赋值）：覆盖带默认表的条目（如 `compaction-basic` / `llm-pi-ai`）时，未重述的字段回落到插件 schema 默认值，故示例只重述要改的字段。
 - 行**缺 `config`** 时宿主按该包 `Config` schema 校验 `undefined`：只含带默认值 / 可选字段的包照常激活，但**含 `.required()` 字段**的包会激活失败并打 `N entry did not activate`（如 `message-feedback.maxNoteBytes`）——`--dump-config` **查不出来**（它不实例化插件），须真机启动看 stderr。新增 `- insert:` 官方行前先核对目标包 schema 的 `.required()` 字段。
-- 示例的条目 id 取自当前基线：宿主 `dsh-base` 的 `compaction-basic` / `goal` / `hmr` / `session-title-llm` / `agent-default-model` / `llm-pi-ai`，本仓的 `tui` / `memory-base` / `rule-engine` / `task-engine`，以及 `- insert:` 新增的 `behavior-correction`；宿主升级后若 id 变化，`dsh --profile <p> --dump-config` 与启动日志里的 patch 告警是最快的核对手段。`hmr` 生成区由 `install.sh` 按 profile 分化：主 profile 默认**停挂**（`disabled: true`，改插件代码靠构建 + 重启生效，不监听仓库省 inotify）；伴随 profile（link: 开发形态）才写启用版——`base` 指仓库绝对路径、`root: ['.']` 相对 base，忽略 `**/*.md` / `**/docs/**`（hmr 的 baseDir 默认是 profile 目录，只写 root 会监听错位置）。
+- 示例的条目 id 取自当前基线：宿主 `dsh-base` 的 `compaction-basic` / `hmr` / `session-title-llm` / `agent-default-model` / `llm-pi-ai` / `agent-team` / `plan-mode`，本仓新代的 `tui` / `c-path` / `c-memory` / `c-flow` / `c-constrain`；宿主升级后若 id 变化，`dsh --profile <p> --dump-config` 与启动日志里的 patch 告警是最快的核对手段。`hmr` 生成区由 `install.sh` 按 profile 分化：主 profile 默认**配置热重载**（`root: []`，只监听 profile 配置、不监听仓库，省 inotify）；伴随 profile（link: 开发形态）才写启用仓库监视版——`base` 指仓库绝对路径、`root: ['.']` 相对 base，忽略 `**/*.md` / `**/docs/**`（hmr 的 baseDir 默认是 profile 目录，只写 root 会监听错位置）。
 - 示例不含 profile 根的 `cordis.yml`：它是宿主在**每次启动时重写**的空条目桩（只作 loader 的 anchor，手改无效），配置一律写在 `cordis.patch.yml`。同理 `node_modules/`、`.dsh-module-fallback/` 与 `$DSH_HOME/profiles/node_modules` 也由宿主每次启动自行维护。

@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # 宿主联调 smoke 统一入口：把 DSH_HOME / TMPDIR / 日志全部收进仓库 `tmp/`，
-# 使 4 个包的真机 smoke 在沙箱 / CI 里也能跑（不再写 `~/.dsh`）。
+# 使各包的真机 smoke 在沙箱 / CI 里也能跑（不再写 `~/.dsh`）。
 #
 # 模型面：缺省走本机 tollgate 网关（`TOLLGATE_API_KEY=local`、provider `tollgate`、
 # model `qwen38`）；可用 `TOLLGATE_API_KEY` / `TOLLGATE_BASE_URL` /
@@ -9,13 +9,19 @@
 # 每个包的 profile 落在 `$DSH_HOME/profiles/dsh-toolset-<包>`，会话日志落在
 # `$DSH_HOME/sessions`；包级日志写 `tmp/smoke-logs/<包>.log`，失败时打印尾部。
 #
-# 用法：scripts/run-smoke.sh [包名 ...]   # 缺省 = 4 个带真机 smoke 的包
+# 用法：scripts/run-smoke.sh [包名 ...]
+# 新代 21 包在批次 0 尚未建立，故缺省清单为空：显式传包名才跑；带 smoke/smoke.mjs 的包
+# 随各批次补齐后，把包名加进 default_pkgs。
 # 退出码：任一包失败即非零（不 fail-fast，便于一次看到全部失败）。
 set -u
 root="$(cd "$(dirname "$0")/.." && pwd)" || exit 1
 cd "$root" || exit 1
-default_pkgs="goal-contract metric-loop output-compress security-guard"
+default_pkgs=""
 pkgs="${*:-$default_pkgs}"
+if [ -z "$pkgs" ]; then
+    printf 'SKIP  未指定包：新代暂无真机 smoke 包（随批次补齐后加进 scripts/run-smoke.sh 的 default_pkgs）\n'
+    exit 0
+fi
 
 dsh_home="$root/tmp/smoke-dsh-home"
 log_dir="$root/tmp/smoke-logs"

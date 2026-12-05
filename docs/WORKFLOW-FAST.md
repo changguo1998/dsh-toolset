@@ -25,7 +25,7 @@
 
 ## 3. 不做
 
-- 免 BACKLOG 条目、免追踪文档、免归档、免回写 DESIGN / README / ROADMAP；`STATUS.md` 沿用标准流程口径（由用户择时更新）。
+- 免 BACKLOG 条目、免追踪文档、免归档、免回写 DESIGN / README / ROADMAP；`STATUS.md` 沿用标准流程口径（新代状态表待重建，旧代快照已在 `docs/archived/`，流程内不改它）。
 - 唯一记录是 commit message；未提交时仅在对话中说明。
 
 ## 4. 例外与升级

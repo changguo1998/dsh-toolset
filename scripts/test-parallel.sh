@@ -7,12 +7,12 @@
 # 脚本由 TEST_SCRIPT 指定（缺省 test，可传 check / build / test:integration / test:e2e），
 # 包内没有该脚本时记 SKIP。
 #
-# 构建依赖序（TEST_SCRIPT=build 时生效）：跨包源码依赖只有两处
-# （code-map → ast-tools、md-map → md-logic，与 scripts/install.sh 同口径），
-# 依赖方放到第二批，保证全新环境（dist/ 尚不存在）也能一次建成功。
+# 构建依赖序（TEST_SCRIPT=build 时生效）：按各包 package.json 的 `@dsh-toolset/*` 依赖
+# 用 scripts/pkg-order.sh 拓扑分波（与 scripts/install.sh 同口径），前一波建完再建下一波，
+# 保证全新环境（dist/ 尚不存在）也能一次建成功。包名不写死在本脚本里。
 #
-# 为什么并行：40 个包各自独立（tsc / node --test 各自进程），串行 `&&` 只是顺序
-# 等待；并行后墙钟 ≈ 最慢包（当前 test 的 TUI ~8.6s）。
+# 为什么并行：每个包独立（tsc / node --test 各自进程），串行 `&&` 只是顺序
+# 等待；并行后墙钟 ≈ 最慢包。
 # 输出：每包 OK/SKIP/FAIL + 耗时；test 系脚本再加 pass/fail 计数；FAIL 的包附日志。
 # 退出码：任一包失败即非零（不 fail-fast——等全部跑完，便于一次看到所有失败）。
 #
@@ -22,7 +22,7 @@
 set -u
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-default_pkgs="clock-base shell-parse tool-surface TUI herdr-integration herdr-use memory-base task-engine ast-tools md-logic md-map fs-digest goal-contract hash-edit metric-loop output-compress security-guard code-map context-report rule-engine behavior-correction symbol-normalizer session-channel session-title-cutoff command-template md-table-check auto-approve background-daemon preference-analysis session-paths script-interpreter agent-group coagent tool-consult escalation-hint term-check pin-note flow-track cache-hit-monitor plan-mode flow-arbiter"
+default_pkgs="c-parse c-command c-path c-cascade c-boundary c-sync c-tool c-memory c-spawn c-constrain c-run c-channel c-guide c-push c-flow c-flow-plan c-flow-pipeline8 c-file c-group preference-analysis TUI"
 pkgs="${*:-$default_pkgs}"
 target="${TEST_SCRIPT:-test}"
 
@@ -63,18 +63,15 @@ done
     exit 1
 }
 
-# 构建分两批：依赖 ast-tools / md-logic 的 code-map / md-map 后置（其余的脚本单批）。
-batch1=""
-batch2=""
+# 构建按拓扑分波（scripts/pkg-order.sh）；其余脚本单批。
+waves=""
 if [ "$target" = "build" ]; then
-    for p in $runpkgs; do
-        case "$p" in
-            code-map | md-map) batch2="$batch2 $p" ;;
-            *) batch1="$batch1 $p" ;;
-        esac
-    done
+    waves="$(sh scripts/pkg-order.sh $runpkgs)" || {
+        rm -rf "$logbase"
+        exit 1
+    }
 else
-    batch1="$runpkgs"
+    waves="$runpkgs"
 fi
 
 jobs="${TEST_JOBS:-$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 4)}"
@@ -99,14 +96,15 @@ dispatch() {
     return 0
 }
 
-for batch in "$batch1" "$batch2"; do
+printf '%s\n' "$waves" > "$logbase/waves"
+while IFS= read -r batch; do
     [ -n "$batch" ] || continue
     # shellcheck disable=SC2086
     dispatch "$batch" || {
         rm -rf "$logbase"
         exit 1
     }
-done
+done < "$logbase/waves"
 
 failpkgs=""
 for p in $runpkgs; do

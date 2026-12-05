@@ -10,13 +10,17 @@
 
 ```sh
 pnpm run check   # 全部子包类型检查（tsc --noEmit；与 test 同款并行调度）
-pnpm run build   # 全部子包编译到 dist/（并行；code-map / md-map 排在第二批）
+pnpm run build   # 全部子包编译到 dist/（并行；按 scripts/pkg-order.sh 的拓扑分波）
 pnpm run test    # 全部子包测试并行运行（scripts/test-parallel.sh：GNU parallel 为主、xargs 兜底，node --test）
 pnpm run demo    # TUI 构建并运行 mock demo（无 DSH 依赖）
 pnpm run demo -- --smoke   # TUI 冒烟检查（帧断言 SMOKE_PASS）
 pnpm run test:tui          # TUI 单包测试（开发迭代常用，避免全包并行）
 pnpm run check:docs        # 文档与注释标准检查（dev/standard/；改动文档后跑，--strict 警告也算失败）
+pnpm run test:e2e          # 真宿主端到端用例（scripts/test-e2e.sh；新代用例随批次补齐）
+pnpm run test:smoke        # 真机 smoke（scripts/run-smoke.sh；包名显式传入，缺省不跑）
 ```
+
+构建序不写死包名：`scripts/pkg-order.sh <包名...>` 读各包 `package.json` 的 `@dsh-toolset/*` 依赖做拓扑分波，`scripts/test-parallel.sh` 与 `scripts/install.sh` 共用同一份逻辑。
 
 `test:tui` 支持过滤：`-- <正则>` 按测试名跨文件过滤、`-- <文件>.test.ts` 只跑指定文件、两者可组合。实现为 `TUI/scripts/test.sh`——node `--test-name-pattern` 必须放在文件参数之前，而 `pnpm run x -- <arg>` 只追加到末尾，故由包装脚本把名字正则安插到正确位置。
 
@@ -24,7 +28,7 @@ pnpm run check:docs        # 文档与注释标准检查（dev/standard/；改�
 
 ## 一键安装（新机器）
 
-装 dsh → 构建全部插件 → 建 profile 挂载 41 个包（TUI + 40 个插件）:
+装 dsh → 构建全部插件 → 建 profile 挂载 21 个包（TUI + 20 个插件）:
 
 ```sh
 scripts/install.sh          # profile 名默认 fff；幂等，--force 才覆盖
@@ -37,10 +41,10 @@ scripts/install.sh --help   # 全部选项见 README.md「接入 DSH profile 使
 
 `scripts/install.sh` 一次生成**两个** profile（`--profile fff` 即可，无需额外参数）:
 
-| profile | 依赖协议 | 生效方式 | 用途 |
-| --- | --- | --- | --- |
-| `fff`（主） | `file:` 快照 | 改仓库不影响；需重跑 `scripts/install.sh --profile fff --sync` 刷新 | 正在跑的会话 / 验收 |
-| `fff-test` | `link:` 符号链接 | 改完 `pnpm run build` 即生效 | 新窗口实时开发 |
+| profile     | 依赖协议         | 生效方式                                                            | 用途                |
+| ----------- | ---------------- | ------------------------------------------------------------------- | ------------------- |
+| `fff`（主） | `file:` 快照     | 改仓库不影响；需重跑 `scripts/install.sh --profile fff --sync` 刷新 | 正在跑的会话 / 验收 |
+| `fff-test`  | `link:` 符号链接 | 改完 `pnpm run build` 即生效                                        | 新窗口实时开发      |
 
 1. `pnpm run build` 编译到 `dist/`（产物性改动后按 AGENTS.md「变更流程」同步构建）。
 2. 开发迭代走 `fff-test`：`dsh --profile fff-test`，改代码 → `pnpm run build` → 重启即看到新行为。

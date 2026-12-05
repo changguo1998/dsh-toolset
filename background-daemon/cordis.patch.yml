@@ -1,3 +1,0 @@
-- insert:
-    - id: background-daemon
-      name: '@dsh-toolset/background-daemon'
