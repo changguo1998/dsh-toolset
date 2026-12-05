@@ -1,0 +1,13 @@
+# c-parse 的 pnpm 项目设置（pnpm 11 起设置从 package.json 迁到本文件）。
+# 只声明原生语法包的构建批准：tree-sitter 各语法包在安装期需跑构建脚本
+# （有匹配平台的预编译二进制时直接取，缺失时按源码编译）。
+# 安装命令见 TASKS.md 第 1 项（--ignore-workspace，装进本包 node_modules）。
+allowBuilds:
+  '@tree-sitter-grammars/tree-sitter-markdown': true
+  '@tree-sitter-grammars/tree-sitter-yaml': true
+  tree-sitter: true
+  tree-sitter-bash: true
+  tree-sitter-javascript: true
+  tree-sitter-json: true
+  tree-sitter-python: true
+  tree-sitter-typescript: true

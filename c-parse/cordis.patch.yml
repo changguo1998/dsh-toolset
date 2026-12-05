@@ -1,0 +1,7 @@
+# c-parse 插件的 dsh bundle 声明。
+# dsh 宿主按 package.json 的 dsh.bundle.patch 加载本文件，把服务面挂进进程内。
+# 批次 1 骨架：条目 id 与包名已定；config 键在各包 PLAN.md 定稿后补说明，要覆盖时在
+# profile 用户 patch 里按 id 追加 config（见该包 README）。
+- insert:
+    - id: c-parse
+      name: '@dsh-toolset/c-parse'

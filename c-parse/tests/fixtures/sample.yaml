@@ -1,0 +1,12 @@
+name: c-parse-sample
+version: 1
+tags:
+  - parse
+  - fixture
+server:
+  host: 127.0.0.1
+  ports:
+    - 8080
+    - 8443
+  tls:
+    enabled: true
