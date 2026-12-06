@@ -12,7 +12,15 @@
 
 ## 1. 已完成索引
 
-新代（21 包）重建中：批次 0「工程骨架」（提交 `724af742`）与批次 1「底座甲」（提交 `411a9a89` 至 `4e7e6148`，`c-parse` / `c-command` / `c-path` / `c-cascade` / `c-boundary` / `c-sync` 六包，379 项用例全过）已通过；其余批次进度以 `docs/new-generation/IMPLEMENTATION.md` 第 4 节的批次表与各包 `PLAN.md` / `TASKS.md` 为准，各批次通过后在此记录。批次 0 追踪文档 `docs/implementation/2026-12-05-new-gen-batch0.md`，批次 1 追踪文档 `docs/archived/2026-12-05-new-gen-batch1.md`。
+新代（21 包）重建中，已通过的批次：
+
+| 编号 | 批次     | 提交范围                 | 内容与验收                                                                                                          |
+| ---- | -------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| 0    | 工程骨架 | `724af742`               | 工作树、删旧代 41 包、21 包清单与脚本、旧代文档归档                                                                 |
+| 1    | 底座甲   | `411a9a89` 至 `4e7e6148` | `c-parse` / `c-command` / `c-path` / `c-cascade` / `c-boundary` / `c-sync` 六包，379 项用例（批次 2 增补后 383 项） |
+| 2    | 底座乙   | `324b845a` 至 `c7c15592` | `c-memory` / `c-tool` / `c-spawn` 三包 257 项用例，另含 `c-path` 的 `projectCwd` 增补（回批次 1 重验）              |
+
+其余批次进度以 `docs/new-generation/IMPLEMENTATION.md` 第 4 节的批次表与各包 `PLAN.md` / `TASKS.md` 为准，各批次通过后在此登记。追踪文档：批次 0 在 `docs/implementation/2026-12-05-new-gen-batch0.md`，批次 1 与批次 2 已归档到 `docs/archived/`（`2026-12-05-new-gen-batch1.md` / `2026-12-05-new-gen-batch2.md`）。
 
 旧代（41 包）的完成索引已整体归档：`docs/archived/2026-12-05-backlog-old-gen-index.md`（含旧包名、旧计数与旧验收结论，只作历史对照，不再是现状来源）。旧代状态表归档见 `docs/archived/2026-12-05-status-old-gen-snapshot.md`；旧代复用审计归档见 `docs/archived/2026-12-05-architecture-reuse-old-gen-snapshot.md`。
 
@@ -20,13 +28,11 @@
 
 > 顺序依据：**修复类置顶 → 依赖链 → 工作量升序**（2026-11-03 用户裁定重排并重新编号, 取代 2026-10-18 的「修复类优先 → 依赖深度升序 → 工作量升序」; 组内先看前置关系, 有前置项排在各自前置之后, 再按工作量升序）；同工时任「缺陷优先于行为改动 → 高优先级优先 → 保持原相对顺序」。前置关系另写在各条行内；模块级条目在跨层引用时写明文件路径（如 `<包名>/docs/BACKLOG.md`）。优先级：P0 > P1 > P2 > P3。
 
-- **新代实现 批次 2: 底座乙**〔进行中: 2026-12-05〕（登记 2026-12-05）：按 `docs/new-generation/IMPLEMENTATION.md` 第 3 节与第 4 节批次表第 2 行, 在工作树 `.worktree/new-gen`(分支 `next`) 内建 `c-memory` / `c-tool` / `c-spawn` 三个包: 每包先写 `PLAN.md` 与 `TASKS.md`(先经审阅通过再动代码), 再实现 `src/` 与 `tests/` 并登记 cordis bundle; 依赖批次 1 已交付的 `c-path` / `c-boundary` / `c-sync`, `c-tool` 对 `c-memory` 只在调用期经 `ctx.get` 取服务(不进 `inject`, 不产生构建边); 构建与联调按 `c-tool` → `c-memory` 两波 → P1 → 来源：用户 2026-12-05 会话指令（开始批次 2）。追踪文档 `docs/implementation/2026-12-05-new-gen-batch2.md`。
-
 - **新代规划: 模型面工具清单同构与逐包核定**〔进行中: 2026-11-21〕（登记 2026-11-21）：新代规划原为四篇（服务面 / 服务面包 / 模型面 / 模型面包）, 形态与口径不一, 且未逐包核对现状 41 个包的模型面工具归属 → 已按用户裁定收敛为单篇包级总览 `docs/new-generation/PACKAGES.md`（21 个包, 每包按功能边界 / 技术方案 / 接口工具三组; 模型面工具 19 个）, 原四篇内容并入后已删除（现状 41 包 57 个工具的逐项去向与迁移判定只在 git 历史可查, 提交 `bdfcfcab` 及之前）→ P1 → 来源：用户 2026-11-21 会话指令（先补全接口, 后裁定格式对齐, 再逐包核定）。
 
 ## 3. 里程碑
 
-新代里程碑即 `docs/new-generation/IMPLEMENTATION.md` 第 4 节的批次表（批次 0 骨架 → 1–7 逐层 → 8 收尾）；各批验收标准写在批次表与第 9 节「验收口径」，进度在本文件 §2 记录。
+新代里程碑即 `docs/new-generation/IMPLEMENTATION.md` 第 4 节的批次表（批次 0 骨架 → 1–7 逐层 → 8 收尾）；各批验收标准写在批次表与第 9 节「验收口径」，已通过批次登记在本文件 §1，未完成项在 §2。
 
 旧代里程碑与已完成项见 `docs/archived/2026-12-05-backlog-old-gen-index.md`。
 
