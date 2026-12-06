@@ -1,0 +1,16 @@
+# c-spawn 插件的 dsh bundle 声明。
+# dsh 宿主按 package.json 的 dsh.bundle.patch 加载本文件，把服务面挂进进程内。
+# 条目 id 与包名已定；config 键（各键缺省值见 README「配置」一节）：
+#   herdrBinPath       herdr CLI 路径，缺省 HERDR_BIN_PATH，再缺省在 PATH 里找 herdr
+#   herdrSocketPath    herdr unix socket，缺省 HERDR_SOCKET_PATH，再缺省 $XDG_CONFIG_HOME/herdr/herdr.sock，再缺省 ~/.config/herdr/herdr.sock
+#   launchCommand      tab 内启动命令，缺省 dsh（允许自带参数）
+#   createTimeoutMs    tab create 超时（毫秒），缺省 5000
+#   closeTimeoutMs     tab close 超时（毫秒），缺省 3000
+#   socketTimeoutMs    socket 单请求超时（毫秒），缺省 500
+#   readyTimeoutMs     就绪确认总时长（毫秒），缺省 120000
+#   pollIntervalMs     就绪确认轮询间隔（毫秒），缺省 500
+#   maxLive            同时存活会话上限，缺省 4
+# 要覆盖时在 profile 用户 patch 里按 id 追加 config（见 README「配置」一节）。
+- insert:
+    - id: c-spawn
+      name: '@dsh-toolset/c-spawn'
