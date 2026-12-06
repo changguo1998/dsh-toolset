@@ -1,0 +1,7 @@
+# c-memory 插件的 dsh bundle 声明。
+# dsh 宿主按 package.json 的 dsh.bundle.patch 加载本文件，把服务面挂进进程内。
+# 配置键：root（G 库目录）/ limit（检索条数）/ injectMaxChars（单条注入上限）/ enabled（是否注入）；
+# 缺省值见 README.md 配置表，要覆盖时在 profile 用户 patch 里按 id 追加 config。
+- insert:
+    - id: c-memory
+      name: '@dsh-toolset/c-memory'
