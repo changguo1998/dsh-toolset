@@ -1,0 +1,383 @@
+/**
+ * c-tool 用例的假宿主 ctx（不启宿主进程）。
+ *
+ * 职责: 提供宿主工具面（全局层 + agent 作用域影子层 + `restrict` 静态移出 + `schemas()`
+ *   投影 + `executable()` 条件判定）、假代理注册表、假 cBoundary、假 cMemory、假事件订阅,
+ *   并记录 `logger.warn` 行（用例据此断言告警条数）。
+ * 边界: 只服务本包用例; 不模拟会话日志与真实执行管线; 故障开关只用于造失败与残留。
+ * 口径: 作用域语义按宿主实现 —— agent 作用域的登记按名盖过全局, 静态移出只影响继承来的
+ *   全局工具, 本作用域自己的登记豁免。
+ */
+
+import type { BoundaryRegistrationLike } from "../src/gate.ts";
+import type { HostToolDefinitionLike, HostToolsLike } from "../src/host.ts";
+
+/** 一条订阅记录。 */
+export interface FakeHandlerEntry {
+  /** 监听器。 */
+  readonly handler: (...args: unknown[]) => unknown;
+}
+
+/** 一个 agent 作用域的登记层。 */
+interface Layer {
+  /** 本作用域登记的影子（按名盖过全局）。 */
+  readonly shadows: Map<string, HostToolDefinitionLike>;
+  /** 本作用域静态移出的全局工具名。 */
+  readonly deny: Set<string>;
+}
+
+/** 假工具服务面（全局视图或某个 agent 作用域）。 */
+export class FakeToolsFace implements HostToolsLike {
+  readonly #host: FakeHost;
+  readonly #agentId: string | undefined;
+
+  constructor(host: FakeHost, agentId?: string) {
+    this.#host = host;
+    this.#agentId = agentId;
+  }
+
+  /** 当前可见定义（含本作用域影子, 已去静态移出）。 */
+  visible(): Map<string, HostToolDefinitionLike> {
+    const host = this.#host;
+    const visible = new Map<string, HostToolDefinitionLike>();
+    const deny =
+      this.#agentId === undefined
+        ? new Set<string>()
+        : host.layerOf(this.#agentId).deny;
+    for (const [name, definition] of host.global) {
+      if (!this.#host.leakDeny && deny.has(name)) continue;
+      visible.set(name, definition);
+    }
+    if (this.#agentId !== undefined) {
+      for (const [name, definition] of host.layerOf(this.#agentId).shadows)
+        visible.set(name, definition);
+    }
+    return visible;
+  }
+
+  register(definition: HostToolDefinitionLike): () => void {
+    const host = this.#host;
+    if (host.failRegister)
+      throw new Error("fake: tools.register 拒绝（用例造）");
+    if (this.#agentId === undefined) {
+      if (host.global.has(definition.name))
+        throw new Error(`fake: 全局层已有同名工具 ${definition.name}`);
+      host.global.set(definition.name, definition);
+      return () => {
+        if (host.global.get(definition.name) === definition)
+          host.global.delete(definition.name);
+      };
+    }
+    const layer = host.layerOf(this.#agentId);
+    if (layer.shadows.has(definition.name))
+      throw new Error(`fake: 本作用域已有同名工具 ${definition.name}`);
+    layer.shadows.set(definition.name, definition);
+    return () => {
+      if (layer.shadows.get(definition.name) === definition)
+        layer.shadows.delete(definition.name);
+    };
+  }
+
+  restrict(filter: {
+    readonly allow?: readonly string[];
+    readonly deny?: readonly string[];
+  }): () => void {
+    const host = this.#host;
+    if (this.#agentId === undefined)
+      throw new Error("fake: tools.restrict 需要 agent 作用域");
+    if (host.failRestrict)
+      throw new Error("fake: tools.restrict 拒绝（用例造）");
+    const names = [...(filter.allow ?? []), ...(filter.deny ?? [])];
+    const unknown = names.filter((name) => !host.global.has(name));
+    if (unknown.length > 0)
+      throw new Error(`fake: restrict 含未知全局工具 ${unknown.join(", ")}`);
+    const layer = host.layerOf(this.#agentId);
+    const previous = new Set(layer.deny);
+    for (const name of filter.deny ?? []) layer.deny.add(name);
+    if (filter.allow !== undefined) {
+      const allow = new Set(filter.allow);
+      for (const name of host.global.keys())
+        if (!allow.has(name)) layer.deny.add(name);
+    }
+    return () => {
+      layer.deny.clear();
+      for (const name of previous) layer.deny.add(name);
+    };
+  }
+
+  definitions(): readonly HostToolDefinitionLike[] {
+    return [...this.visible().values()];
+  }
+
+  schemas():
+    | readonly {
+        name: string;
+        description: string;
+        parameters: unknown;
+      }[]
+    | undefined {
+    if (this.#host.schemasUndefined) return undefined;
+    return [...this.visible().values()].map((definition) => ({
+      name: definition.name,
+      description:
+        typeof definition.description === "string"
+          ? definition.description
+          : "",
+      parameters: definition.parameters,
+    }));
+  }
+
+  executable(name: string): HostToolDefinitionLike | undefined {
+    if (this.#host.conditional.has(name)) return undefined;
+    return this.visible().get(name);
+  }
+
+  /** 取某个工具定义（用例直接调 `execute` 用）。 */
+  get(name: string): HostToolDefinitionLike | undefined {
+    return this.visible().get(name);
+  }
+}
+
+/** 假代理。 */
+export interface FakeAgent {
+  /** agent id。 */
+  readonly id: string;
+  /** agent 自己的 ctx（其 `tools` 为 agent 作用域）。 */
+  readonly ctx: Record<string, unknown>;
+  /** 会话句柄（`header` 判子代理）。 */
+  readonly session: {
+    readonly id: string;
+    readonly header: Record<string, unknown>;
+  };
+}
+
+/** 假宿主: 工具面 + 代理注册表 + 故障开关。 */
+export class FakeHost {
+  /** 全局层定义。 */
+  readonly global = new Map<string, HostToolDefinitionLike>();
+  /** 带 `when` 的条件工具名（`executable()` 回 undefined）。 */
+  readonly conditional = new Set<string>();
+  /** 代理 id → 登记层。 */
+  readonly layers = new Map<string, Layer>();
+  /** 代理 id → 假代理。 */
+  readonly agents = new Map<string, FakeAgent>();
+  /** 插件级工具面（全局视图）。 */
+  readonly tools = new FakeToolsFace(this);
+  /** 故障开关: `register` 一律抛错。 */
+  failRegister = false;
+  /** 故障开关: `restrict` 一律抛错。 */
+  failRestrict = false;
+  /** 故障开关: 静态移出后模型面仍残留（造残留失败）。 */
+  leakDeny = false;
+  /** 故障开关: `schemas()` 读不到（回 undefined）。 */
+  schemasUndefined = false;
+
+  constructor(
+    options: { agents?: readonly { id: string; subagent?: boolean }[] } = {},
+  ) {
+    for (const spec of options.agents ?? []) this.createAgent(spec);
+  }
+
+  /** 取（或建）某代理的登记层。 */
+  layerOf(agentId: string): Layer {
+    let layer = this.layers.get(agentId);
+    if (layer === undefined) {
+      layer = { shadows: new Map(), deny: new Set() };
+      this.layers.set(agentId, layer);
+    }
+    return layer;
+  }
+
+  /** 登记一个全局工具（模拟其他包 / 宿主自带）。 */
+  addTool(definition: HostToolDefinitionLike): void {
+    this.global.set(definition.name, definition);
+  }
+
+  /** 建一个假代理并挂进注册表。 */
+  createAgent(spec: { id: string; subagent?: boolean }): FakeAgent {
+    const tools = new FakeToolsFace(this, spec.id);
+    const agentCtx: Record<string, unknown> = {
+      get: (name: string): unknown => (name === "tools" ? tools : undefined),
+      tools,
+    };
+    const agent: FakeAgent = {
+      id: spec.id,
+      ctx: agentCtx,
+      session: {
+        id: `s-${spec.id}`,
+        header:
+          spec.subagent === true
+            ? { origin: "subagent", delegationDepth: 1 }
+            : {},
+      },
+    };
+    this.agents.set(spec.id, agent);
+    return agent;
+  }
+
+  /** 某代理作用域的工具定义。 */
+  agentTools(agentId: string): FakeToolsFace {
+    if (!this.agents.has(agentId)) this.createAgent({ id: agentId });
+    return new FakeToolsFace(this, agentId);
+  }
+
+  /** 某作用域的模型面 schema 投影（省略 agentId 为全局视图）。 */
+  schemasOf(agentId?: string): readonly {
+    name: string;
+    description: string;
+    parameters: unknown;
+  }[] {
+    const face =
+      agentId === undefined ? this.tools : new FakeToolsFace(this, agentId);
+    return face.schemas() ?? [];
+  }
+
+  /** 某作用域的工具名集合（按名排序）。 */
+  namesOf(agentId?: string): readonly string[] {
+    return this.schemasOf(agentId)
+      .map((schema) => schema.name)
+      .sort((a, b) => a.localeCompare(b));
+  }
+}
+
+/** 假 cBoundary: 记注册项, 可按时机跑判别链。 */
+export class FakeBoundary {
+  /** 已登记项（按注册序）。 */
+  readonly registrations: BoundaryRegistrationLike[] = [];
+  /** 故障开关: `register` 抛错。 */
+  failRegister = false;
+
+  register(registration: BoundaryRegistrationLike): () => void {
+    if (this.failRegister)
+      throw new Error("fake: cBoundary.register 拒绝（用例造）");
+    this.registrations.push(registration);
+    return () => {
+      const index = this.registrations.indexOf(registration);
+      if (index >= 0) this.registrations.splice(index, 1);
+    };
+  }
+
+  /** 跑执行前判别链: 返回首个拦下结果（全弃权回 undefined）。 */
+  judge(context: unknown): { verdict: string; reason?: string } | undefined {
+    for (const registration of this.registrations) {
+      const verdict = registration.callback(context as never);
+      if (verdict !== undefined) return verdict;
+    }
+    return undefined;
+  }
+}
+
+/** 假 cMemory: 记保持位（owner → 正文）。 */
+export class FakeMemory {
+  /** 保持位表。 */
+  readonly holds = new Map<string, string>();
+  /** `memorize` 收到的调用序列。 */
+  readonly calls: Array<{ owner: string; text: string }> = [];
+  /** 故障开关: `memorize` 抛错。 */
+  fail = false;
+
+  memorize(owner: string, text: string): void {
+    if (this.fail) throw new Error("fake: memorize 拒绝（用例造）");
+    this.holds.set(owner, text);
+    this.calls.push({ owner, text });
+  }
+
+  /** 取某 owner 的正文。 */
+  textOf(owner: string): string | undefined {
+    return this.holds.get(owner);
+  }
+}
+
+/** 假宿主 ctx。 */
+export class FakeCtx {
+  /** 事件 → 监听器。 */
+  readonly handlers = new Map<string, FakeHandlerEntry[]>();
+  /** 服务面表（`provide` 写入, `get` 读取）。 */
+  readonly services = new Map<string, unknown>();
+  /** 告警出口收到的行（`logger.warn`）。 */
+  readonly logs: string[] = [];
+  /** 假宿主工具面。 */
+  readonly host: FakeHost;
+  /** 假 cBoundary（`withBoundary: false` 时不挂）。 */
+  readonly boundary: FakeBoundary | undefined;
+  /** 假 cMemory（`withMemory: false` 时不挂）。 */
+  readonly memory: FakeMemory | undefined;
+  /** 订阅这些事件时抛错（造缺面用）。 */
+  readonly failOn = new Set<string>();
+
+  /** 告警出口（宿主 `ctx.logger.warn` 形态）。 */
+  readonly logger = {
+    warn: (line: string): void => {
+      this.logs.push(line);
+    },
+  };
+
+  constructor(
+    options: {
+      agents?: readonly { id: string; subagent?: boolean }[];
+      withBoundary?: boolean;
+      withMemory?: boolean;
+      withOn?: boolean;
+      withTools?: boolean;
+    } = {},
+  ) {
+    this.host = new FakeHost({
+      ...(options.agents === undefined ? {} : { agents: options.agents }),
+    });
+    if (options.withTools !== false)
+      this.services.set("tools", this.host.tools);
+    this.services.set("agents", {
+      list: (): readonly FakeAgent[] => [...this.host.agents.values()],
+    });
+    if (options.withBoundary !== false) {
+      this.boundary = new FakeBoundary();
+      this.services.set("cBoundary", this.boundary);
+    }
+    if (options.withMemory !== false) {
+      this.memory = new FakeMemory();
+      this.services.set("cMemory", this.memory);
+    }
+    if (options.withOn === false)
+      Object.defineProperty(this, "on", { value: undefined });
+  }
+
+  /** `ctx.on`: 记订阅, 返回卸载函数; `failOn` 命中时抛错。 */
+  on(event: string, handler: (...args: unknown[]) => unknown): () => void {
+    if (this.failOn.has(event)) throw new Error(`订阅 ${event} 失败（用例造）`);
+    const entry: FakeHandlerEntry = { handler };
+    const list = this.handlers.get(event) ?? [];
+    list.push(entry);
+    this.handlers.set(event, list);
+    return () => {
+      const current = this.handlers.get(event) ?? [];
+      const index = current.indexOf(entry);
+      if (index >= 0) current.splice(index, 1);
+    };
+  }
+
+  /** `ctx.provide`。 */
+  provide(name: string, value: unknown): void {
+    this.services.set(name, value);
+  }
+
+  /** `ctx.get`。 */
+  get(name: string): unknown {
+    return this.services.get(name);
+  }
+
+  /** 某事件的订阅。 */
+  handlersOf(event: string): readonly FakeHandlerEntry[] {
+    return this.handlers.get(event) ?? [];
+  }
+
+  /** 逐个调用监听器（通知类事件）。 */
+  async emit(event: string, ...args: unknown[]): Promise<void> {
+    for (const entry of [...this.handlersOf(event)])
+      await entry.handler(...args);
+  }
+
+  /** 投递一条会话事件（`session/event` 的宿主签名: session, event）。 */
+  async emitSessionEvent(session: unknown, event: unknown): Promise<void> {
+    await this.emit("session/event", session, event);
+  }
+}

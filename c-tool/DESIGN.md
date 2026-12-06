@@ -1,0 +1,133 @@
+# c-tool 设计：catalog、影子注册与冻结时序
+
+> 职责：记录本包的状态与字段结构 —— catalog 条目与全文来源、影子注册与条件工具静态移出的时序、冻结与首条消息的先后、被拒登记表的字段与写入时序、失败回退判据。
+> 不负责：接口清单与批次划分（见 `docs/new-generation/IMPLEMENTATION.md` 5.0.1、5.0.2 第 3 条与 5.4）、实现步骤与验收命令（见 `c-tool/PLAN.md` 与 `c-tool/TASKS.md`）。
+> 口径：本文件随实现同步；接口面以 `c-tool/src/types.ts` 为准。
+
+## 1. 分工与边界
+
+1. 本包接管登记入口：各包经 `cTool.register` 交完整说明与完整参数 schema，本包内部完成「判面可注册 → 短说明加宽松占位 → 全文收 catalog → 调宿主注册」。
+2. 规则只做一条：未揭示的受管工具不许调用。规则本体在 `src/gate.ts`，钩子链由 c-boundary 统管（判别 id `c-tool:unrevealed`，时机 `pre-execute`，用途 `judge`）。
+3. 本包不包装宿主工具的执行结果、不改写工具返回值、无库、无 slash 命令、不落盘；catalog 与授权集都只活在进程内，随服务实例销毁。
+
+## 2. catalog 字段结构与全文来源
+
+### 2.1 条目字段
+
+| 编号 | 字段               | 来源                                    | 说明                                                         |
+| ---- | ------------------ | --------------------------------------- | ------------------------------------------------------------ |
+| 1    | `name`             | 登记声明 / 宿主定义                     | 工具名，键；同名后者覆盖前者                                 |
+| 2    | `description`      | 登记声明的完整说明 / 宿主定义的说明     | 全文，揭示后原样投递                                         |
+| 3    | `parameters`       | 登记声明的完整 schema / 宿主定义 schema | 完整参数 schema：派发前严格校验与揭示后投递都读它            |
+| 4    | `shortDescription` | 派生                                    | 模型面首屏短说明：显式字段优先，缺省取全文首个非空行并补指向 |
+| 5    | `initial`          | 登记声明 / 派生                         | 收编工具恒为 `false`；初始工具不进 catalog                   |
+| 6    | `source`           | 登记声明的来源包 / 字面量 `host`        | 排查用：`host` 表示由宿主面收编，不是经 `cTool.register`     |
+| 7    | `available`        | 登记声明                                | 可用条件按函数引用原样保存，不参与揭示                       |
+
+### 2.2 全文来源与两条入径
+
+1. 经 `cTool.register` 登记：`description` / `parameters` 取登记声明；模型面呈现短说明与宽松占位；`source` 取登记声明的来源包（缺省 `unknown`）。
+2. 宿主面收编：`src/host.ts` 读 `definitions()` 里「非初始、非条件、未登记」的工具，从宿主定义取全文与完整 schema，`source` 记 `host`；对根代理注册同名影子。
+3. 存取一律深拷贝（JSON 字段结构化克隆，`available` 按引用带走）；调用方改返回副本不影响 catalog。注销即移除条目，卸载即清空。
+
+### 2.3 呈现口径
+
+1. 短说明 = 显式短说明（trim 后非空）或全文首个非空行；未含 `c_tool_query` 时补一句「完整说明与参数 schema 经 c_tool_query 查询。」。
+2. 宽松占位 = `{ type: "object", properties: {}, additionalProperties: true, description: "完整参数 schema 经 c_tool_query 查询" }`；每次造新对象。
+3. 初始工具（登记声明 `initial: true`，或 `initialTools` 通配命中，或经 `declaredInitial` 声明）保留完整说明与完整 schema，不进 catalog、不受门禁。
+
+## 3. 严格校验覆盖项
+
+自写 JSON Schema 子集校验器只覆盖 `type`（含类型名数组）/ `required` / `properties` / `additionalProperties`（false 与子 schema 两态）/ `enum` / `items`；不引宿主校验器包（PLAN 第 2 节第 13 条）。
+
+1. 违规逐条收集（`参数路径: 说明`），抛 `ToolArgumentsError`（`code = TOOL_INVALID_ARGUMENTS`，带 `violations`），不调原执行回调。
+2. 未覆盖项：`oneOf` / `anyOf` / `allOf` / `pattern` / `minimum` / `maximum` / `minLength` / `format` / `$ref` 一律不校验（放行）。取舍是零新依赖，代价是宽松占位放行的非法参数可能在工具内才暴露（PLAN 第 5 节第 3 条）。
+
+## 4. 影子注册时序
+
+```text
+apply
+  → 校验 ctx / 归一配置
+  → 挂服务面（provide 优先, 属性兜底）
+  → 取宿主工具面 tools（ctx.get("tools") 或 ctx.tools）
+  → 取 cBoundary（缺失即整体不接管）
+  → installHostSurfaces:
+      自检 definitions / register / schemas
+      → 条件工具分类（executable(name) 为空且不在 plainWhenTools）
+      → 初始集（initialTools 通配 ∪ declaredInitial, 去白名单外条件工具）
+      → 每个根代理作用域:
+          restrict({ deny }) 静态移出白名单外条件工具
+          → 核对 schemas() 无残留
+          → 收编 + 注册同名影子（短说明 + 宽松占位 + 严格校验）
+          → 核对影子说明等于短说明
+  → installGate（注册 c-tool:unrevealed）
+  → 登记 c_tool_query（initial: true）
+  → 订阅 session/event（冻结）、session/disposed、agent/created、agent/disposed
+```
+
+1. 作用域：根代理各自一份（`agents.list()` 过滤子代理）。无代理注册表时退回插件级工具面（只有一份，即根代理视图）。子代理不注册影子、不设静态移出（已定口径：影子注册只做根代理）。
+2. 新根代理出现（`agent/created`）补做同一套；失败只告警一次并让该代理不接管，不影响其他代理。
+3. 影子注册失败仍纳管（`managed` 里保留），未揭示先拒绝，宁多拦不绕过门禁。
+4. 撤销影子与静态移出即恢复原状：`dispose()` 逐个调用登记返回值，移除收编条目与 `managed` 集合；`schemas()` 与接管前逐名一致。
+5. 提示：`scope: "all"` 尚未实现，配置命中时只告警一次并按 `root` 处理（PLAN 第 5 节第 6 条）。
+
+## 5. 冻结与被拒登记
+
+### 5.1 冻结时序
+
+| 编号 | 事件                               | 冻结态变化 | 登记结果                                          |
+| ---- | ---------------------------------- | ---------- | ------------------------------------------------- |
+| 1    | 装配完成、首条 `user/message` 之前 | 未冻结     | 正常登记（判面、呈现、catalog、宿主注册）         |
+| 2    | 任一会话的首条 `user/message`      | 转冻结     | 冻结时刻与触发会话 id 记下（只生效一次）          |
+| 3    | 冻结之后的任意登记                 | 不变       | 忽略 + 告警恰一次 + 空句柄无副作用 + 一条被拒登记 |
+| 4    | 卸载后的登记                       | 不变       | 同第 3 行（服务面已失效，同样记一条被拒登记）     |
+
+1. 事件识别只看 `session/event` 的第二个实参：`event.type === "user/message"` 才冻结；`assistant/message`、`step/start` 等不触发。
+2. 冻结后重新挂载插件不重算已冻结会话的工具表（避免缓存前缀失效）；新实例从头计（PLAN 第 5 节第 4 条）。
+3. 揭示只投递全文，不增删工具：揭示前后宿主工具名集合一致、被拒登记条数不变。
+
+### 5.2 被拒登记表字段
+
+| 编号 | 字段     | 类型   | 说明                                    |
+| ---- | -------- | ------ | --------------------------------------- |
+| 1    | `name`   | 字符串 | 尝试登记的工具名（非法名按 `(未命名)`） |
+| 2    | `source` | 字符串 | 尝试登记的来源包（缺省 `unknown`）      |
+| 3    | `at`     | 数字   | 拒绝时刻（Unix 毫秒）                   |
+| 4    | `reason` | 字符串 | 固定原因文案 `FROZEN_REASON`            |
+
+1. 只增不减，上限 64 条（超过丢最早的），随服务实例销毁（`clear()` 卸载时清空，但 `frozen` 标记保留）。
+2. 只读投影 `cTool.rejectedRegistrations()` 返回副本：调用方改返回值不回写。
+
+## 6. 揭示与投递时序
+
+1. `c_tool_query` 命中 catalog → 写会话授权（会话 id → 工具名，只增不减）→ 经 `ctx.get("cMemory")` 取面并调 `memorize(owner, text)`，`owner = "c-tool:revealed:<会话 id>:<工具名>"`。
+2. 正文 = 一行「已揭示工具 X」提示 + `JSON.stringify({ description, input_schema })`；投递的是全文与完整 schema，不是模型面的短说明。
+3. 重复查询只回 `already-revealed`，不重复投递；未命中 catalog 回 `{ ok: false, error }` 且不写授权；缺会话 id 回明确失败。
+4. cMemory 缺席或 `memorize` 抛错：授权照写、门禁放行，只告警一次（`delivered: false`）。
+5. 会话释放（`session/disposed`）逐工具写空撤销保持位并清该会话授权；卸载时全量撤销。
+
+## 7. 失败回退判据
+
+| 编号 | 失败点                                                | 判据                                    | 处置                                       |
+| ---- | ----------------------------------------------------- | --------------------------------------- | ------------------------------------------ |
+| 1    | `ctx` 不可用 / 配置 `enabled: false`                  | 挂载入口判断                            | 只告警（或不动作）后返回空卸载函数         |
+| 2    | 宿主工具面缺失（无 `tools.register`）                 | 取面失败                                | 整体不接管，登记按宿主默认，告警一次       |
+| 3    | cBoundary 缺失或 `register` 不可用                    | 取面失败                                | 整体不接管（未揭示调用无法拦），告警一次   |
+| 4    | 自检失败（缺 `definitions` / `register` / `schemas`） | `HostSurfaceError.phase = self-check`   | 整体不接管，回退宿主默认，告警一次         |
+| 5    | 静态移出失败（缺 `restrict` 或抛错）                  | `phase = deny`                          | 整体不接管，已装登记回退，告警一次         |
+| 6    | 残留核对失败（`schemas()` 不可读或仍有移出工具）      | `phase = residual`                      | 整体不接管，已装登记回退，告警一次         |
+| 7    | 门禁注册失败                                          | `cBoundary.register` 抛错               | 整体不接管，回退宿主工具面，告警一次       |
+| 8    | `c_tool_query` 登记失败                               | 宿主 `register` 抛错                    | 整体不接管，摘门禁与影子，告警一次         |
+| 9    | 新根代理接入失败                                      | `agent/created` 后的 `HostSurfaceError` | 只告警一次，该代理不接管，其他代理照常     |
+| 10   | 影子注册失败                                          | 宿主 `register` 抛错                    | 不整体回退：仍纳管该工具，告警一次         |
+| 11   | 订阅失败（`ctx.on` 缺失或某事件抛错）                 | 订阅返回值                              | 不整体回退：缺订阅只影响冻结与生命周期清理 |
+
+「整体不接管」= 门禁不注册、影子与静态移出全部撤销、登记入口按宿主默认落完整定义；每类失败只告警一次（`warnOnce` 按原因去重）。
+
+## 8. 实现的增补与偏差
+
+1. 新增 `src/diagnostics.ts`（PLAN 第 2 节未列）：承载服务面防御式读取、`warnOnce` 去重与异常文本归一，供 index / host / reveal 共用。
+2. `ToolRegistration` 增补可选 `source`（来源包）：`rejectedRegistrations()` 与 catalog 的「来源」字段需要它；缺省 `unknown`。
+3. 执行回调入参为单对象 `{ arguments, callId, agent, sessionId }`，第二个实参是同内容的执行上下文；与 c-memory 的 `input.arguments` / `input.sessionId` 读法一致。
+4. 宿主注册需要 `output { schema, render }`：登记声明不声明输出契约时，本包按 `schema: {}` 加文本呈现合成一份（值按字符串或 JSON 文本呈现）。
+5. 条件工具识别依赖宿主 `executable(name)`；该方法缺失时按「无条件工具」处理（不分类、不静态移出），只在 `DESIGN.md` 记明。

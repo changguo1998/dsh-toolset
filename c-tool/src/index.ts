@@ -1,0 +1,625 @@
+/**
+ * c-tool 插件入口（DSH bundle 接入面）。
+ *
+ * 职责: 声明 bundle 条目与服务面 `cTool`, 装配 catalog、会话授权集、冻结态、未揭示门禁
+ *   与宿主工具面（收编 / 影子 / 条件工具静态移出）, 并返回卸载函数; 登记入口
+ *   `register` 内部完成「判面可注册 → 短说明加宽松占位 → 全文收 catalog → 调宿主注册」。
+ * 边界: 不定义判别规则（规则本体在 `c-tool/src/gate.ts`, 钩子链由 c-boundary 持有）; 不包装
+ *   宿主工具的执行结果; 无库、无 slash 命令; 不落盘、不缓存跨进程。
+ * 失败语义: 缺 cBoundary 或任一自检、静态移除、残留核对失败即整体不接管、回退宿主默认
+ *   并告警恰一条（IMPLEMENTATION 5.4 第 5 条, PLAN 第 6 节第 8 条）。
+ * 契约: `docs/new-generation/IMPLEMENTATION.md` 5.0.1（c-tool 段）与 5.4;
+ *   时序与状态机见 `c-tool/DESIGN.md`。
+ */
+
+import { Catalog } from "./catalog.ts";
+import { resolveConfig } from "./config.ts";
+import {
+  createDiagnostics,
+  describeError,
+  NOOP,
+  readService,
+  type Diagnostics,
+  type WarnOnce,
+} from "./diagnostics.ts";
+import {
+  FreezeState,
+  FROZEN_REASON,
+  isFirstMessageEvent,
+  sessionIdOf,
+} from "./freeze.ts";
+import { installGate, type BoundaryFaceLike } from "./gate.ts";
+import {
+  contextFromExec,
+  hostOutput,
+  installHostSurfaces,
+  resolveHostTools,
+  type HostAgentLike,
+  type HostSurfaces,
+  type HostToolDefinitionLike,
+  type HostToolsLike,
+} from "./host.ts";
+import {
+  deriveShortDescription,
+  placeholderParameters,
+  wrapExecute,
+} from "./present.ts";
+import {
+  RevealGrants,
+  revokeAllRevealed,
+  revokeRevealed,
+  type MemoryFaceLike,
+  type RevealDeps,
+} from "./reveal.ts";
+import { buildQueryTool } from "./tool.ts";
+import {
+  ToolRegistrationError,
+  type CatalogEntry,
+  type CTool,
+  type CToolConfig,
+  type RejectedRegistration,
+  type ToolExecutionContext,
+  type ToolHandle,
+  type ToolRegistration,
+} from "./types.ts";
+
+/** bundle 条目 id（与 cordis.patch.yml / profile 层一致）。 */
+export const name = "c-tool";
+
+/** 服务面挂载声明: 其他包经 `ctx.get("cTool")` 取用。 */
+export const provide = ["cTool"];
+
+export type {
+  CatalogEntry,
+  CTool,
+  CToolConfig,
+  RejectedRegistration,
+  ToolExecutionContext,
+  ToolHandle,
+  ToolRegistration,
+} from "./types.ts";
+export { ToolRegistrationError } from "./types.ts";
+export type { Scope } from "./config.ts";
+export { Catalog } from "./catalog.ts";
+export { RevealGrants, revealOwner, revealText } from "./reveal.ts";
+export { FreezeState, REJECTED_LIMIT } from "./freeze.ts";
+export {
+  deriveShortDescription,
+  placeholderParameters,
+  validateArguments,
+} from "./present.ts";
+export {
+  buildHostDefinition,
+  contextFromExec,
+  HostSurfaceError,
+  installHostSurfaces,
+  isRootAgent,
+  resolveHostAgents,
+  resolveHostTools,
+} from "./host.ts";
+export { GATE_ID, installGate, unrevealedReason } from "./gate.ts";
+export { QUERY_TOOL_NAME } from "./tool.ts";
+
+/** 空句柄: 冻结后登记与可用条件不成立时返回（`dispose` 无副作用）。 */
+function emptyHandle(toolName: string): ToolHandle {
+  return { name: toolName, dispose: NOOP };
+}
+
+/** 登记入参的形状校验（非法即抛 `ToolRegistrationError`）。 */
+function assertRegistration(registration: ToolRegistration): {
+  readonly name: string;
+  readonly description: string;
+  readonly source: string;
+} {
+  if (registration === null || typeof registration !== "object")
+    throw new ToolRegistrationError("registration", "登记入参必须是对象");
+  const rawName = (registration as { name?: unknown }).name;
+  if (typeof rawName !== "string" || rawName.trim().length === 0)
+    throw new ToolRegistrationError("name", "工具名必须是非空字符串");
+  const name = rawName.trim();
+  const rawDescription = (registration as { description?: unknown })
+    .description;
+  if (typeof rawDescription !== "string")
+    throw new ToolRegistrationError(
+      "description",
+      `工具 ${name} 的 description 必须是字符串`,
+    );
+  const rawParameters = (registration as { parameters?: unknown }).parameters;
+  if (rawParameters === null || typeof rawParameters !== "object")
+    throw new ToolRegistrationError(
+      "parameters",
+      `工具 ${name} 的 parameters 必须是 JSON Schema 对象`,
+    );
+  if (typeof (registration as { execute?: unknown }).execute !== "function")
+    throw new ToolRegistrationError(
+      "execute",
+      `工具 ${name} 的 execute 必须是函数`,
+    );
+  const rawShort = (registration as { shortDescription?: unknown })
+    .shortDescription;
+  if (rawShort !== undefined && typeof rawShort !== "string")
+    throw new ToolRegistrationError(
+      "shortDescription",
+      `工具 ${name} 的 shortDescription 必须是字符串`,
+    );
+  const rawSource = (registration as { source?: unknown }).source;
+  return {
+    name,
+    description: rawDescription,
+    source:
+      typeof rawSource === "string" && rawSource.trim().length > 0
+        ? rawSource.trim()
+        : "unknown",
+  };
+}
+
+/** 可用条件求值: 回 false 或抛错都按不可用处理。 */
+function isAvailable(registration: ToolRegistration, warn: WarnOnce): boolean {
+  const available = registration.available;
+  if (typeof available !== "function") return true;
+  try {
+    return available() !== false;
+  } catch (error) {
+    warn(
+      `available:${registration.name}`,
+      `工具 ${registration.name} 的可用条件抛错, 按不可用处理: ${describeError(error)}`,
+    );
+    return false;
+  }
+}
+
+/** 把登记回调包成宿主执行面（透传 `arguments` / `callId` / `agent` / 会话 id）。 */
+function hostDispatch(
+  registration: ToolRegistration,
+): (input: unknown, exec: unknown) => Promise<unknown> {
+  return async (input: unknown, exec: unknown): Promise<unknown> => {
+    const context: ToolExecutionContext = contextFromExec(exec);
+    return registration.execute({ arguments: input, ...context }, context);
+  };
+}
+
+/** 登记一次的运行时状态（服务实例内）。 */
+interface ServiceState {
+  /** 是否已接管（否则回退宿主默认登记）。 */
+  takeover: boolean;
+  /** 宿主工具面接入结果（未接管时缺省）。 */
+  surfaces: HostSurfaces | undefined;
+  /** 经本包登记的非初始工具名（门禁判定用）。 */
+  readonly managed: Set<string>;
+  /** 经本包登记的工具名（宿主面收编与影子跳过的名单）。 */
+  readonly owned: Set<string>;
+  /** 经本包声明的初始工具名。 */
+  readonly declaredInitial: Set<string>;
+  /** 已登记工具名 → 注销手段。 */
+  readonly disposers: Map<string, () => void>;
+  /** 已卸载（卸载后的登记按冻结口径忽略）。 */
+  disposed: boolean;
+}
+
+/** 服务面实现: 登记入口、catalog 与只读的被拒登记投影。 */
+class CToolService implements CTool {
+  readonly #catalog: Catalog;
+  readonly #freeze: FreezeState;
+  readonly #diagnostics: Diagnostics;
+  readonly #tools: HostToolsLike | undefined;
+  readonly #state: ServiceState;
+
+  constructor(options: {
+    readonly catalog: Catalog;
+    readonly freeze: FreezeState;
+    readonly diagnostics: Diagnostics;
+    readonly tools: HostToolsLike | undefined;
+    readonly state: ServiceState;
+  }) {
+    this.#catalog = options.catalog;
+    this.#freeze = options.freeze;
+    this.#diagnostics = options.diagnostics;
+    this.#tools = options.tools;
+    this.#state = options.state;
+  }
+
+  register(registration: ToolRegistration): ToolHandle {
+    const rawName =
+      registration !== null && typeof registration === "object"
+        ? (registration as { name?: unknown }).name
+        : undefined;
+    const fallbackName =
+      typeof rawName === "string" && rawName.length > 0 ? rawName : "(未命名)";
+    const rawSource =
+      registration !== null && typeof registration === "object"
+        ? (registration as { source?: unknown }).source
+        : undefined;
+    const fallbackSource =
+      typeof rawSource === "string" && rawSource.trim().length > 0
+        ? rawSource.trim()
+        : "unknown";
+
+    // 冻结后（或已卸载）: 忽略、告警恰一次、写一条被拒登记、返回可 dispose 的空句柄。
+    if (this.#freeze.frozen || this.#state.disposed) {
+      this.#diagnostics.warnOnce(
+        "frozen-register",
+        `工具表已在会话首条消息前冻结, ${fallbackName} 等后续登记被忽略`,
+      );
+      this.#freeze.reject({
+        name: fallbackName,
+        source: fallbackSource,
+        reason: FROZEN_REASON,
+      });
+      return emptyHandle(fallbackName);
+    }
+
+    const checked = assertRegistration(registration);
+    if (!isAvailable(registration, this.#diagnostics.warnOnce))
+      return emptyHandle(checked.name);
+
+    const tools = this.#tools;
+    if (tools === undefined || typeof tools.register !== "function")
+      throw new Error("c-tool: 宿主工具服务不可用, 无法登记工具");
+
+    // 同名重复登记在冻结前按后者替换（先撤旧登记再装新的）。
+    const previous = this.#state.disposers.get(checked.name);
+    if (previous !== undefined) {
+      this.#state.disposers.delete(checked.name);
+      previous();
+    }
+
+    const initial = registration.initial === true;
+    const presented = this.#state.takeover && !initial;
+    const shortDescription = deriveShortDescription(
+      checked.name,
+      checked.description,
+      registration.shortDescription,
+    );
+
+    // 接管态: 非初始工具走短说明 + 宽松占位, 全文与完整 schema 收进 catalog。
+    if (presented) {
+      const entry: CatalogEntry = {
+        name: checked.name,
+        description: checked.description,
+        parameters: registration.parameters,
+        shortDescription,
+        initial: false,
+        source: checked.source,
+        ...(registration.available === undefined
+          ? {}
+          : { available: registration.available }),
+      };
+      this.#catalog.put(entry);
+    }
+
+    const definition: HostToolDefinitionLike = {
+      name: checked.name,
+      description: presented ? shortDescription : checked.description,
+      parameters: presented ? placeholderParameters() : registration.parameters,
+      execute: wrapExecute(registration.parameters, hostDispatch(registration)),
+      output: hostOutput(),
+    };
+
+    let disposeHost: unknown;
+    try {
+      disposeHost = tools.register.call(tools, definition);
+    } catch (error) {
+      if (presented) this.#catalog.remove(checked.name);
+      throw error;
+    }
+
+    let active = true;
+    const dispose = (): void => {
+      if (!active) return;
+      active = false;
+      if (this.#state.disposers.get(checked.name) === dispose)
+        this.#state.disposers.delete(checked.name);
+      this.#state.owned.delete(checked.name);
+      if (initial) this.#state.declaredInitial.delete(checked.name);
+      this.#state.managed.delete(checked.name);
+      if (presented) this.#catalog.remove(checked.name);
+      if (typeof disposeHost === "function") {
+        try {
+          (disposeHost as () => void)();
+        } catch {
+          /* 宿主已回收, 忽略 */
+        }
+      } else if (
+        disposeHost !== null &&
+        typeof disposeHost === "object" &&
+        typeof (disposeHost as { dispose?: unknown }).dispose === "function"
+      ) {
+        try {
+          (disposeHost as { dispose: () => void }).dispose();
+        } catch {
+          /* 忽略 */
+        }
+      }
+    };
+
+    this.#state.disposers.set(checked.name, dispose);
+    this.#state.owned.add(checked.name);
+    if (presented) this.#state.managed.add(checked.name);
+    if (initial) this.#state.declaredInitial.add(checked.name);
+    return { name: checked.name, dispose };
+  }
+
+  rejectedRegistrations(): readonly RejectedRegistration[] {
+    return this.#freeze.rejected();
+  }
+}
+
+/** 把服务面挂到 ctx（cordis `provide` 优先, 极简 ctx 退回属性挂载）。 */
+function mountService(
+  ctx: unknown,
+  service: CToolService,
+  diagnostics: Diagnostics,
+): void {
+  const record = ctx as Record<string, unknown>;
+  const provideFn = record["provide"];
+  if (typeof provideFn === "function") {
+    try {
+      (provideFn as (name: string, value: unknown) => unknown).call(
+        ctx,
+        "cTool",
+        service,
+      );
+      return;
+    } catch (error) {
+      diagnostics.warnOnce(
+        "provide-failed",
+        `服务面 cTool 注册失败（${describeError(error)}）`,
+      );
+      return;
+    }
+  }
+  diagnostics.warnOnce(
+    "no-provide",
+    "ctx 无 provide, 服务面 cTool 退回属性挂载（消费方经 ctx.get 取不到）",
+  );
+  try {
+    record["cTool"] = service;
+  } catch (error) {
+    diagnostics.warnOnce(
+      "provide-failed",
+      `服务面 cTool 注册失败（${describeError(error)}）`,
+    );
+  }
+}
+
+/** 订阅一个 ctx 事件; 返回是否订阅成功。 */
+function subscribe(
+  ctx: unknown,
+  event: string,
+  callback: (...args: unknown[]) => void,
+  diagnostics: Diagnostics,
+): (() => void) | undefined {
+  const onFn = (ctx as Record<string, unknown>)["on"];
+  if (typeof onFn !== "function") return undefined;
+  try {
+    const returned = (onFn as (name: string, fn: unknown) => unknown).call(
+      ctx,
+      event,
+      callback,
+    );
+    if (typeof returned === "function") return returned as () => void;
+    return NOOP;
+  } catch (error) {
+    diagnostics.warnOnce(
+      `subscribe:${event}`,
+      `订阅 ${event} 失败（${describeError(error)}）`,
+    );
+    return NOOP;
+  }
+}
+
+/**
+ * 挂载: 装配服务面、catalog、冻结态、未揭示门禁与宿主工具面, 返回卸载函数。
+ *
+ * 姿态: 防御式挂载 —— 缺 ctx / 缺宿主工具面 / 缺 cBoundary / 任一自检失败只告警一次并
+ *   回退宿主默认, 不掀翻宿主启动（PLAN 第 5 节第 1、2 条）。
+ */
+export function apply(ctx: unknown, config?: CToolConfig): () => void {
+  if (ctx === null || typeof ctx !== "object") {
+    process.stderr.write("[c-tool] warn: ctx 不可用，服务面 cTool 未注册\n");
+    return NOOP;
+  }
+  const diagnostics = createDiagnostics(ctx);
+  const resolved = resolveConfig(config);
+  for (const notice of resolved.notices)
+    diagnostics.warnOnce(`config:${notice}`, `配置回退缺省: ${notice}`);
+  if (resolved.scope === "all")
+    diagnostics.warnOnce(
+      "scope-all",
+      "scope=all 尚未实现（本批只做根代理）: 已按 root 处理",
+    );
+  if (!resolved.enabled) return NOOP;
+
+  const catalog = new Catalog();
+  const grants = new RevealGrants();
+  const freeze = new FreezeState();
+  const revealDeps: RevealDeps = {
+    grants,
+    catalog,
+    memory: () => readService<MemoryFaceLike>(ctx, "cMemory"),
+    warnOnce: diagnostics.warnOnce,
+  };
+
+  const tools = resolveHostTools(ctx);
+  const boundary = readService<BoundaryFaceLike>(ctx, "cBoundary");
+  const state: ServiceState = {
+    takeover: false,
+    surfaces: undefined,
+    managed: new Set<string>(),
+    owned: new Set<string>(),
+    declaredInitial: new Set<string>(),
+    disposers: new Map<string, () => void>(),
+    disposed: false,
+  };
+  const service = new CToolService({
+    catalog,
+    freeze,
+    diagnostics,
+    tools,
+    state,
+  });
+  mountService(ctx, service, diagnostics);
+
+  let gateDispose: () => void = NOOP;
+
+  if (tools === undefined || typeof tools.register !== "function") {
+    diagnostics.warnOnce(
+      "no-tools",
+      "宿主工具服务不可用, 本包整体不接管（登记面仍可用, 按宿主默认登记）",
+    );
+  } else if (
+    boundary === undefined ||
+    typeof boundary.register !== "function"
+  ) {
+    diagnostics.warnOnce(
+      "no-c-boundary",
+      "cBoundary 服务面不可用, 本包整体不接管（未揭示调用无法拦, 接管即成门禁漏洞）",
+    );
+  } else {
+    let surfaces: HostSurfaces | undefined;
+    try {
+      surfaces = installHostSurfaces({
+        ctx,
+        tools,
+        catalog,
+        config: resolved,
+        owned: state.owned,
+        declaredInitial: state.declaredInitial,
+        warnOnce: diagnostics.warnOnce,
+        warn: diagnostics.warn,
+      });
+      const isManaged = (toolName: string): boolean =>
+        surfaces !== undefined &&
+        (surfaces.managed.has(toolName) || state.managed.has(toolName));
+      const gate = installGate({
+        boundary,
+        isManaged,
+        isRevealed: (sessionId, toolName) => grants.has(sessionId, toolName),
+      });
+      state.surfaces = surfaces;
+      state.takeover = true;
+      gateDispose = gate;
+    } catch (error) {
+      surfaces?.dispose();
+      state.takeover = false;
+      state.surfaces = undefined;
+      gateDispose = NOOP;
+      diagnostics.warnOnce(
+        "takeover-failed",
+        `宿主工具面接入失败（${describeError(error)}）, 本包整体不接管, 回退宿主默认`,
+      );
+    }
+  }
+
+  // 接管态登记 `c_tool_query`（初始工具, 不受未揭示门禁）。
+  if (state.takeover) {
+    try {
+      service.register(buildQueryTool(revealDeps));
+    } catch (error) {
+      diagnostics.warnOnce(
+        "query-register-failed",
+        `c_tool_query 登记失败（${describeError(error)}）, 本包整体不接管`,
+      );
+      gateDispose();
+      gateDispose = NOOP;
+      state.surfaces?.dispose();
+      state.surfaces = undefined;
+      state.takeover = false;
+    }
+  }
+
+  // 冻结订阅与代理 / 会话生命周期订阅（缺 ctx.on 时冻结不生效, 告警一次）。
+  const subscriptionDisposers: Array<() => void> = [];
+  const onEvent = subscribe(
+    ctx,
+    "session/event",
+    (session: unknown, event: unknown): void => {
+      if (freeze.frozen) return;
+      if (!isFirstMessageEvent(event)) return;
+      freeze.freeze(sessionIdOf(session));
+    },
+    diagnostics,
+  );
+  const onSessionDisposed = subscribe(
+    ctx,
+    "session/disposed",
+    (session: unknown): void => {
+      const sessionId = sessionIdOf(session);
+      if (sessionId === undefined) return;
+      for (const toolName of grants.names(sessionId))
+        revokeRevealed(revealDeps, sessionId, toolName);
+      grants.clearSession(sessionId);
+    },
+    diagnostics,
+  );
+  const onAgentCreated = subscribe(
+    ctx,
+    "agent/created",
+    (payload: unknown): void => {
+      const candidate = (payload as { agent?: unknown } | undefined)?.agent;
+      if (candidate === null || typeof candidate !== "object") return;
+      state.surfaces?.admit(candidate as HostAgentLike);
+    },
+    diagnostics,
+  );
+  const onAgentDisposed = subscribe(
+    ctx,
+    "agent/disposed",
+    (payload: unknown): void => {
+      const candidate = (payload as { agent?: { id?: unknown } } | undefined)
+        ?.agent;
+      const id = candidate?.id;
+      if (typeof id === "string") state.surfaces?.release(id);
+    },
+    diagnostics,
+  );
+  for (const dispose of [
+    onEvent,
+    onSessionDisposed,
+    onAgentCreated,
+    onAgentDisposed,
+  ]) {
+    if (dispose !== undefined) subscriptionDisposers.push(dispose);
+  }
+  if (
+    (ctx as Record<string, unknown>)["on"] === undefined ||
+    typeof (ctx as Record<string, unknown>)["on"] !== "function"
+  )
+    diagnostics.warnOnce(
+      "no-on",
+      "ctx.on 不可用, 工具表不会被首条消息冻结（登记面与揭示照常）",
+    );
+
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    state.disposed = true;
+    for (const dispose of subscriptionDisposers.splice(0).reverse()) {
+      try {
+        dispose();
+      } catch {
+        /* 忽略 */
+      }
+    }
+    gateDispose();
+    gateDispose = NOOP;
+    state.surfaces?.dispose();
+    state.surfaces = undefined;
+    for (const dispose of [...state.disposers.values()].reverse()) {
+      try {
+        dispose();
+      } catch {
+        /* 忽略 */
+      }
+    }
+    state.disposers.clear();
+    state.managed.clear();
+    state.owned.clear();
+    state.declaredInitial.clear();
+    revokeAllRevealed(revealDeps);
+    grants.clear();
+    catalog.clear();
+    freeze.clear();
+  };
+}

@@ -1,0 +1,48 @@
+# @dsh-toolset/c-tool
+
+## 定位
+
+DSH（DeepSeek Harness）进程内插件：工具注册与咨询 —— 统一登记入口（短说明加宽松占位呈现、全文与完整 schema 进 catalog）加 `c_tool_query` 按需揭示，会话首条消息前冻结工具表。
+
+## 状态
+
+批次 2 实现完成：登记入口、catalog、`c_tool_query`、未揭示门禁、宿主工具面影子注册与冻结全部落地；机制与时序见 `DESIGN.md`。
+
+## 服务面
+
+`ctx.get("cTool")`：
+
+1. `register(registration)`：登记工具，返回 `{ name, dispose() }`。入参为工具名、完整说明、完整参数 schema、执行回调、短说明（可选）、可用条件（可选）、是否初始工具（可选）与来源包（可选）。
+2. `rejectedRegistrations()`：只读查询冻结后被拒的登记（`name` / `source` / `at` / `reason`，只增不减，上限 64 条）。
+
+## 模型工具
+
+1. `c_tool_query`（本包登记，初始工具）：参数为工具名；命中即写本会话授权并经 `cMemory.memorize(c-tool:revealed:<会话 id>:<工具名>, 正文)` 投递全文与完整 schema；重复查询只回「已揭示」。
+
+## 配置
+
+profile 的 `cordis.patch.yml` 在本条目 `c-tool` 下追加 `config`：
+
+| 编号 | 键                 | 缺省     | 说明                                                     |
+| ---- | ------------------ | -------- | -------------------------------------------------------- |
+| 1    | `enabled`          | `true`   | 总开关                                                   |
+| 2    | `scope`            | `"root"` | 管理范围；`all` 尚未实现（命中时告警一次并按 `root`）    |
+| 3    | `initialTools`     | `[]`     | 初始工具通配名单（fnmatch 的 `*` / `?`），未命中模式告警 |
+| 4    | `allowedWhenTools` | `[]`     | 条件工具白名单：命中者保留宿主原样，其余一次性静态移出   |
+| 5    | `plainWhenTools`   | `[]`     | 条件豁免名单：命中者按普通工具处理（收短并揭示）         |
+
+## 依赖与降级
+
+1. c-boundary 是硬依赖：缺面或门禁注册失败即整体不接管、回退宿主默认并告警一次。
+2. c-memory 只在揭示时用 `ctx.get("cMemory")` 取，不进 `inject`、不列入 `package.json` 依赖；缺面时揭示仍写授权、只告警一次且不阻断。
+3. 宿主工具面缺失、自检失败、静态移出失败或残留核对失败：整体不接管，宿主工具表保持默认。
+
+## 测试
+
+`cd c-tool && npm run check` / `npm test` / `npm run build`。用例用假宿主 ctx 覆盖 catalog 隔离、短说明与严格校验、揭示投递、门禁判定、影子注册与撤销、冻结与被拒登记、失败回退，以及与 c-memory / c-spawn 登记声明的联调。
+
+## 文档
+
+1. `PLAN.md`：目标、内部结构、实现步骤、同批接口与桩、风险与降级、验收口径。
+2. `TASKS.md`：可机械验收的任务清单、验证命令与执行结论。
+3. `DESIGN.md`：catalog 字段结构、影子注册时序、冻结与被拒登记时序、失败回退判据。
