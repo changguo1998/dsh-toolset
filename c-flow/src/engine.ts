@@ -365,6 +365,8 @@ export function createEngine(deps: EngineDeps): FlowEngine {
       if (!moved || nextNode === undefined) {
         message = `节点 ${node.id} 已通过，整树推进完成`;
         deliverNote(`整树推进完成：最后一个节点 ${node.id} 已通过验收。`);
+        // 任务清单已全部完成: 停掉推进循环（用户 2026-12-06 口径: 回合末检查是否全部完成, 完成即停）
+        pausePush();
         return { kind: "advanced", nodeId: node.id, nextNodeId: null };
       }
       message = `节点 ${node.id} 已通过（${outcome.kind}），当前节点 ${nextNode.id}`;
@@ -497,6 +499,8 @@ export function createEngine(deps: EngineDeps): FlowEngine {
         );
         if (next === undefined) {
           message = "没有待验收的节点，整树推进完成";
+          // 全部完成即停掉推进循环（同上一处口径）
+          pausePush();
           return { kind: "skipped", reason: "整树推进完成" };
         }
         current = next;

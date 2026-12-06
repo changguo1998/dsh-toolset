@@ -197,6 +197,10 @@ export interface FlowStatus {
   readonly currentGoal: string;
   /** 当前节点（无树时为 `null`）。 */
   readonly currentNode: FlowNode | null;
+  /** 尚未完成的节点（先序, 状态非 `done`; 空数组即全部完成）。 */
+  readonly pending: readonly FlowNode[];
+  /** 是否全部完成（`pending` 为空）。 */
+  readonly allDone: boolean;
   /** 循环状态。 */
   readonly loop: FlowLoopState;
   /** 暂停状态（与 `loop.paused` 同值）。 */

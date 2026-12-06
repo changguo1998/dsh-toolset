@@ -39,6 +39,7 @@ import {
   rootNode,
   successorsOf,
   toNodeStage,
+  unfinished,
   withStatus,
 } from "./tree.ts";
 import { registerFlowTools } from "./tools.ts";
@@ -301,12 +302,15 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
       findNode(tree.nodes, tree.meta.currentNodeId) ?? rootNode(tree.nodes);
     const loop = engine.loop();
     const ordered = preorder(tree.nodes, tree.meta.rootId);
+    const pending = unfinished(tree.nodes, tree.meta.rootId);
     return {
       rootId: tree.meta.rootId,
       ...(tree.meta.mode === undefined ? {} : { mode: tree.meta.mode }),
       currentNodeId: tree.meta.currentNodeId,
       currentGoal: current?.goal ?? "",
       currentNode: current ?? null,
+      pending,
+      allDone: pending.length === 0,
       loop,
       paused: loop.paused,
       tree: ordered,

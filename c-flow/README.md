@@ -15,14 +15,14 @@ DSH（DeepSeek Harness）进程内集成插件。把「任务是什么」做成�
 
 1. `register({ name, description?, stages?, build? })`: 注册固定模式, 返回注销函数。`stages` 每项为 `{ name, order, readonly?, gate?, accept? }`；`build({ task, mode, stages })` 返回根节点声明（`FlowNodeSpec`）。本包自带内置模式 `free`（自由分解, 无阶段声明）。
 1. `decompose({ parentId?, mode?, nodes?, task?, sessionId? })`: 给 `parentId` 在父节点下挂子节点, 不给即按模式起根（两者都不给且有 `switch` 留下的待用模式时用待用模式）。返回 `{ rootId, parentId, nodes }`。父节点与模式都不给即拒绝; 当前会话已有树时再起根回明确错误。
-1. `status({ rootId?, sessionId? })`: 只读返回 `{ rootId, mode?, currentNodeId, currentGoal, currentNode, loop, paused, tree, stages, logs, sessionId }`；无树即抛明示例外。
+1. `status({ rootId?, sessionId? })`: 只读返回 `{ rootId, mode?, currentNodeId, currentGoal, currentNode, pending, allDone, loop, paused, tree, stages, logs, sessionId }`；`pending` 是尚未完成的节点（先序，状态非 `done`，含 `failed` / `blocked`），`allDone` 是未完成清单为空；回合末即以这份清单判断是否全部完成，完成即调 `cPush.pause()` 停下推进。无树即抛明示例外。
 1. `select({ task?, type?, sessionId? })`: 不给任务描述时回候选清单（含 `free`）；给了描述且唯一候选才选定, 候选多于一个回清单与「需显式指定」（本批不自动顶替）。
 
 模型工具（经 `cTool.register` 登记, 回执直接返回数据对象, 错误抛异常）:
 
 1. `c_flow_run`: `action` 取 `new`（只建自由根, 可选 `goal`）/ `continue`（调 `cPush.advance`）/ `pause`（调 `cPush.pause`）；回执 `{ root, rootNode, currentNode, loop }`。
 1. `c_flow_decompose`: 入参同 `cFlow.decompose`；回执 `{ rootId, parentId, nodes }`。
-1. `c_flow_status`: 入参 `rootId?`；回执 `{ tree, loop, stages, logs }` 四段。
+1. `c_flow_status`: 入参 `rootId?`；回执同 `cFlow.status`（含 `pending` 未完成清单与 `allDone`）。
 
 slash 命令（经 `cCommand.register` 登记, 回执 `{ kind, text }`, 均带 `--json` 标志）:
 

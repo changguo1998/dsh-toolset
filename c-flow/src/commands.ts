@@ -149,13 +149,17 @@ export function loopText(loop: FlowLoopState): string {
   return `循环：${loop.state}，重试 ${loop.retries}，暂停 ${loop.paused ? "是" : "否"}`;
 }
 
-/** 状态行（循环、进度与会话定位）。 */
+/** 状态行（循环、进度、未完成任务与会话定位）。 */
 function renderStatusLine(status: FlowStatus): string {
   const total = status.tree.length;
   const done = status.tree.filter((node) => node.status === "done").length;
+  const pendingIds = status.pending.map((node) => node.id).join(", ");
   return [
     loopText(status.loop),
     `进度：完成 ${done}/${total}，阶段记录 ${status.stages.length} 条，变更日志 ${status.logs.length} 条`,
+    status.allDone
+      ? "未完成：无（全部完成）"
+      : `未完成 ${status.pending.length} 个：${pendingIds}`,
     `会话：${status.sessionId ?? "未定位"}`,
   ].join("；");
 }

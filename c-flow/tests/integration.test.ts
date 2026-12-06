@@ -123,6 +123,46 @@ test("全链路: 建树 → 推进 → 验收 → 打回 → 达上限 → 回�
   dispose();
 });
 
+test("status 面: 未完成任务清单与全部完成判定", async () => {
+  const app = makeApp();
+  await seed(app);
+  // 建树后两个节点都未完成
+  let current = await status(app);
+  assert.deepEqual(
+    current.pending.map((node) => node.id),
+    ["root", "n1"],
+  );
+  assert.equal(current.allDone, false);
+  // 命令行读同一份数据: 文本列出未完成 id
+  app.host.install("cCommand", app.command!);
+  app.host.ready();
+  const text = ((await app.command?.call("task", {}, [])) as { text: string })
+    .text;
+  assert.match(text, /未完成 2 个：root, n1/u);
+  // 推进到最后一个节点通过: pending 清空, allDone 为真, 推进循环停下
+  app.turnEnd();
+  await waitFor(async () => {
+    const now = await status(app);
+    return now.tree.find((node) => node.id === "root")?.status === "done";
+  });
+  current = await status(app);
+  assert.deepEqual(
+    current.pending.map((node) => node.id),
+    ["n1"],
+  );
+  assert.equal(current.allDone, false);
+  app.run?.setResult("check", { code: 0, stdout: "" });
+  app.turnEnd();
+  await waitFor(async () => {
+    const now = await status(app);
+    return now.allDone;
+  });
+  current = await status(app);
+  assert.deepEqual(current.pending, []);
+  assert.equal(current.allDone, true);
+  assert.equal(app.push?.pauseCount, 1);
+});
+
 test("心跳链路: c_flow_run continue 之后回合末推进一个节点", async () => {
   const app = makeApp();
   await seed(app);

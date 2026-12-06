@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { HEARTBEAT_TEXT } from "../src/cycle.ts";
+import { PUSH_TEXT } from "../src/cycle.ts";
 import { makeApp, settle, subagentSession } from "./fake-host.ts";
 
 test("联调主链路：开 → 回合末 → 定时 → 活跃挡住定时 → pause → 子代理不推进", async () => {
@@ -99,14 +99,14 @@ test("联调：判定回调抛错按心跳注入，空正文跳过，恢复正�
   app.turnEnd();
   await settle();
   // 抛错后无人给出正文：按心跳语义注入固定推进消息（2026-12-06 口径）
-  assert.deepEqual(app.agent.texts, [HEARTBEAT_TEXT]);
+  assert.deepEqual(app.agent.texts, [PUSH_TEXT]);
   mode = "empty";
   app.turnEnd();
   await settle();
   // 登记者给出空正文：跳过本轮, 不混用心跳消息
-  assert.deepEqual(app.agent.texts, [HEARTBEAT_TEXT]);
+  assert.deepEqual(app.agent.texts, [PUSH_TEXT]);
   mode = "ok";
   app.turnEnd();
   await settle();
-  assert.deepEqual(app.agent.texts, [HEARTBEAT_TEXT, "恢复正常"]);
+  assert.deepEqual(app.agent.texts, [PUSH_TEXT, "恢复正常"]);
 });
