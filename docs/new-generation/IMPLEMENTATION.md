@@ -174,12 +174,14 @@
   - `read`: 读 G / P / S 三级内容。
     - 等级列表: G / P / S。
     - 分类(可选): 过滤条件。
+    - 会话 id(可选, 批次 2 增补): S 级与 P 级按它定位会话目录与项目目录; 缺省按本进程唯一活跃会话兜底, 多会话且未给时 S 级抛错。
     - 返回: 条目列表(等级、分类、键、正文、更新时间)。
   - `search`: 关键词检索。
     - 关键词: 检索词。
     - 等级列表(可选): 限定等级。
     - 分类(可选): 限定分类。
     - 条数(可选): 返回上限。
+    - 会话 id(可选, 批次 2 增补): 同 `read`。
     - 返回: 命中条目与得分。
   - `recall`: 取 C 级保持项快照。
     - 参数: 无。
@@ -190,11 +192,13 @@
     - 键: 条目键。
     - 正文: 条目内容。
     - 标签(可选): 附加标签。
+    - 会话 id(可选, 批次 2 增补): 同 `read`。
     - 返回: 写入条目。
   - `delete`: 删除 G / P / S 条目。
     - 等级: G / P / S。
     - 分类: 条目分类。
     - 键(可选): 指定条目; 缺省删整个分类。
+    - 会话 id(可选, 批次 2 增补): 同 `read`。
     - 返回: 删除数量。
   - `memorize`: 写 C 级保持位。
     - 所有者: 保持位归属, 每个包一个位置。
@@ -223,7 +227,11 @@
     - 短说明(可选): 模型面首屏呈现, 缺省取说明首句。
     - 可用条件(可选): 满足时才登记。
     - 是否初始工具(可选): 初始工具保留完整定义。
+    - 来源包(可选, 批次 2 增补): 登记方标识, 供 catalog 的来源字段与被拒登记使用; 缺省 `unknown`。
     - 返回: 工具句柄(名称与注销方法)。
+  - `rejectedRegistrations`: 只读查询被拒登记(批次 2 增补, 用户 2026-12-05 裁定)。
+    - 参数: 无。
+    - 返回: 冻结后登记的记录列表, 每项含工具名、来源包、时间与原因; 只增不减, 随服务实例销毁。
 - c-cascade:
   - `subscribe`: 订阅事件。
     - 事件名: 订阅的事件。
@@ -263,6 +271,9 @@
   - `ensure`: 建会话目录。
     - 会话 id: 目标会话。
     - 返回: 会话目录(0700、幂等)。
+  - `projectCwd`: 取项目工作目录(批次 2 增补, 用户 2026-12-05 裁定)。
+    - 会话 id: 目标会话。
+    - 返回: 该会话的 `header.cwd`(只算不建); 会话无 `header.cwd` 时抛明示例外, 不回落到 `_no-cwd` 桶。
 - c-parse:
   - `detectLanguage`: 识别语言。
     - 路径(可选): 按文件内容识别。
@@ -387,7 +398,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
    - hold 的归属: 保持位归属。
    - hold 的正文: 注入内容; 写空等同撤销。
    - release 的归属: 要撤销的归属。
-   - 返回: 保持位状态。
+   - 返回: 保持位状态 `{ owner, held, updatedAt }`(批次 2 定稿)。
 3. `c_tool_query`: 查询并揭示工具全文。
    - 工具名: 要查询的工具。
    - 返回: 工具完整说明与完整参数说明; 命中即写会话授权并投递全文。
@@ -400,7 +411,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
    - list: 无参数, 返回本会话的记录。
    - kill 的会话 id(可选): 目标会话。
    - kill 的别名(可选): 目标别名。
-   - 返回: spawn 为 tab id 与可选进程 id, 就绪后异步汇报; list 为记录; kill 无。
+   - 返回: spawn 为 tab id 与可选进程 id(进程 id 经 `pane process-info` 取, 取不到即省略), 就绪后异步汇报(未上报就绪记为 `unclaimed` 并由 list 显示原因, 批次 2 定稿); list 为记录; kill 无。
 5. `c_channel`: 消息通信, 按 action 分派。
    - action: 必填, 取 send / inbox / lookup。
    - send 的目标: 会话 id 或别名。
@@ -529,9 +540,9 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 宿主包装: 无
   - slash 命令: `memory` 记忆管理
 - 落地要点:
-  1. SQLite 三个库(全局 / 项目 / 会话)惰性打开, 路径经 `cPath.resolve` 定位、`cPath.ensure` 建目录。
+  1. SQLite 三个库(全局 / 项目 / 会话)惰性打开。G 库路径由本包配置 `root` 决定(缺省 `DSH_HOME/c-memory/global.db`, 不由任何会话推导); P 库落 `<项目工作目录>/.dsh/memory/project.db`, 项目工作目录经 `cPath.projectCwd` 取; S 库落会话目录 `cPath.resolve` / `cPath.ensure` 下。
   2. C 级保持项是进程内表: 每个包一个位置, 内容更新即替换注入内容, 写空则跳过注入。
-  3. 注入通道(本方案取): 保持位在每步装配时并入注入, 不写会话日志; 压缩后重新注入, 保证跨压缩可用。
+  3. 注入通道(本方案取, 用户 2026-12-05 裁定): 经宿主 `ctx.systemPrompt.context()` 注册一段运行时上下文快照(`name` 取 `c-memory:retain`, `order` 介于内置 `SUBAGENT_DELEGATION` 与 `HARNESS_SOURCE` 之间, `required: true`), 由宿主按内容比较决定是否重投 —— 快照不变不重发, 变更时发新快照并在正文声明取代旧版与压缩摘要里的旧版, 故跨压缩可用; 保持位写空时该段渲染成空串, 全部段为空时由宿主投清场消息。本包不调 `session.append` / `flush`, 不自行写会话日志。`systemPrompt` 面缺失时降级为经 `cCascade` 订阅 `agent/pre-step`(hook)与 `compaction/end`(notify)自行注入并告警一次。
   4. 服务面: `read` / `search` / `recall` / `write` / `delete` / `memorize`; `search` 按关键词查 G / P / S, 可限定等级 / 分类与条数; `recall` 取 C 级保持项快照, 供 TUI 展示。
   5. 模型面是薄壳 — `c_memory` 按 action 分派: query 调 `cMemory.search`, note 调 `cMemory.write`, delete 调 `cMemory.delete`; `c_memory_retain` 登记与撤销 C 级保持项(撤销即写空); 二者都只调服务面。
   6. 两个模型工具经 cTool 登记, 命令面经 cCommand; 两者都按 inject 等就绪, 不 import 对方包。
@@ -616,6 +627,8 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 
 补充口径(批次 1 定稿): c-boundary 不经本包 —— 它按 5.3 直接订阅宿主 `tool/call` 会话事件与 `tools/pre-execute` / `tools/post-execute` / `approval/request` 三个钩子, 故第 8、15、16 行的消费方列不列它, 第 14 行只留 TUI(直连)。第 3 行的 12 个会话事件名在宿主侧不是独立 ctx 事件, 订阅方经 `session/event` 按 `event.type` 精确匹配分派, 实参 `(session, event)`; 第 1、2 行为两个独立 context 事件, 实参 `(session)`; 第 4 至 7 行各对应一个 waterfall 通道。hook 的返回值是宿主判定对象, 不是载荷改写, 本包原样交回、不改判定; 表外事件名与类别不符在注册期拒绝并告警一次。
 
+补充口径(批次 2 定稿): c-memory 的 C 级保持位主通道是宿主运行时上下文快照(`ctx.systemPrompt.context`, 见 5.2 第 3 条), 只在 `systemPrompt` 面缺失时回退经本包订阅 `agent/pre-step` 与 `compaction/end`; 第 10、13 行把 c-memory 列为消费方对应的是这条回退路径, 正常路径不经本包。
+
 - 依赖: 宿主事件。
 - 参考: 现状各包自行订阅的写法(分散在 `rule-engine` / `pin-note` / `cache-hit-monitor`); 新代收敛为一处。
 - 完成判据: 上表 18 个事件都能订阅; notify 原样转发; hook 保留 `next` 与 `prepend`; 订阅者卸载后不再回调; c-cascade 消费方与表一致; TUI 的直连 context 事件按表标注, 会话事件流不逐行列出; 不为凑消费方新增依赖; 本包不做频率控制 / 去重 / 合并。
@@ -647,7 +660,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 宿主包装: 无
   - slash 命令: 无
 - 落地要点:
-  1. 拉起: 先经 herdr 开 tab, 再在 tab 内运行命令启动会话; 就绪以 cSync 的 `report` 上报信号为准, 不以进程启动为准; `cSpawn.spawn` 立即回执, 不等就绪。
+  1. 拉起: 先经 herdr 开 tab, 再在 tab 内运行命令启动会话; 就绪以 cSync 的 `report` 上报信号为准, 不以进程启动为准; `cSpawn.spawn` 立即回执, 不等就绪。失败分两种结局(批次 2 定稿): 通道失败即抛以 `c-spawn:` 起头的明确错误; 已开 tab 但未上报就绪则不抛错, 记录转 `unclaimed` 并留原因, 由 `coagent` 的 list 显示; 进程 id 经 `pane process-info` 取, 取不到即省略。`kill` 的会话 id / 别名 / tab id 三者至少给一个, 全缺或反查不到回明确失败。
   2. 身份登记: 被拉起会话启动后经 `cSync.report` 上报自身 id 并取得别名; 退出时停止进程并清理生命周期登记, cSync 侧同步撤销。
   3. 模型面只给 `coagent`(拉起 / 查记录 / 收尾), 经 cTool 登记; 终端操作不开放给模型。
   4. 查询经 `cSync.status` 读登记, 不另设接口。
