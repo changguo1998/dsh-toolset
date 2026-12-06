@@ -43,7 +43,7 @@
 | ---- | ---------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1    | 底座甲     | c-sync / c-boundary / c-cascade / c-command / c-path / c-parse | 宿主与外部依赖(Redis / tree-sitter); c-command→c-parse(同层)                                                                                       |
 | 2    | 底座乙     | c-memory / c-tool / c-spawn                                    | c-memory→c-path; c-tool→c-boundary + c-memory(调用期); c-spawn→c-sync + herdr                                                                      |
-| 3    | 组合与执行 | c-channel / c-guide / c-constrain / c-push / c-run             | c-channel→c-sync + c-memory; c-guide→c-cascade + c-memory; c-constrain→c-boundary; c-push→c-sync + c-cascade; c-run→c-parse + c-boundary + c-path  |
+| 3    | 组合与执行 | c-channel / c-guide / c-constrain / c-push / c-run             | c-channel→c-sync; c-guide→c-cascade + c-memory; c-constrain→c-boundary; c-push→c-sync + c-cascade; c-run→c-parse + c-boundary + c-path             |
 | 4    | 流程       | c-flow                                                         | c-push + c-guide + c-run + c-memory + c-boundary; 宿主 subagents / workflowEngine                                                                  |
 | 5    | 固定模式   | c-flow-plan / c-flow-pipeline8                                 | c-flow                                                                                                                                             |
 | 6    | 工具面     | c-file / c-group                                               | c-file→c-parse; c-group→c-sync + c-channel + c-spawn                                                                                               |
@@ -724,7 +724,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   3. 清理只由接收端主动触发: 会话启动时先清空本会话收件箱, 会话退出时(轮询 `ctx.sessions.get` 取不到即视为已退出)清理发给该会话的消息; 不做后台清理轮。
   4. 寻址把会话 id / 别名解析为在线目标, 别名读 cSync 的共享映射。
   5. 不设共享 KV; 多会话共享内容直接经 cMemory 加 cSync 一致性。
-- 依赖: c-sync、c-memory; c-tool(工具登记)。
+- 依赖: c-sync; c-tool(工具登记)。消息不写 cMemory, 故不依赖 c-memory。
 - 参考: 现状 `session-channel` 的收发与别名、`coagent` 的 peers 认领。
 - 完成判据: 两会话互发消息可收(消息只在双方存活期间有效); 发给已退出或不存在的会话直接报错; 一次全取且按消息 id 去重; 启动清空与退出清理生效; 别名解析准确。
 

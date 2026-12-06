@@ -27,7 +27,7 @@
 | 7    | c-spawn             | c-sync + herdr; c-tool 登记                                                                      | 2 底座乙     |
 | 8    | c-path              | 宿主 sessions                                                                                    | 1 底座甲     |
 | 9    | c-parse             | tree-sitter                                                                                      | 1 底座甲     |
-| 10   | c-channel           | c-sync + c-memory                                                                                | 3 组合与执行 |
+| 10   | c-channel           | c-sync                                                                                           | 3 组合与执行 |
 | 11   | c-guide             | c-cascade + c-memory; c-command 登记                                                             | 3 组合与执行 |
 | 12   | c-constrain         | c-boundary                                                                                       | 3 组合与执行 |
 | 13   | c-push              | c-sync + c-cascade; c-command 登记                                                               | 3 组合与执行 |
@@ -246,7 +246,7 @@
   - 不设共享 KV: 多会话共享内容直接经 cMemory(持久)+ cSync(一致性), 本层只做消息。
 - 接口工具
   - 服务:
-    - `cChannel.send` 消息传递: 一个会话向另一个会话投递消息, 经 cSync 的队列资源入队后立即返回; 需要跨进程存续时经 cMemory 落盘
+    - `cChannel.send` 消息传递: 一个会话向另一个会话投递消息, 经 cSync 的队列资源入队后立即返回; 消息本体存 cSync 的 Redis, 不写 cMemory
     - `cChannel.receive` 消息接收: 只读发给本会话的消息, 由本包后台定时器驱动拉取; 收件箱经 cSync 的队列资源承载
     - `cChannel.lookup` 寻址: 把稳定目标标识(会话 id / 别名)解析为在线目标会话, 供消息投递定位; 别名是 cSync 的共享映射, 本层消费
   - 模型:

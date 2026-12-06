@@ -21,7 +21,7 @@
 ## 接口与口径决定
 
 1. 服务接口、工具 I/O 与命令树以 `IMPLEMENTATION.md` 第 5.0 节为准，本批不改接口清单；字段级校验与回执文案写各包 `PLAN.md`（重包另写 `DESIGN.md`）。
-2. 依赖只向下或同层：`c-channel` → `c-sync` + `c-memory`；`c-guide` → `c-cascade` + `c-memory`；`c-constrain` → `c-boundary`；`c-push` → `c-sync` + `c-cascade`；`c-run` → `c-parse` + `c-boundary`。
+2. 依赖只向下或同层：`c-channel` → `c-sync`；`c-guide` → `c-cascade` + `c-memory`；`c-constrain` → `c-boundary`；`c-push` → `c-sync` + `c-cascade`；`c-run` → `c-parse` + `c-boundary` + `c-path`。
 3. 工具登记一律经 `cTool.register`，命令登记一律经 `cCommand.register`；两者都是登记类引用，只声明服务名与结构类型，不 import 对方包的私有文件。
 4. 模型面：`c-channel` 一个工具 `c_channel`（send / inbox / lookup 分派），`c-run` 一个工具 `c_run`；命令面：`c-guide` 的 `guide list`、`c-push` 的 `push on|off`；`c-constrain` 无模型面与命令面。
 5. 构建与联调波次：本批五包互不依赖（同层引用只经服务面），无同批前置，可同波实现与构建。
@@ -40,21 +40,21 @@
 
 ## 验收
 
-按 `IMPLEMENTATION.md` 第 4 节批次表第 3 行与第 9 节「验收口径」执行，实测结果待回填。
+按 `IMPLEMENTATION.md` 第 4 节批次表第 3 行与第 9 节「验收口径」执行，实测结果如下（全部通过）。
 
-| 编号 | 判据                                | 实测 |
-| ---- | ----------------------------------- | ---- |
-| 1    | 五包 `check`                        | 待填 |
-| 2    | 五包 `build`（先清空 `dist`）       | 待填 |
-| 3    | 五包 `test`                         | 待填 |
-| 4    | 各包 `TASKS.md` 全部命令            | 待填 |
-| 5    | 两进程收发消息                      | 待填 |
-| 6    | 注入规则命中并去重                  | 待填 |
-| 7    | 静态拦截生效                        | 待填 |
-| 8    | 自动推进可开可停                    | 待填 |
-| 9    | 脚本执行、语法检查与 bash 直调拦截  | 待填 |
-| 10   | 批次 1–2 守成                       | 待填 |
-| 11   | `pnpm run check:docs` 与 `--strict` | 待填 |
+| 编号 | 判据                                | 实测                                                                                                         |
+| ---- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 1    | 五包 `check`                        | `TEST_SCRIPT=check sh scripts/test-parallel.sh c-channel c-guide c-constrain c-push c-run` 五包全 `OK`       |
+| 2    | 五包 `build`（先清空 `dist`）       | 删五包 `dist` 后 `TEST_SCRIPT=build ...` 五包全 `OK`                                                         |
+| 3    | 五包 `test`                         | 全 `OK`：`c-channel 92` / `c-guide 89` / `c-constrain 62` / `c-push 63` / `c-run 122`，合计 428 项，`fail 0` |
+| 4    | 各包 `TASKS.md` 全部命令            | 五包 `TASKS.md` 执行结论列已逐项回填；主线按批次验收命令复跑通过                                             |
+| 5    | 两进程收发消息                      | `c-channel/tests/live.test.ts` 6 项真 Redis 用例实跑通过（含父子两进程收发与跨进程别名解析）                 |
+| 6    | 注入规则命中并去重                  | `c-guide` 89 项含匹配、按「正文 + 投递方式」去重、`timesPerTurn` / `turnsPerTime` 各自生效                   |
+| 7    | 静态拦截生效                        | `c-constrain` 62 项含真 `BoundaryRegistry` 与 `runPreExecuteChain` 的位次叠加用例                            |
+| 8    | 自动推进可开可停                    | `c-push` 63 项含两态机、回合末与定时触发、活跃时定时跳过、pause 后不再注入                                   |
+| 9    | 脚本执行、语法检查与 bash 直调拦截  | `c-run` 122 项含真解释器执行、语法错不执行、检查不可用放过、超时 124 与 `timedOut`、拦截命中与不命中         |
+| 10   | 批次 1–2 守成                       | 九包复跑 640 项 `fail 0`（`check` 与 `test` 均通过）                                                         |
+| 11   | `pnpm run check:docs` 与 `--strict` | 均通过：74 篇现行 Markdown / 274 个 `.ts`，错误 0 / 警告 0                                                   |
 
 ## 决策项定稿
 
@@ -99,4 +99,9 @@
 
 ## 遗留项
 
-待回填。
+1. `c-channel`：消息只进 Redis，不设保留期限与清理轮；「启动清空」用启动位做逻辑清空并释放本进程登记的历史消息，别的进程登记的读不到也删不掉；「退出清理」只摘本进程登记的句柄（防误删别的进程的数据）；新增可选配置 `sessionId`（多顶层会话时的兑底取值）与 `keyPrefix`（用例隔离）；本地缓冲按消息 id 合并去重（上限 1024）。依赖已去掉 c-memory，文档同步。
+2. `c-guide`：真宿主 `ctx.agents` 的实际投递与宿主消息字段未实测，本批用 duck type 加假 agent 覆盖。
+3. `c-constrain`：规则表改为「一次登记一桶」加登记序（去来源字段后无键可分）；拼接分隔符取换行；大写告警按工具名去重；卸载后 `register` 抛与缺面相同的错误；`list` 为同步方法。
+4. `c-push`：内部文件由 8 个扩到 13 个；判定超时做成配置 `judgeTimeoutMs`（缺省 5000 毫秒）；`cCascade` 缺面时从 `agents.list()` 补认根会话，认不到才告警并跳过；`intervalMs` 必须为正、`delayMs` 可为 0。
+5. `c-run`：`exec` 无会话 id 入参（接口冻结），会话 id 由工具面上下文记在服务实例上，仅用于溢写路由；语言省略时识别次序为 cParse → 脚本内容粗判 → bash；node 原生检查写临时文件后 `node --check`；`uv` 与版本管理器 shim 探测、非 POSIX 分支只有代码路径与单测，未做端到端。
+6. 文档侧补记：`IMPLEMENTATION.md` 第 3 节层表与 5.10 依赖改为 c-channel→c-sync（去掉 c-memory），5.19 依赖补 c-path；`PACKAGES.md` 第 10 节依赖与 `send` 描述同步。
