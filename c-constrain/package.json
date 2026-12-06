@@ -1,0 +1,35 @@
+{
+  "name": "@dsh-toolset/c-constrain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DSH（DeepSeek Harness）进程内集成插件：约束 —— 静态拦截规则的汇总处，按上层登记的工具名单与固定提示，在 cBoundary 的工具执行前判别里拦截",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "node --experimental-transform-types --test 'tests/*.test.ts'"
+  },
+  "dependencies": {
+    "@dsh-toolset/c-boundary": "link:../c-boundary"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.3",
+    "typescript": "^5.9.3"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md",
+    "cordis.patch.yml"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
