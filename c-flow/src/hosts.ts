@@ -1,0 +1,158 @@
+/**
+ * c-flow 的宿主可选取用面: `ctx.subagents` 与 `ctx.workflowEngine`。
+ *
+ * 职责: 结构面读取两个宿主面（不 import 宿主类型）、从会话实参取 `parent` 与会话 id、判子代理会话,
+ *   以及「拉起并等结束」的统一等待（含 workflow 运行体的 `result` 与 `dispose`）。
+ * 边界: 只读结构、只等结束, 不做预算与模型参数（`c-flow/PLAN.md` 第 7.7 节）; 缺面与取不到
+ *   `parent` 由调用方按 fail-closed 标 `blocked`（第 7.8 节）。
+ * 漂移面: `startActivation` 的选项字段与 `workflowEngine.start` 的 `parent` / `result` / `dispose`
+ *   读法都集中在本文件（PLAN 第 5 节第 6 条）。
+ */
+
+import { readService } from "./ctx.ts";
+
+/** 子代理拉起面的入参（`startActivation(spec)` 的选项平铺形态）。 */
+export interface SubagentStartInput {
+  /** 子代理任务说明。 */
+  readonly prompt: string;
+  /** 父 agent（宿主要求, 取不到即按缺面处理）。 */
+  readonly parent: unknown;
+  /** provider 名（本批不指定, 留给宿主缺省）。 */
+  readonly provider?: string | undefined;
+}
+
+/** `ctx.subagents` 的结构面（只取 `startActivation`）。 */
+export interface SubagentsFace {
+  /** 拉起一次性子代理; 返回值形态按 `awaitActivation` 归一。 */
+  startActivation(input: SubagentStartInput): unknown;
+}
+
+/** `ctx.workflowEngine.start` 的入参（`parent` 必填）。 */
+export interface WorkflowStartInput {
+  /** 编排脚本正文。 */
+  readonly script: string;
+  /** workflow 身份（meta）。 */
+  readonly meta: Record<string, unknown>;
+  /** 父 agent（宿主要求, 取不到即按缺面处理）。 */
+  readonly parent: unknown;
+}
+
+/** `ctx.workflowEngine` 的结构面（只取 `start`）。 */
+export interface WorkflowFace {
+  /** 起一次 workflow 运行。 */
+  start(input: WorkflowStartInput): unknown;
+}
+
+/** 两个宿主可选面的读取结果（缺面为 `undefined`）。 */
+export interface HostFaces {
+  /** 子代理面。 */
+  readonly subagents: SubagentsFace | undefined;
+  /** workflow 面。 */
+  readonly workflowEngine: WorkflowFace | undefined;
+}
+
+/** 读两个宿主可选面。 */
+export function readHostFaces(ctx: unknown): HostFaces {
+  const subagents = readService<Record<string, unknown>>(ctx, "subagents");
+  const workflow = readService<Record<string, unknown>>(ctx, "workflowEngine");
+  return {
+    subagents:
+      subagents !== undefined &&
+      typeof subagents["startActivation"] === "function"
+        ? (subagents as unknown as SubagentsFace)
+        : undefined,
+    workflowEngine:
+      workflow !== undefined && typeof workflow["start"] === "function"
+        ? (workflow as unknown as WorkflowFace)
+        : undefined,
+  };
+}
+
+/** 只在对象形态下取字段值。 */
+function fieldOf(value: unknown, key: string): unknown {
+  if (value === null || typeof value !== "object") return undefined;
+  return (value as Record<string, unknown>)[key];
+}
+
+/** 是否为子代理会话（`origin: "subagent"` 或 `delegationDepth > 0`）。 */
+export function isSubagentSession(session: unknown): boolean {
+  const header = fieldOf(session, "header");
+  if (header === null || typeof header !== "object") return false;
+  const record = header as Record<string, unknown>;
+  if (record["origin"] === "subagent") return true;
+  const depth = record["delegationDepth"];
+  return typeof depth === "number" && depth > 0;
+}
+
+/** 从 `turn/end` 实参取会话 id（`session.id` → `session.sessionId` → `event.sessionId`）。 */
+export function sessionIdOf(args: readonly unknown[]): string | undefined {
+  const session = args[0];
+  const event = args[1];
+  for (const candidate of [
+    fieldOf(session, "id"),
+    fieldOf(session, "sessionId"),
+    fieldOf(event, "sessionId"),
+  ]) {
+    if (typeof candidate === "string" && candidate.trim().length > 0) {
+      return candidate.trim();
+    }
+  }
+  return undefined;
+}
+
+/**
+ * 取 `parent: Agent`（`turn/end` 实参上的 `session.agent`）。
+ *
+ * 取不到即回 `undefined`, 由调用方按缺面标 `blocked`, 不编造一个父级
+ * （`c-flow/DESIGN.md` 第 5.3 节第 4 条）。
+ */
+export function readParent(session: unknown): unknown {
+  const agent = fieldOf(session, "agent");
+  return agent === null || agent === undefined ? undefined : agent;
+}
+
+/** 等待结束的结果。 */
+export interface ActivationOutcome {
+  /** 回执文本（子代理或 workflow 的结论原文; 取不到时为空串）。 */
+  readonly text: string;
+}
+
+/** 结果对象可能是 Promise, 也可能带 `result` / `promise` / `done` 的等待位。 */
+async function awaitResultOf(holder: unknown): Promise<unknown> {
+  if (holder === null || holder === undefined) return holder;
+  if (typeof holder === "object" && "then" in holder) {
+    return (await (holder as Promise<unknown>)) as unknown;
+  }
+  if (typeof holder === "object") {
+    const result = (holder as Record<string, unknown>)["result"];
+    if (result !== undefined) return awaitResultOf(result);
+    const promise = (holder as Record<string, unknown>)["promise"];
+    if (promise !== undefined) return awaitResultOf(promise);
+    const done = (holder as Record<string, unknown>)["done"];
+    if (done !== undefined) return awaitResultOf(done);
+  }
+  return holder;
+}
+
+/** 从回执对象里取结论文本（字符串 / `text` / `message` / `content` / 文本块数组）。 */
+export function readResultText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value === null || typeof value !== "object") return "";
+  if (Array.isArray(value)) return value.map(readResultText).join("\n");
+  const record = value as Record<string, unknown>;
+  for (const key of ["text", "message", "content", "output", "summary"]) {
+    const field = record[key];
+    if (typeof field === "string" && field.length > 0) return field;
+  }
+  const blocks = record["blocks"];
+  if (Array.isArray(blocks)) return blocks.map(readResultText).join("\n");
+  return "";
+}
+
+/** 等一次拉起结束并取回执文本; 抛错原样上抛（由调用方按运行失败处理）。 */
+export async function awaitActivation(
+  activation: unknown,
+): Promise<ActivationOutcome> {
+  const value = await awaitResultOf(activation);
+  return { text: readResultText(value) };
+}

@@ -15,13 +15,12 @@ import { claimRootSession } from "./state.ts";
 import type { PushState } from "./state.ts";
 import type { PushTrigger } from "./types.ts";
 
-/** 跳过原因：暂停 / 会话活跃 / 正在判定 / 没有根会话 / 无人要求注入 / 空正文 / 无可用 agent。 */
+/** 跳过原因：暂停 / 会话活跃 / 正在判定 / 没有根会话 / 空正文 / 无可用 agent。 */
 export type CycleSkipReason =
   | "paused"
   | "active"
   | "reentry"
   | "no-session"
-  | "no-decision"
   | "empty-text"
   | "no-agent";
 
@@ -53,9 +52,18 @@ export interface CycleOptions {
 }
 
 /**
+ * 心跳推进消息：没有任何登记方时的固定正文。
+ *
+ * 口径（用户 2026-12-06）：c-push 只负责不让会话停下来，不管任务状态；只要不是 pause，
+ *   每个触发时机都注入一条推进消息，内容由上层另行投递（c-flow 经 c-guide 与 c-memory）。
+ */
+export const HEARTBEAT_TEXT = "继续当前任务：查询并完成正在进行的任务";
+
+/**
  * 跑一次推进周期。
  *
  * 顺序: 模式 → 活跃标志（仅定时）→ 重入标记 → 判定链 → 注入；`inFlight` 在 `finally` 里复位。
+ *   判定链无人给出正文时按心跳语义注入固定推进消息（`HEARTBEAT_TEXT`）。
  */
 export async function runCycle(
   deps: CycleDeps,
@@ -92,20 +100,18 @@ export async function runCycle(
       timeoutMs: deps.timeoutMs,
       warner: deps.warner,
     });
-    if (outcome.kind === "none") {
-      return { injected: false, reason: "no-decision" };
-    }
     if (outcome.kind === "empty") {
       return { injected: false, reason: "empty-text" };
     }
+    const text = outcome.kind === "hit" ? outcome.text : HEARTBEAT_TEXT;
     const delivered = injectText(
       deps.inject,
       state.rootSession,
       state.rootSessionId,
-      outcome.text,
+      text,
     );
     if (!delivered) return { injected: false, reason: "no-agent" };
-    return { injected: true, text: outcome.text };
+    return { injected: true, text };
   } finally {
     state.judging = false;
   }

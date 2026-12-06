@@ -1,0 +1,363 @@
+/**
+ * c-flow 五个 slash 命令: `flow rollback <nodeId>` / `switch <mode>` / `task` / `goal` / `loop`。
+ *
+ * 职责: 声明五个命令（`ParamSpec` 的 `flag: true` 提供 `--json`）, 回执取 `{ kind, text }` 两字段 ——
+ *   缺省文本是缩进树加状态行, `--json` 时把同一份结构化数据 `JSON.stringify` 后放进 `text`;
+ *   错误回执取 `{ kind: "error", text }`。
+ * 边界: 数据全部取服务面 `status` 与回滚动作, 不做循环开关（`goal` / `loop` 只读）; 会话 id 取
+ *   「最近一次认到的会话」, 取不到回明确错误而不静默取默认树（PLAN 第 5 节第 8 条）。
+ * 口径: `c-flow/PLAN.md` 第 1.3 节与第 7.12 节; 命令树见 `IMPLEMENTATION.md` 5.0.3 第 5 至 8 条。
+ */
+
+import { asDisposer } from "./ctx.ts";
+import type { Warn } from "./log.ts";
+import type { FlowLoopState, FlowNode, FlowStatus } from "./types.ts";
+
+/** 回滚命令的顶层名。 */
+export const FLOW_COMMAND = "flow";
+/** 切换流程命令名。 */
+export const SWITCH_COMMAND = "switch";
+/** 任务树命令名。 */
+export const TASK_COMMAND = "task";
+/** 目标视图命令名。 */
+export const GOAL_COMMAND = "goal";
+/** 循环视图命令名。 */
+export const LOOP_COMMAND = "loop";
+
+/** 五个命令名（清单与用例核对用）。 */
+export const FLOW_COMMAND_NAMES: readonly string[] = Object.freeze([
+  FLOW_COMMAND,
+  SWITCH_COMMAND,
+  TASK_COMMAND,
+  GOAL_COMMAND,
+  LOOP_COMMAND,
+]);
+
+/**
+ * 回滚命令的位置参数名。
+ *
+ * 取 `node-id` 而非 `nodeId`: `c-command` 的 `ParamSpec.name` 须匹配 `^[a-z][a-z0-9-]*$`,
+ * 驼峰名会在注册期被拒（PLAN 第 8 节偏差记录）。
+ */
+export const ROLLBACK_PARAM = "node-id";
+
+/** 命令回执（与宿主命令回执同形）。 */
+export type FlowCommandResult =
+  | { readonly kind: "success"; readonly text?: string }
+  | { readonly kind: "error"; readonly text: string };
+
+/** 归约后的具名参数。 */
+export type CommandParams = Readonly<Record<string, string | number | boolean>>;
+
+/** 命令执行入参（`c-command` 的 `RouteInput` 投影）。 */
+export interface CommandInput {
+  /** 命中的子命令路径。 */
+  readonly path: readonly string[];
+  /** 归约后的具名参数。 */
+  readonly params: CommandParams;
+}
+
+/** 命令声明里本包用到的字段（与 `c-command` 的 `CommandSpec` 兼容的自持类型）。 */
+export interface FlowCommandSpec {
+  /** 命令名。 */
+  readonly name: string;
+  /** 说明。 */
+  readonly description: string;
+  /** 参数表。 */
+  readonly params?: readonly {
+    readonly name: string;
+    readonly type: "string" | "number" | "boolean";
+    readonly required?: boolean;
+    readonly hint?: string;
+    readonly flag?: boolean;
+  }[];
+  /** 子命令树。 */
+  readonly subcommands?: readonly FlowCommandSpec[];
+  /** 执行回调。 */
+  readonly execute?: (
+    input: CommandInput,
+  ) => FlowCommandResult | Promise<FlowCommandResult>;
+}
+
+/** `cCommand` 的结构面（只取 `register`; 与 `CCommand` 结构兼容）。 */
+export interface CommandFace {
+  /** 登记一条命令声明。 */
+  register(spec: FlowCommandSpec): unknown;
+}
+
+/** 五个命令背后的服务动作（由入口装配实现, 便于用例替换）。 */
+export interface FlowCommandApi {
+  /** 最近一次认到的会话 id（工具调用或回合末记下）。 */
+  currentSessionId(): string | undefined;
+  /** 读任务树与推进状态。 */
+  status(sessionId: string): Promise<FlowStatus>;
+  /** 回滚到指定节点。 */
+  rollback(nodeId: string, sessionId: string): Promise<FlowStatus>;
+  /** 记「下次起根用哪个模式」。 */
+  switchMode(
+    mode: string,
+    sessionId: string,
+  ): Promise<{ readonly mode: string }>;
+  /** 已登记模式名（`switch` 校验用）。 */
+  modeNames(): readonly string[];
+}
+
+/** `--json` 参数声明（每个命令都带）。 */
+const JSON_PARAM = {
+  name: "json",
+  type: "boolean",
+  flag: true,
+  hint: "输出 JSON 文本",
+} as const;
+
+/** 会话区失败文案。 */
+const NO_SESSION_TEXT =
+  "c-flow: 未定位到会话 id（先调用 c_flow_status 或等一次回合结束后再试）";
+
+/** 节点状态记号（与任务清单同一套）。 */
+function statusMark(node: FlowNode): string {
+  if (node.status === "done") return "✓";
+  if (node.status === "failed") return "✗";
+  if (node.status === "blocked") return "□";
+  return node.retries > 0 ? "△" : "○";
+}
+
+/** 缩进树（先序; 缩进按层级两格一档, 当前节点标 `▶`）。 */
+function renderTree(status: FlowStatus): readonly string[] {
+  const depthOf = (node: FlowNode): number => {
+    let depth = 0;
+    let cursor = node;
+    let guard = 0;
+    while (cursor.parentId !== null && guard < status.tree.length) {
+      const parent = status.tree.find((item) => item.id === cursor.parentId);
+      if (parent === undefined) break;
+      depth += 1;
+      cursor = parent;
+      guard += 1;
+    }
+    return depth;
+  };
+  return status.tree.map((node) => {
+    const indent = "  ".repeat(depthOf(node));
+    const marker = node.id === status.currentNodeId ? "▶" : " ";
+    return `${indent}${marker} ${statusMark(node)} ${node.id} ${node.goal}`;
+  });
+}
+
+/** 循环状态行（`loop` 命令与状态行共用同一份字段）。 */
+export function loopText(loop: FlowLoopState): string {
+  return `循环：${loop.state}，重试 ${loop.retries}，暂停 ${loop.paused ? "是" : "否"}`;
+}
+
+/** 状态行（循环、进度与会话定位）。 */
+function renderStatusLine(status: FlowStatus): string {
+  const total = status.tree.length;
+  const done = status.tree.filter((node) => node.status === "done").length;
+  return [
+    loopText(status.loop),
+    `进度：完成 ${done}/${total}，阶段记录 ${status.stages.length} 条，变更日志 ${status.logs.length} 条`,
+    `会话：${status.sessionId ?? "未定位"}`,
+  ].join("；");
+}
+
+/** `task` 的文本视图（缩进树加状态行）。 */
+export function taskText(status: FlowStatus): string {
+  return [
+    `任务树（根 ${status.rootId}，模式 ${status.mode ?? "free"}，当前节点 ${status.currentNodeId}）`,
+    ...renderTree(status),
+    renderStatusLine(status),
+  ].join("\n");
+}
+
+/** `goal` 的文本视图（当前节点目标, 与 `status.currentGoal` 逐字一致）。 */
+export function goalText(status: FlowStatus): string {
+  return status.currentGoal;
+}
+
+/** `loop` 的文本视图（循环状态、重试计数与暂停状态）。 */
+export function loopViewText(status: FlowStatus): string {
+  return `${loopText(status.loop)}；状态行：${status.loop.message}`;
+}
+
+/** 是不是要 JSON 文本。 */
+function wantsJson(params: CommandParams): boolean {
+  return params["json"] === true;
+}
+
+/** 统一收口: 取会话、跑动作、按 `--json` 决定回执文本; 异常转错误回执。 */
+async function runWithSession(
+  api: FlowCommandApi,
+  params: CommandParams,
+  action: (sessionId: string) => Promise<{
+    readonly text: string;
+    readonly json: unknown;
+  }>,
+): Promise<FlowCommandResult> {
+  const sessionId = api.currentSessionId();
+  if (sessionId === undefined) return { kind: "error", text: NO_SESSION_TEXT };
+  try {
+    const outcome = await action(sessionId);
+    return {
+      kind: "success",
+      text: wantsJson(params) ? JSON.stringify(outcome.json) : outcome.text,
+    };
+  } catch (error) {
+    return { kind: "error", text: `c-flow: ${String(error)}` };
+  }
+}
+
+/** 五个命令的声明（供登记与用例核对）。 */
+export function buildCommandSpecs(
+  api: FlowCommandApi,
+): readonly FlowCommandSpec[] {
+  return [
+    {
+      name: FLOW_COMMAND,
+      description: "流程回滚（须由用户下指令触发, 不可逆）",
+      subcommands: [
+        {
+          name: "rollback",
+          description:
+            "回滚到指定节点: 删其后节点、置回未验收、追加 rollback 日志",
+          params: [
+            {
+              name: ROLLBACK_PARAM,
+              type: "string",
+              required: true,
+              hint: "目标节点 id（root / n1 / n2…）",
+            },
+            JSON_PARAM,
+          ],
+          execute: (input) =>
+            runWithSession(api, input.params, async (sessionId) => {
+              const nodeId = input.params[ROLLBACK_PARAM];
+              if (typeof nodeId !== "string" || nodeId.length === 0) {
+                throw new TypeError(`flow rollback 需要节点 id`);
+              }
+              const status = await api.rollback(nodeId, sessionId);
+              return {
+                text: `已回滚到节点 ${nodeId}\n${taskText(status)}`,
+                json: status,
+              };
+            }),
+        },
+      ],
+    },
+    {
+      name: SWITCH_COMMAND,
+      description: "切换流程（只记下次起根用哪个模式, 不动当前树）",
+      params: [
+        {
+          name: "mode",
+          type: "string",
+          required: true,
+          hint: "已登记的模式名",
+        },
+        JSON_PARAM,
+      ],
+      execute: (input) =>
+        runWithSession(api, input.params, async (sessionId) => {
+          const mode = input.params["mode"];
+          if (typeof mode !== "string" || mode.length === 0) {
+            throw new TypeError(`switch 需要模式名`);
+          }
+          const outcome = await api.switchMode(mode, sessionId);
+          return {
+            text: `下次起根使用模式 ${outcome.mode}（当前树不变）`,
+            json: { mode: outcome.mode, applied: "next-root" },
+          };
+        }),
+    },
+    {
+      name: TASK_COMMAND,
+      description: "只读任务树与推进状态",
+      params: [JSON_PARAM],
+      execute: (input) =>
+        runWithSession(api, input.params, async (sessionId) => {
+          const status = await api.status(sessionId);
+          return { text: taskText(status), json: status };
+        }),
+    },
+    {
+      name: GOAL_COMMAND,
+      description: "只读当前节点目标",
+      params: [JSON_PARAM],
+      execute: (input) =>
+        runWithSession(api, input.params, async (sessionId) => {
+          const status = await api.status(sessionId);
+          return {
+            text: goalText(status),
+            json: {
+              rootId: status.rootId,
+              currentNodeId: status.currentNodeId,
+              goal: status.currentGoal,
+            },
+          };
+        }),
+    },
+    {
+      name: LOOP_COMMAND,
+      description: "只读当前节点循环状态（推进是否在跑、重试计数、暂停状态）",
+      params: [JSON_PARAM],
+      execute: (input) =>
+        runWithSession(api, input.params, async (sessionId) => {
+          const status = await api.status(sessionId);
+          return { text: loopViewText(status), json: status.loop };
+        }),
+    },
+  ];
+}
+
+/** 登记结果: 拿到注销句柄或未登记原因。 */
+export type CommandRegisterOutcome =
+  | { readonly registered: true; readonly dispose: () => void }
+  | { readonly registered: false; readonly reason: "missing" | "failed" };
+
+/** 从 ctx 读 `cCommand` 面。 */
+function readCommandFace(ctx: unknown): CommandFace | undefined {
+  if (ctx === null || typeof ctx !== "object") return undefined;
+  const get = (ctx as Record<string, unknown>)["get"];
+  if (typeof get !== "function") return undefined;
+  try {
+    const value = (get as (key: string) => unknown).call(ctx, "cCommand");
+    if (value === null || value === undefined) return undefined;
+    const face = value as Record<string, unknown>;
+    return typeof face["register"] === "function"
+      ? (value as unknown as CommandFace)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 读 `cCommand` 面并登记五个命令（缺面回 `missing`, 由调用方在 `ready` 后重试一次）。 */
+export function registerFlowCommands(
+  ctx: unknown,
+  api: FlowCommandApi,
+  warn: Warn,
+): CommandRegisterOutcome {
+  const registrar = readCommandFace(ctx);
+  if (registrar === undefined) {
+    warn("cCommand 未就绪，五个 flow 命令暂未登记（等命令面就绪后重试一次）");
+    return { registered: false, reason: "missing" };
+  }
+  const disposers: Array<() => void> = [];
+  try {
+    for (const spec of buildCommandSpecs(api)) {
+      disposers.push(asDisposer(registrar.register(spec)));
+    }
+  } catch (error) {
+    for (const dispose of disposers.splice(0)) dispose();
+    warn(`flow 命令登记失败: ${String(error)}`);
+    return { registered: false, reason: "failed" };
+  }
+  let disposed = false;
+  return {
+    registered: true,
+    dispose: (): void => {
+      if (disposed) return;
+      disposed = true;
+      for (const dispose of disposers.splice(0).reverse()) dispose();
+    },
+  };
+}

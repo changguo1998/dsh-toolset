@@ -1,0 +1,210 @@
+# 示例 profile 的用户层 patch（复制为 ~/.dsh/profiles/<名字>/cordis.patch.yml 后按需增删）。
+#
+# 组合顺序：dsh-base bundle 层 → 本 profile `dsh.profile.bundles` 各 bundle 层
+# （每个 bundle 由自己 package.json 的 `dsh.bundle.patch` 声明，多为 `- insert:` 行）
+# → 本文件（用户层）→ 命令行 `--patch <文件>` 覆盖层。后层按 id 命中前层条目。
+#
+# 两种写法：
+#   1) 改已有条目：`- id: <条目 id>` + `config` / `disabled`；name 必须与原条目一致
+#      （不一致整条跳过并告警），所以改指向要用 insert 新增，不能靠改 name。
+#   2) 新增条目：`- insert:` + 条目列表；不带 id 插到顶层，带 id 插进该 group。
+#
+# 注意：config 是整键替换（dsh-app-boot 的 composeEntries → cordis-plugin-include 的
+# applyEntryPatches 里 `target[key] = value`），未重述的字段回落到插件 schema 默认值，
+# 而不是上一层 bundle 的值——覆盖带默认表的条目时尤其要记住。
+#
+# 隐私口径：本资产不含私有 provider / 模型名 / 端点 / apiKeyEnv。模型相关的个人配置
+# （agent-default-model / llm-pi-ai / 会话标题路由）一律用 `PROVIDER` / `MODEL` 占位，
+# 复制后替换成你自己的。
+#
+# 新代（21 包）口径：本文件只写通用条目与宿主行；各包自身的 config 随该包的批次定稿后
+# 再补（当前各包 `cordis.patch.yml` 只做 `- insert:` 一条挂载）。
+#
+# LSP 会把本文件误按 JSON Patch schema 校验；`insert` 是 dsh 官方 patch DSL，
+# 下一行内联抑制该误报（与各插件包自带的 cordis.patch.yml 同一写法）。
+# pi-lens-ignore: yaml-schema: JSONPatch:0, yaml-schema: JSONPatch:513
+
+# ── 本仓库界面包条目 ──────────────────────────────────────────────────────────
+- id: tui
+  name: '@dsh-toolset/tui'
+  # 配置来源：这里的 config 优先于包内 tui.config.json（段内逐键）：
+  # 本文件未重述的键沿用 tui.config.json 的值，两边都没有才用插件默认。
+  config:
+    theme: dark
+    # 布局：回合区高分母 / 分隔行锚定（half = 屏幕中线）/ 排列方式（auto = 按黄金比自动选
+    # 上下或左右）/ 状态列宽分母
+    layout:
+      activityHeightDivisor: 2
+      activityTopRow: half
+      activityPlacement: auto
+      statusColumnDivisor: 5
+    # 审批面板无操作超时（ms）
+    approval:
+      timeoutMs: 60000
+    # 会话维护：启动 / 优雅退出时清理空会话
+    session:
+      autoCleanEmpty: true
+    # 主题调色板段（原 tui.config.json 的 theme；改名避免与上面的 theme(ThemeId) 撞名）
+    # 调色板目录与文件是个人配置，资产里不写死：缺省按 $FFF_HOME → ~/fff 默认链查找；
+    # 需要指定时在此加 paletteDir / palettes（写法见 TUI/README.md）。
+    colorschema:
+      active: dark
+
+# ── 底座包条目（只列需要用户层配置的）────────────────────────────────────────
+# 会话目录编码（c-path）：由 bundles 挂载，且排在 c-memory 之前，保证服务先注册
+# （c-memory 的 G / P / S 库路径都经它定位）。本条目无需用户层配置
+# （sessions 根缺省 $DSH_HOME/sessions）；要改根时按 id 覆盖：
+# - id: c-path
+#   name: '@dsh-toolset/c-path'
+#   config:
+#     root: /path/to/sessions
+
+# 多级记忆（c-memory）：库位置按等级推导（G = dshHome 下、P = 项目根 `.dsh/`、S = 宿主会话
+# 目录），无单库 dbPath 配置；库在首次写入时才创建。归属项目键缺省取 `process.cwd()`，
+# 资产里不写死；要固定归属时按 id 覆盖：
+# - id: c-memory
+#   config:
+#     project: 'my-project'
+- id: c-memory
+  name: '@dsh-toolset/c-memory'
+
+# 流程控制（c-flow）：任务树、阶段记录与变更日志存 c-memory 的 S 级（四条分类 `flow-meta` /
+# `flow-node` / `flow-stage` / `flow-log`，一条一条存）；宿主 goal / todo 在本 profile 停挂，
+# 由 c-flow 承担同等能力（批次 4 决策 17 取 b：只在临时测试 profile 停挂，在用 profile 不动）。
+- id: c-flow
+  name: '@dsh-toolset/c-flow'
+
+# ── 批次 4：停挂宿主 goal 与 todo（临时测试 profile 专用）──────────────────────
+# 停挂清单：goal 的服务面与工具、goal 的轮次驱动、goal 的 slash 命令、todo 的模型面工具。
+# 目的：同一份「任务树 + 推进 + 验收」能力只由 c-flow 提供，避免两套并存抢注入与状态。
+# 写在部署层的临时 profile 里，不写进在用 profile 与仓库资产模板（profiles/example）。
+- id: goal
+  disabled: true
+- id: goal-round-driver
+  disabled: true
+- id: tool-goal
+  disabled: true
+- id: command-goal
+  disabled: true
+- id: tool-todo
+  disabled: true
+
+# 简单拦截（c-constrain）：只收「工具名单 + 固定提示」的静态规则，命中即拦并回提示。
+# 需要阶段 / 参数 / 会话上下文的规则由所属包直连 c-boundary，不写在这里。
+- id: c-constrain
+  name: '@dsh-toolset/c-constrain'
+
+# ── 模块热重载（生成区由 install.sh 按 profile 分化，勿在此手写）──────────────
+# 主 profile（默认 copy 快照）默认「配置热重载」：启用 hmr 但只监听 profile 配置（root 空
+# 数组，不监听仓库，省 inotify watcher），TUI 主题等配置改动即生效（colortheme 改 patch →
+# 就地应用）；改插件代码仍靠构建 + 重启。装伴随 profile（--no-test-profile 才跳过）时，其
+# 生成区被替换为「启用仓库监视版」——热重载对 link: 依赖的开发形态才有意义。
+# 需要主 profile 恢复「停挂 hmr」（改代码与配置都靠重启）时：删掉生成区、手写一条
+# `- id: hmr` + `disabled: true`（脚本检测到生成区标记之外的手写行后不再写生成区）；删除
+# 生成区 = 回到「改代码后重启」。
+
+# 自动会话压缩（compaction-basic）阈值：默认 0.8（已路由模型上下文窗口的比例），
+# 这里提前到 0.5 触发。patch 按 id 替换整行 config，故只重述要改的字段，
+# 其余保持插件默认：retainRatio 0.16 / maxTokens 8192 / compactionRetries 1 / auto true。
+- id: compaction-basic
+  name: '@deepseek-ai/dsh-compaction-basic'
+  config:
+    thresholdRatio: 0.5
+
+# ── 会话标题：TUI 自带唯一 provider ──────────────────────────────────────────
+# 改已有条目用 `- id:` + config/disabled（不可改 name，否则整条跳过），新增用 `- insert:`。
+# 1) 禁用 dsh-base 挂载的 first-prompt provider：它只在首条人类消息时生成一次，且宿主
+#    配置未给 provider/model，首条消息时"已记录的请求路由"尚不存在 → 回落确定性 fallback，
+#    标题被 fallbackMaxBytes=40（UTF-8 字节）截断（中文约 13 字），看起来远短于标题栏宽度；
+#    ctx.sessionTitle 上只允许注册一个 provider（二次注册抛错），故必须先禁用。
+- id: session-title-llm
+  disabled: true
+
+# 2) 若你另行挂载了官方 all-prompts 变体（`@deepseek-ai/dsh-session-title-all-prompts-llm`），
+#    同样要禁用它——TUI 是唯一的标题 provider：
+# - id: session-title-all-prompts-llm
+#   disabled: true
+
+# ── 个人模型配置（占位骨架，复制后替换；不写真实值进仓库资产）────────────────
+# agent-default-model：会话默认模型。provider / model 必须成对且已在 llm-pi-ai 声明。
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: PROVIDER
+    model: MODEL
+    reasoningEffort: max
+
+# llm-pi-ai：私有 provider 定义。apiKeyEnv 指环境变量名，baseURL 为你的私有端点，
+# models 按需增删（这里只留一个 MODEL 示例）。
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      PROVIDER:
+        api: openai-completions
+        apiKeyEnv: PROVIDER_API_KEY   # 私有环境变量名，复制后替换
+        baseURL: https://PROVIDER.example/v1   # 私有端点，复制后替换
+        reasoning: max
+        compat:
+          supportsDeveloperRole: false
+        models:
+          - id: MODEL
+            contextWindow: 262144
+
+# ── DeepSeek 账号登录链：本项目不挂载（2026-10-06 用户核实）──────────────────
+# 账号登录（浏览器 PKCE）仅**桌面版**支持，Linux web / CLI 只支持 API key；本项目是
+# TUI + Linux，两条都用不上：
+#   deepseek-account     = dsh-deepseek-account（PKCE 登录 + /oauth/callback）
+#   llm-deepseek-account = dsh-llm-deepseek-account（账号 LLM 路由，未登录恒空目录）
+# 影响面：ctx.deepseekAccount 的消费者只有上面第二条与 web-search-deepseek（仅当会话
+# provider 为 deepseek-account 时才取账号 token）→ 禁用后 web 搜索回落 API key。
+# 桌面版部署请删掉这两条。
+- id: deepseek-account
+  disabled: true
+
+- id: llm-deepseek-account
+  disabled: true
+
+# ── 可挂官方行（投影 / 服务 / 事件面扩展，不改模型工具面）────────────────────
+# 新增行必须走 `- insert:`：直接写 `- id:/name:` 会被当成「覆盖既有行」，未命中时只打
+# `patch: entry "x" not found` 且退出码仍为 0（静默失败）。候选池与排除口径见
+# `docs/archived/2026-10-02-profile-mount-expansion.md`。
+# 行缺 `config` 时宿主按该包 `Config` schema 校验 `undefined`：**含 `.required()` 字段**的行会
+# 「entry did not activate」激活失败（`--dump-config` 查不出来，它不实例化插件）——如
+# `message-feedback.maxNoteBytes`（必填；取值对齐上游 dsh-web-app 同款行）。
+- insert:
+    - id: session-stats
+      name: '@deepseek-ai/dsh-session-stats'
+    - id: session-turn-outline
+      name: '@deepseek-ai/dsh-session-turn-outline'
+    - id: session-reference
+      name: '@deepseek-ai/dsh-session-reference'
+    - id: message-feedback
+      name: '@deepseek-ai/dsh-message-feedback'
+      config:
+        maxNoteBytes: 8192 # 必填（.required()）；对齐 dsh-web-app 同款行；缺 config 会激活失败
+    - id: workspace-changes
+      name: '@deepseek-ai/dsh-workspace-changes'
+    - id: file-reference-local
+      name: '@deepseek-ai/dsh-file-reference-local'
+    - id: terminal
+      name: '@deepseek-ai/dsh-terminal'
+    - id: terminal-bash
+      name: '@deepseek-ai/dsh-terminal-bash'
+    - id: workspace
+      name: '@deepseek-ai/dsh-workspace'
+
+# ── Agent Teams（官方 dsh-agent-team + dsh-tool-agent-team）────────────────
+# 随 dsh-base 自动挂载（服务 ctx.agentTeams + 模型面 team_task_* 四件），但 Team mode 缺省关
+# （defaultEnabled: false）。这里默认开启：新根会话（无既有选择）首步即带任务工具与
+# team:policy 提示段。只重述要改的字段；不可写 name。开关一次会全树请求前缀失效，
+# 故不暴露运行期切换；状态符号只读指示（见 TUI 标题行）。
+- id: agent-team
+  config:
+    defaultEnabled: true
+
+# ── 官方 plan-mode（默认停挂）───────────────────────────────────────────────
+# 官方 plan-mode 只注入 plan:policy 并条件挂载 exit_plan_mode，不拦截写工具；
+# 新代的流程与阶段门禁由 c-flow 承担，官方实现停挂，恢复 = 删本块。
+- id: plan-mode
+  disabled: true

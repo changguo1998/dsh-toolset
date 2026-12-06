@@ -1,0 +1,671 @@
+/**
+ * c-flow 推进任务: 回合末触发、串行标记、一次推进一个节点、中止路径与两条终态。
+ *
+ * 职责: 经 `cCascade.subscribe("turn/end", "notify", …)` 拿时机（只认根会话）, 置 `inFlight`
+ *   串行标记后跑一次推进 —— 刷新清单 → 执行后端 → 验收 → 写阶段记录与变更日志 → 节点状态与
+ *   当前节点 → 刷新清单; 打回按 `maxRetries` 比较, 达上限与执行后端运行失败两条终态各自
+ *   `cPush.pause()` 停住; 可选面缺失标 `blocked` 且不推进。
+ * 边界: 不接管 c-push 的推进状态（只调 `advance` / `pause`, `c-flow/PLAN.md` 第 7.4 节）;
+ *   不判活干得对不对（验收在 `c-flow/src/accept.ts`）; 不缓存任务树（每次现读）。
+ * 中止: 卸载与 `flow rollback` 置中止位, 每次写节点与元数据前检查一次
+ *   （`c-flow/DESIGN.md` 第 3.3 节）。
+ */
+
+import { acceptNode, stageNameOf } from "./accept.ts";
+import type { AcceptDeps, AcceptOutcome } from "./accept.ts";
+import { refreshChecklist } from "./checklist.ts";
+import type { RunFace } from "./executor.ts";
+import { runBackend } from "./executor.ts";
+import type { HostFaces } from "./hosts.ts";
+import { isSubagentSession, readParent, sessionIdOf } from "./hosts.ts";
+import type { Warner } from "./log.ts";
+import type { FlowStore, FlowTree } from "./store.ts";
+import {
+  advanceCurrent,
+  findNode,
+  nextPendingAfter,
+  rootNode,
+  withRetries,
+  withStatus,
+} from "./tree.ts";
+import type {
+  FlowChangeLog,
+  FlowLoopMode,
+  FlowLoopState,
+  FlowMeta,
+  FlowNode,
+  FlowStageRecord,
+  ResolvedFlowConfig,
+} from "./types.ts";
+
+/** `cPush` 的结构面（只取 `advance` / `pause`; 与 `CPush` 结构兼容）。 */
+export interface PushFace {
+  /** 开启自动推进。 */
+  advance(): void;
+  /** 暂停自动推进。 */
+  pause(): void;
+}
+
+/** `cGuide` 的结构面（只取 `register`; 与 `CGuide` 结构兼容）。 */
+export interface GuideFace {
+  /** 登记一条注入规则。 */
+  register(rule: {
+    readonly id: string;
+    readonly match: string | readonly string[];
+    readonly nodes: readonly string[];
+    readonly text: string;
+    readonly delivery?: string;
+    readonly timesPerTurn?: number;
+  }): { readonly id: string; dispose(): void };
+}
+
+/** 推进任务的依赖（各面按调用时现取, 缺面由引擎降级）。 */
+export interface EngineDeps {
+  /** 告警去重面。 */
+  readonly warner: Warner;
+  /** 归一后的配置。 */
+  readonly config: ResolvedFlowConfig;
+  /** 存续层（`cMemory` 缺面时回 `undefined`）。 */
+  readonly getStore: () => FlowStore | undefined;
+  /** `cRun` 面。 */
+  readonly getRun: () => RunFace | undefined;
+  /** 两个宿主可选面。 */
+  readonly getHosts: () => HostFaces;
+  /** `cPush` 面。 */
+  readonly getPush: () => PushFace | undefined;
+  /** `cGuide` 面。 */
+  readonly getGuide: () => GuideFace | undefined;
+  /** 读钟（Unix 毫秒）。 */
+  readonly now: () => number;
+}
+
+/** 一次推进的结论。 */
+export type AdvanceResult =
+  | { readonly kind: "skipped"; readonly reason: string }
+  | {
+      readonly kind: "advanced";
+      readonly nodeId: string;
+      readonly nextNodeId: string | null;
+    }
+  | {
+      readonly kind: "retried";
+      readonly nodeId: string;
+      readonly retries: number;
+    }
+  | {
+      readonly kind: "failed";
+      readonly nodeId: string;
+      readonly reason: string;
+    }
+  | {
+      readonly kind: "blocked";
+      readonly nodeId: string;
+      readonly reason: string;
+    }
+  | { readonly kind: "aborted"; readonly reason: string };
+
+/** 推进任务句柄。 */
+export interface FlowEngine {
+  /** 是否正在跑推进任务（串行标记）。 */
+  inFlight(): boolean;
+  /** 当前循环状态（`loop` 命令与 `status` 读它）。 */
+  loop(): FlowLoopState;
+  /** 记一次暂停/开启的结果（由服务面 `continue` / `pause` 与终态处调）。 */
+  setPaused(paused: boolean): void;
+  /** 记状态行（工具面与命令面跳过时用）。 */
+  setMessage(message: string): void;
+  /** 置中止位（卸载与回滚）。 */
+  abort(reason: string): void;
+  /** 复位中止位与易失状态（重新 `apply` 后恒为未中止）。 */
+  reset(): void;
+  /** 收一次 `turn/end` 实参并按需起推进任务（不排队、不合并）。 */
+  onTurnEnd(args: readonly unknown[]): void;
+  /** 推进一个节点（引擎内部与用例直调）。 */
+  advance(sessionId: string, parent: unknown): Promise<AdvanceResult>;
+}
+
+/** 组装一条变更日志。 */
+function changeLog(
+  seq: number,
+  at: number,
+  action: FlowChangeLog["action"],
+  nodeId: string | undefined,
+  fields: readonly string[],
+  before: string,
+  after: string,
+): FlowChangeLog {
+  return {
+    seq,
+    at,
+    action,
+    ...(nodeId === undefined ? {} : { nodeId }),
+    fields,
+    before,
+    after,
+  };
+}
+
+/** 替换数组里的一个节点（其余原样）。 */
+function replaceNode(
+  nodes: readonly FlowNode[],
+  node: FlowNode,
+): readonly FlowNode[] {
+  return nodes.map((item) => (item.id === node.id ? node : item));
+}
+
+/** 进入节点的提示文案（目标、阶段、执行规划首条、验收口径摘要）。 */
+export function enterNote(node: FlowNode): string {
+  const lines = [
+    `进入节点 ${node.id}${node.stage === undefined ? "" : `（阶段 ${node.stage.name}）`}：${node.goal}`,
+  ];
+  const first = node.plan[0];
+  if (first !== undefined) lines.push(`执行规划首条：${first}`);
+  if (node.acceptCommand !== undefined) {
+    lines.push(`验收命令：${node.acceptCommand}`);
+  }
+  if (node.acceptCriteria !== undefined) {
+    lines.push(`验收标准：${node.acceptCriteria}`);
+  }
+  return lines.join("\n");
+}
+
+/** 执行后端出口的阶段记录（结果按失败或阻塞记）。 */
+function backendRecord(
+  node: FlowNode,
+  meta: FlowMeta,
+  at: number,
+  result: "failed" | "blocked",
+  summary: string,
+  code: number | undefined,
+): FlowStageRecord {
+  return {
+    seq: meta.nextStageSeq,
+    nodeId: node.id,
+    stage: stageNameOf(node),
+    result,
+    ...(node.backend.script === undefined
+      ? {}
+      : { command: node.backend.script }),
+    ...(code === undefined ? {} : { code }),
+    stdoutSummary: "",
+    stderrSummary: summary.slice(0, 600),
+    at,
+    retries: node.retries,
+  };
+}
+
+/** 建推进任务。 */
+export function createEngine(deps: EngineDeps): FlowEngine {
+  const { warner, config } = deps;
+  let inFlight = false;
+  let aborted = false;
+  let abortReason = "";
+  let paused = false;
+  let retries = 0;
+  let message = "空闲";
+  let rootSessionId: string | undefined;
+  let noteHandle: { readonly id: string; dispose(): void } | undefined;
+
+  /** 循环状态按「在跑 / 已暂停 / 空闲」三值算。 */
+  const loop = (): FlowLoopState => {
+    const state: FlowLoopMode = inFlight
+      ? "running"
+      : paused
+        ? "paused"
+        : "idle";
+    return { state, retries, paused, message };
+  };
+
+  /** 摘掉现行一次性提示规则（保证「一次性」）。 */
+  const dropNote = (): void => {
+    const handle = noteHandle;
+    noteHandle = undefined;
+    if (handle === undefined) return;
+    try {
+      handle.dispose();
+    } catch {
+      // 摘旧规则失败不影响新规则登记
+    }
+  };
+
+  /**
+   * 投递一条一次性提示（进入节点、打回原因、停住原因）。
+   *
+   * 匹配文本取配置的 `pushMessage`（缺省与 c-push 的固定推进消息同文）: 规则在模型看到推进
+   * 消息的那一步命中, 因此「心跳把人叫起来、c-guide 顺手递上这一步要做什么」是一条链
+   * （`c-flow/DESIGN.md` 第 4.3 节）。
+   */
+  const deliverNote = (text: string): void => {
+    const guide = deps.getGuide();
+    if (guide === undefined) {
+      warner.warnOnce(
+        "cGuide-missing",
+        "cGuide 不可用，一次性提示暂不投递（清单保持位仍会刷新）",
+      );
+      return;
+    }
+    dropNote();
+    try {
+      noteHandle = guide.register({
+        id: "c-flow:step",
+        match: config.pushMessage,
+        nodes: ["user-message"],
+        text,
+        delivery: "steer",
+        timesPerTurn: 1,
+      });
+    } catch (error) {
+      warner.warnOnce(
+        "guide-register",
+        `一次性提示登记失败（已忽略）: ${String(error)}`,
+      );
+    }
+  };
+
+  /** 让 c-push 停住的统一出口（两条终态用）。 */
+  const pausePush = (): void => {
+    paused = true;
+    const push = deps.getPush();
+    if (push === undefined) {
+      warner.warnOnce(
+        "cPush-missing",
+        "cPush 不可用，终态无法暂停心跳（节点状态仍已落盘）",
+      );
+      return;
+    }
+    try {
+      push.pause();
+    } catch (error) {
+      warner.warnOnce("cPush-pause", `cPush.pause 调用失败: ${String(error)}`);
+    }
+  };
+
+  /**
+   * 一次推进的落盘: 先落记录与日志, 再（未中止时）落节点与元数据。
+   *
+   * 中止位在写节点与元数据前检查一次: 已置位时不再往树上写, 已写的记录与日志保留
+   * （`c-flow/DESIGN.md` 第 3.3 节）。
+   */
+  const persist = async (
+    store: FlowStore,
+    sessionId: string,
+    stage: FlowStageRecord | undefined,
+    log: FlowChangeLog | undefined,
+    nodes: readonly FlowNode[],
+    meta: FlowMeta | undefined,
+  ): Promise<"ok" | "aborted"> => {
+    await store.commit(
+      {
+        ...(stage === undefined ? {} : { stage }),
+        ...(log === undefined ? {} : { log }),
+      },
+      sessionId,
+    );
+    if (aborted) return "aborted";
+    await store.commit(
+      {
+        ...(nodes.length === 0 ? {} : { nodes }),
+        ...(meta === undefined ? {} : { meta }),
+      },
+      sessionId,
+    );
+    return "ok";
+  };
+
+  /** 验收出口 → 写盘与后续动作（通过 / 打回 / 达上限 / 阻塞）。 */
+  const applyAccept = async (
+    store: FlowStore,
+    sessionId: string,
+    tree: FlowTree,
+    node: FlowNode,
+    outcome: AcceptOutcome,
+  ): Promise<AdvanceResult> => {
+    const at = deps.now();
+    const stageSeq = tree.meta.nextStageSeq;
+    const logSeq = tree.meta.nextLogSeq;
+    const record: FlowStageRecord = { ...outcome.record, seq: stageSeq };
+    const metaWithCursor: FlowMeta = {
+      ...tree.meta,
+      nextStageSeq: stageSeq + 1,
+      nextLogSeq: logSeq + 1,
+    };
+
+    if (outcome.kind === "passed" || outcome.kind === "skipped") {
+      const nodeDone = withStatus(node, "done");
+      const nodesAfter = replaceNode(tree.nodes, nodeDone);
+      const metaAfter = advanceCurrent(metaWithCursor, nodesAfter);
+      const moved = metaAfter.currentNodeId !== node.id;
+      const log = changeLog(
+        logSeq,
+        at,
+        "advance",
+        node.id,
+        ["status", "currentNodeId"],
+        `status=${node.status},current=${node.id}`,
+        `status=done,current=${metaAfter.currentNodeId}`,
+      );
+      const persisted = await persist(
+        store,
+        sessionId,
+        record,
+        log,
+        [nodeDone],
+        metaAfter,
+      );
+      retries = 0;
+      if (persisted === "aborted") {
+        return { kind: "aborted", reason: abortReason };
+      }
+      await refreshChecklist(
+        store,
+        { meta: metaAfter, nodes: nodesAfter },
+        warner,
+      );
+      const nextNode = findNode(nodesAfter, metaAfter.currentNodeId);
+      if (!moved || nextNode === undefined) {
+        message = `节点 ${node.id} 已通过，整树推进完成`;
+        deliverNote(`整树推进完成：最后一个节点 ${node.id} 已通过验收。`);
+        return { kind: "advanced", nodeId: node.id, nextNodeId: null };
+      }
+      message = `节点 ${node.id} 已通过（${outcome.kind}），当前节点 ${nextNode.id}`;
+      deliverNote(enterNote(nextNode));
+      return {
+        kind: "advanced",
+        nodeId: node.id,
+        nextNodeId: nextNode.id,
+      };
+    }
+
+    if (outcome.kind === "blocked") {
+      const nodeBlocked = withStatus(node, "blocked");
+      const log = changeLog(
+        logSeq,
+        at,
+        "advance",
+        node.id,
+        ["status"],
+        `status=${node.status}`,
+        "status=blocked",
+      );
+      const persisted = await persist(
+        store,
+        sessionId,
+        record,
+        log,
+        [nodeBlocked],
+        { ...metaWithCursor, currentNodeId: node.id },
+      );
+      retries = node.retries;
+      if (persisted === "aborted") {
+        return { kind: "aborted", reason: abortReason };
+      }
+      await refreshChecklist(
+        store,
+        {
+          meta: { ...metaWithCursor, currentNodeId: node.id },
+          nodes: replaceNode(tree.nodes, nodeBlocked),
+        },
+        warner,
+      );
+      message = `节点 ${node.id} 阻塞：${outcome.reason}`;
+      deliverNote(
+        `节点 ${node.id}（${stageNameOf(node)}）阻塞，推进已停住：${outcome.reason}`,
+      );
+      return { kind: "blocked", nodeId: node.id, reason: outcome.reason };
+    }
+
+    // 打回: 重试计数 +1, 达上限置 failed 并停住
+    const nextRetries = node.retries + 1;
+    const reachedLimit = nextRetries >= config.maxRetries;
+    const nodeAfter = reachedLimit
+      ? withStatus(node, "failed", nextRetries)
+      : withRetries(node, nextRetries);
+    const log = changeLog(
+      logSeq,
+      at,
+      "accept",
+      node.id,
+      reachedLimit ? ["retries", "status"] : ["retries"],
+      `retries=${node.retries},status=${node.status}`,
+      `retries=${nextRetries},status=${nodeAfter.status}`,
+    );
+    const persisted = await persist(
+      store,
+      sessionId,
+      { ...record, result: "failed" },
+      log,
+      [nodeAfter],
+      metaWithCursor,
+    );
+    retries = nextRetries;
+    if (persisted === "aborted") {
+      return { kind: "aborted", reason: abortReason };
+    }
+    await refreshChecklist(
+      store,
+      { meta: metaWithCursor, nodes: replaceNode(tree.nodes, nodeAfter) },
+      warner,
+    );
+    if (reachedLimit) {
+      message = `节点 ${node.id} 打回达上限（${config.maxRetries}），推进已停止`;
+      deliverNote(
+        `节点 ${node.id}（${stageNameOf(node)}）验收连续不通过，打回已达上限 ${config.maxRetries}，推进已暂停。最后一次原因：${outcome.reason}`,
+      );
+      pausePush();
+      return { kind: "failed", nodeId: node.id, reason: outcome.reason };
+    }
+    message = `节点 ${node.id} 打回第 ${nextRetries} 次（上限 ${config.maxRetries}）`;
+    deliverNote(
+      `节点 ${node.id} 打回第 ${nextRetries} 次（上限 ${config.maxRetries}）。原因：${outcome.reason}\n请重做本节点后等待下一轮验收。`,
+    );
+    return { kind: "retried", nodeId: node.id, retries: nextRetries };
+  };
+
+  /** 跑一次推进（串行标记在入口置位, 在收尾处复位）。 */
+  const runOnce = async (
+    sessionId: string,
+    parent: unknown,
+  ): Promise<AdvanceResult> => {
+    inFlight = true;
+    message = "推进中";
+    const store = deps.getStore();
+    if (store === undefined) {
+      inFlight = false;
+      message = "cMemory 不可用，推进跳过";
+      return { kind: "skipped", reason: "cMemory 不可用" };
+    }
+    try {
+      const tree = await store.readTree(sessionId);
+      if (tree === undefined) {
+        message = "该会话没有任务树，推进跳过";
+        return { kind: "skipped", reason: "没有任务树" };
+      }
+      // 进入 running 时先刷新一次清单（幂等覆盖写, 重复无害）
+      await refreshChecklist(store, tree, warner);
+      const found =
+        findNode(tree.nodes, tree.meta.currentNodeId) ?? rootNode(tree.nodes);
+      if (found === undefined) {
+        message = "任务树没有节点，推进跳过";
+        return { kind: "skipped", reason: "树为空" };
+      }
+      let current = found;
+      if (current.status !== "pending") {
+        const next = nextPendingAfter(
+          tree.nodes,
+          tree.meta.rootId,
+          tree.meta.currentNodeId,
+        );
+        if (next === undefined) {
+          message = "没有待验收的节点，整树推进完成";
+          return { kind: "skipped", reason: "整树推进完成" };
+        }
+        current = next;
+      }
+      retries = current.retries;
+
+      // 执行后端
+      const exec = await runBackend(current, {
+        run: deps.getRun(),
+        hosts: deps.getHosts(),
+        parent,
+        config,
+      });
+      if (exec.kind === "blocked" || exec.kind === "failed") {
+        const at = deps.now();
+        const summary = exec.kind === "blocked" ? exec.reason : exec.summary;
+        const code = exec.kind === "failed" ? exec.code : undefined;
+        const record = backendRecord(
+          current,
+          tree.meta,
+          at,
+          exec.kind,
+          summary,
+          code,
+        );
+        const nodeAfter = withStatus(current, exec.kind);
+        const log = changeLog(
+          tree.meta.nextLogSeq,
+          at,
+          "advance",
+          current.id,
+          ["status"],
+          `status=${current.status}`,
+          `status=${nodeAfter.status}`,
+        );
+        const metaAfter: FlowMeta = {
+          ...tree.meta,
+          currentNodeId: current.id,
+          nextStageSeq: tree.meta.nextStageSeq + 1,
+          nextLogSeq: tree.meta.nextLogSeq + 1,
+        };
+        const persisted = await persist(
+          store,
+          sessionId,
+          record,
+          log,
+          [nodeAfter],
+          metaAfter,
+        );
+        if (persisted === "aborted") {
+          return { kind: "aborted", reason: abortReason };
+        }
+        await refreshChecklist(
+          store,
+          { meta: metaAfter, nodes: replaceNode(tree.nodes, nodeAfter) },
+          warner,
+        );
+        if (exec.kind === "blocked") {
+          message = `节点 ${current.id} 阻塞：${summary}`;
+          deliverNote(
+            `节点 ${current.id}（${stageNameOf(current)}）阻塞，推进已停住：${summary}`,
+          );
+          return { kind: "blocked", nodeId: current.id, reason: summary };
+        }
+        message = `节点 ${current.id} 执行失败：${summary}`;
+        deliverNote(
+          `节点 ${current.id}（${stageNameOf(current)}）执行失败，推进已暂停：${summary}`,
+        );
+        pausePush();
+        return { kind: "failed", nodeId: current.id, reason: summary };
+      }
+
+      // 验收
+      const acceptDeps: AcceptDeps = {
+        run: deps.getRun(),
+        hosts: deps.getHosts(),
+        parent,
+        config,
+        seq: tree.meta.nextStageSeq,
+        at: deps.now(),
+      };
+      const outcome = await acceptNode(current, acceptDeps);
+      return await applyAccept(store, sessionId, tree, current, outcome);
+    } catch (error) {
+      warner.warnOnce(
+        "advance-failed",
+        `推进任务中止（写入或取面失败, 不改节点与元数据）: ${String(error)}`,
+      );
+      message = `推进中止：${String(error)}`;
+      return { kind: "skipped", reason: String(error) };
+    } finally {
+      inFlight = false;
+    }
+  };
+
+  return {
+    inFlight: (): boolean => inFlight,
+    loop,
+    setPaused: (value: boolean): void => {
+      paused = value;
+    },
+    setMessage: (value: string): void => {
+      message = value;
+    },
+    abort: (reason: string): void => {
+      aborted = true;
+      abortReason = reason;
+    },
+    reset: (): void => {
+      aborted = false;
+      abortReason = "";
+      inFlight = false;
+      paused = false;
+      retries = 0;
+      message = "空闲";
+      rootSessionId = undefined;
+      dropNote();
+    },
+    onTurnEnd: (args: readonly unknown[]): void => {
+      const session = args[0];
+      if (isSubagentSession(session)) {
+        message = "子代理会话的回合末不推进（推进只服务根会话）";
+        return;
+      }
+      const sessionId = sessionIdOf(args);
+      if (sessionId === undefined) {
+        message = "取不到会话 id，本次回合末不推进";
+        return;
+      }
+      if (rootSessionId === undefined) {
+        rootSessionId = sessionId;
+      } else if (rootSessionId !== sessionId) {
+        warner.warnOnce(
+          "root-session-locked",
+          "推进只服务一个根会话，别的会话的回合末已跳过",
+        );
+        message = "别的根会话的回合末已跳过";
+        return;
+      }
+      if (aborted) {
+        message = `推进已中止（${abortReason || "已中止"}），本次跳过`;
+        return;
+      }
+      if (inFlight) {
+        message = "推进任务正在跑，本次回合末跳过";
+        return;
+      }
+      if (deps.getStore() === undefined) {
+        warner.warnOnce(
+          "cMemory-missing",
+          "cMemory 不可用，任务树无法存续，推进任务跳过",
+        );
+        message = "cMemory 不可用，本次跳过";
+        return;
+      }
+      const parent = readParent(session);
+      void runOnce(sessionId, parent).catch((error: unknown) => {
+        warner.warnOnce(
+          "advance-throw",
+          `推进任务抛错（已忽略, 不改宿主事件）: ${String(error)}`,
+        );
+      });
+    },
+    advance: async (
+      sessionId: string,
+      parent: unknown,
+    ): Promise<AdvanceResult> => {
+      if (inFlight) return { kind: "skipped", reason: "推进任务正在跑" };
+      return runOnce(sessionId, parent);
+    },
+  };
+}

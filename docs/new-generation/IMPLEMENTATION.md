@@ -44,7 +44,7 @@
 | 1    | 底座甲     | c-sync / c-boundary / c-cascade / c-command / c-path / c-parse | 宿主与外部依赖(Redis / tree-sitter); c-command→c-parse(同层)                                                                                       |
 | 2    | 底座乙     | c-memory / c-tool / c-spawn                                    | c-memory→c-path; c-tool→c-boundary + c-memory(调用期); c-spawn→c-sync + herdr                                                                      |
 | 3    | 组合与执行 | c-channel / c-guide / c-constrain / c-push / c-run             | c-channel→c-sync; c-guide→c-cascade + c-memory; c-constrain→c-boundary; c-push→c-sync + c-cascade; c-run→c-parse + c-boundary + c-path             |
-| 4    | 流程       | c-flow                                                         | c-push + c-guide + c-run + c-memory + c-boundary; 宿主 subagents / workflowEngine                                                                  |
+| 4    | 流程       | c-flow                                                         | c-push + c-cascade + c-guide + c-run + c-memory + c-boundary; 宿主 subagents / workflowEngine                                                |
 | 5    | 固定模式   | c-flow-plan / c-flow-pipeline8                                 | c-flow                                                                                                                                             |
 | 6    | 工具面     | c-file / c-group                                               | c-file→c-parse; c-group→c-sync + c-channel + c-spawn                                                                                               |
 | 7    | 业务级     | preference-analysis(骨架) / TUI                                | preference-analysis→c-cascade + c-memory + 宿主 subagent; TUI→c-sync + c-memory + c-channel + c-guide + c-command + c-boundary + c-flow + 宿主事件 |
@@ -325,8 +325,8 @@
     - 参数: 无。
     - 返回: 规则只读视图(工具名单、固定提示); 多个包登记同一工具时都拦, 提示按登记顺序拼接。
 - c-push:
-  - `register`: 登记推进判定。
-    - 判定回调: 接收触发时机(回合结束 / 定时)与会话 id, 返回是否注入与注入内容; 可返回 Promise, 本包按注册序逐个 `await`。
+  - `register`: 登记推进正文(可选)。本包是心跳: 只要不是 `pause`, 回合结束与定时到期都注入一条推进消息, 无登记方时用固定正文「继续当前任务：查询并完成正在进行的任务」(批次 4 定稿, 用户 2026-12-06)。
+    - 判定回调: 接收触发时机(回合结束 / 定时)与会话 id, 返回是否注入与注入内容; 可返回 Promise, 本包按注册序逐个 `await`; 无人给出正文即用固定推进消息。
     - 返回: 注销函数。
   - `advance`: 开启自动推进（只对根会话生效, 子代理会话不参与）。
     - 参数: 无。
@@ -774,15 +774,15 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 宿主包装: 无
   - slash 命令: `push` 开关
 - 落地要点:
-  1. 两个触发时机(回合结束 / 定时到期), 走同一个判定回调, 决定是否注入与注入什么; 会话处于活跃(回合进行中)时定时触发不生效, 只由回合结束触发, 活跃标志由本包订阅 `turn/start` 与 `turn/end` 维护。
-  2. 注入内容取上层回调的返回值: 固定提醒或 c-flow 的 stage 目标描述; 一次性注入直接用宿主 Agent 的 `followup`, 不经 c-guide; 回调回 `inject: true` 但正文为空时跳过并告警一次, 不替上层编文案。
+  1. 本包是心跳: 只负责不让会话停下来, 不管任务状态。两个触发时机(回合结束 / 定时到期)都注入一条推进消息; 会话处于活跃(回合进行中)时定时触发不生效, 只由回合结束触发, 活跃标志由本包订阅 `turn/start` 与 `turn/end` 维护(批次 4 定稿, 用户 2026-12-06)。
+  2. 注入正文: 有登记方给出正文即用其正文; 无人给出正文时用固定推进消息「继续当前任务：查询并完成正在进行的任务」; 登记方回 `inject: true` 但正文为空时跳过并告警一次, 不替上层编文案, 也不混用固定消息。任务内容不在本包: 归 c-flow 组织, 经 c-guide 投递与 c-memory 保持位交给模型。
   3. 只管理根会话: 推进状态只有一份, 子代理会话不参与, `push on` / `off` 命令即作用于根会话。
-  4. 状态只有两个: 自动推进与暂停; `advance` 开启, `pause` 关闭(由上层如 c-flow 在完工审查通过时调)。
+  4. 状态只有两个: 自动推进与暂停; `advance` 开启, `pause` 关闭(由上层如 c-flow 在叶节点全通过或重试达上限时调)。
   5. 定时经 cSync 取得时间, 到点由本包定时回调触发; `schedule` 的延时与间隔至少给一个, 不设缺省值; 不对外开唤醒接口。
-  6. 判定回调可返回 Promise, 按注册序逐个 `await` 保序; 单次回调超时 5 秒跳过并告警一次, 抛错捕获后继续问下一个; 同一会话正在判定时后到的触发直接跳过。
+  6. 判定回调可返回 Promise, 按注册序逐个 `await` 保序; 单次回调超时 5 秒跳过并告警一次, 抛错捕获后继续问下一个(都无正文则用固定推进消息); 同一会话正在判定时后到的触发直接跳过。c-flow 不登记判定回调, 它经 c-cascade 订阅 `turn/end` 自行推进。
 - 依赖: c-sync、c-cascade; c-command(命令面)。
 - 参考: 现状 `task-engine` 的推进注入、`flow-track` 的阶段记录、`background-daemon` 的定时投递。
-- 完成判据: 开启后回合结束即注入; 会话活跃时定时不额外注入; 定时到点注入; pause 后不再注入; 注入内容取上层回调的返回值; 子代理会话不被推进。
+- 完成判据: 开启后回合结束即注入(无登记方时注入固定推进消息); 会话活跃时定时不额外注入; 定时到点注入; pause 后不再注入; 有登记方时注入内容取其返回值; 子代理会话不被推进。
 
 ### 5.14 c-file(文件交互)
 
@@ -810,19 +810,21 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 宿主包装: 无
   - slash 命令: `flow` 回滚 / `switch` 切换流程 / `task` 任务树 / `goal` / `loop` 只读视图
 - 落地要点:
-  1. 任务树模型: 每个节点带目标、执行规划、验收命令、验收标准与执行后端; 执行后端分 command / subagent / workflow — command 经 `cRun.exec` 执行, 与验收命令同一条链, 审批传 `never`; subagent 用宿主 `ctx.subagents`; workflow 用宿主 `ctx.workflowEngine`; 缺面回明确失败; 分解可由模型自由给, 也可经固定模式起根。
-  2. 验收自动执行: 按节点声明的命令与标准跑(走 command 后端), 不经模型工具; 结果写阶段记录。
-  3. 变更日志逐步记录(改了哪些节点与字段), 回滚按日志回退到指定节点, 且只由用户下指令触发。
-  4. 存续经 cMemory 的 S 级(会话级), 键前缀 `flow/`; 任务树、阶段记录与变更日志同存 S 级; 重启后按会话恢复; 跨会话共享任务树不在本期。
-  5. 服务面: `register`(固定模式注册) / `decompose` / `status` / `select`(多候选仲裁); 接口见 5.0.1。
-  6. 命令面: `flow`(回滚, 须用户下指令) / `switch`(切换流程) / `task`(只读任务树) / `goal` / `loop`(只读视图: 当前节点目标 / 循环状态); 数据取 `status`, 不做开关; 命令树见 5.0.3。
-  7. 与 c-push: 本包逻辑上包含 c-push, c-push 是节点内部的操作-检查循环; 本包经其服务面驱动, `c_flow_run` 的 continue / pause 分别调 `cPush.advance` / `cPush.pause`; 用户也可经 `push` 命令直接暂停。
-  8. 阶段拦截: 本包直接向 cBoundary 注册「工具执行前」判别, 回调按当前阶段判定; 不经过 c-constrain, 也不按阶段反复登记。
-  9. 不决定执行者: 本包只定任务是什么; 多智仆的拉起、编组与投递归 c-group, 执行者由上下文或其他包安排。
-  10. 宿主 goal 与 todo 在测试 profile 里停挂, 由本包承担同等能力; 在用 profile 的停挂留到切换时。
-- 依赖: c-push、c-guide、c-run、c-memory、c-boundary; c-tool / c-command 的登记面; 宿主 `subagents` / `workflowEngine`(可选, 缺面 fail-closed)。
+  1. 任务树模型: 每个节点带目标、执行规划、验收命令、验收标准与执行后端; 执行后端分 command / subagent / workflow — command 经 `cRun.exec` 执行, 与验收命令同一条链, 审批传 `never`; subagent 用宿主 `ctx.subagents.startActivation`; workflow 用宿主 `ctx.workflowEngine.start`(`parent` 必填、须等 `result` 再 `dispose`); 本批后两类只做到「拉起并等结束」, 不做预算与模型参数(批次 4 决策 8); 缺面回明确失败并把节点标 `blocked`, 运行失败记 `failed`(决策 9)。分解可由模型自由给, 也可经固定模式起根。
+  2. 推进时机: 本包不登记 c-push 的判定回调, 自己经 `cCascade.subscribe("turn/end", "notify", …)` 拿时机; c-push 是心跳, 只负责不让会话停下(批次 4 决策 20、21)。每次回合末只推进一个节点, 同一会话同时只跑一个推进任务(`inFlight` 标记), 卸载与回滚时中止。
+  3. 任务清单: 由任务树机械生成(当前节点目标 + 执行规划条目 + 未完成节点列表), 不经模型; 每次推进后写 `cMemory.memorize("c-flow", 清单)` 动态保持位, 每步在场、压缩后重注。进入节点与打回原因这类一次性提示经 `cGuide.register` 投递。
+  4. 验收循环: 回合末刷新清单后对当前节点执行验收 — 机械命令经 `cRun.exec({ approval: "never" })`, 需要语义判断的节点用一次性子代理验收; 通过则写阶段记录、当前节点前移、刷新清单; 不通过则打回(重试计数 +1、写阶段记录、经 c-guide 投递失败原因, 清单保持原样重做), 重试达上限(缺省 8)置 `failed` 并调 `cPush.pause()` 停住; 节点未声明验收命令时视为通过并记一条 `skipped`(批次 4 决策 5、23)。
+  5. 变更日志逐步记录(改了哪些节点与字段), 回滚 = 删目标节点之后的节点、把目标节点置回未验收、追加一条 `rollback` 记录, 不可逆, 只由用户下指令触发(决策 18)。
+  6. 存续经 cMemory 的 S 级(会话级), 细分到每条一条: `flow-meta` / `meta`、`flow-node` / `node/<id>`、`flow-stage` / `stage/<序号>`、`flow-log` / `log/<序号>`; 重启后按会话恢复; 跨会话共享任务树不在本期(决策 1、2)。
+  7. 服务面: `register`(固定模式注册) / `decompose` / `status` / `select`(多候选仲裁, 无参数时返回候选清单); 接口见 5.0.1。
+  8. 命令面: `flow`(回滚, 须用户下指令) / `switch`(切换流程, 只记下次起根用哪个模式) / `task`(只读任务树) / `goal` / `loop`(只读视图: 当前节点目标 / 循环状态); 数据取 `status`, 不做开关; 命令树见 5.0.3。
+  9. 与 c-push: 本包逻辑上包含 c-push, c-push 是节点内部的操作-检查循环; 本包经其服务面驱动, `c_flow_run` 的 continue / pause 分别调 `cPush.advance` / `cPush.pause`; 用户也可经 `push` 命令直接暂停。
+  10. 阶段拦截: 本包直接向 cBoundary 注册「工具执行前」判别, 回调按当前阶段判定; 只读阶段拦内置写类工具名单并整体拦 `bash` 与 `c_run`(不做命令解析), 返回 `deny`; 不经过 c-constrain, 也不按阶段反复登记。
+  11. 不决定执行者: 本包只定任务是什么; 多智仆的拉起、编组与投递归 c-group, 执行者由上下文或其他包安排。
+  12. 宿主 goal 与 todo 在测试 profile 里停挂, 由本包承担同等能力; 在用 profile 的停挂留到切换时。
+- 依赖: c-push、c-cascade、c-guide、c-run、c-memory、c-boundary; c-tool / c-command 的登记面; 宿主 `subagents` / `workflowEngine`(可选, 缺面 fail-closed)。
 - 参考: 现状 `task-engine`(树与推进)、`flow-track`(流程定义与回滚)、`plan-mode`(阶段与门禁)、`flow-arbiter`(流程仲裁)、`goal-contract`(完成条件)。
-- 完成判据: 建树后能推进到节点验收; 验收失败不推进; command 后端经 `cRun.exec` 且不弹审批; 回滚可回到任一节点; 重启后按会话恢复任务树; 阶段记录与变更日志可查; `goal` / `loop` 只读且与 `status` 一致。
+- 完成判据: 建树后能推进到节点验收; 验收失败打回并重做, 达上限停住; command 后端经 `cRun.exec` 且不弹审批; 回滚可回到任一节点; 重启后按会话恢复任务树; 阶段记录与变更日志可查; 任务清单在保持位里随推进刷新; 心跳注入后回合末自动推进; `goal` / `loop` 只读且与 `status` 一致。
 
 ### 5.16 c-flow-plan(三段模式)
 
@@ -945,7 +947,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 | 2    | 模型面   | 14 个工具, 按包: c-memory 2(`c_memory` / `c_memory_retain`) / c-tool 1(`c_tool_query`) / c-spawn 1(`coagent`) / c-channel 1(`c_channel`) / c-file 3(`c_file_structure` / `c_file_search` / `c_file_refs`) / c-flow 3(`c_flow_run` / `c_flow_decompose` / `c_flow_status`) / c-group 1(`c_group`) / c-run 1(`c_run`) / TUI 1(`c_log`)   |
 | 3    | 命令面   | 带 slash 命令的包(c-sync / c-memory / c-guide / c-push / c-flow)在装配期经 `cCommand.register` 交声明与回调, 按 inject 等 c-command 就绪; 命令树见 5.0.3; `preference-analysis` 本分支暂缓, 不注册命令; 界面只做本地命令与转发宿主注册表                                                                                               |
 | 4    | 工具冻结 | 工具列表在首条消息前定死; 揭示只投递全文, 不增删工具                                                                                                                                                                                                                                                                                   |
-| 5    | 存储     | Redis(c-sync) / SQLite(c-memory, 库路径经 cPath, 与旧 memory-base 的库分开) / c-flow 任务树、阶段记录与变更日志用 cMemory 的 S 级(键前缀 `flow/`) / 文件读写经 c-file 包装的宿主 `read` / `edit` / 进程内保持位(c-memory); c-run 的输出溢写是内部临时文件例外, c-path 建目录是唯一会话目录写盘入口; catalog 等可再生状态留各包自身内存 |
+| 5    | 存储     | Redis(c-sync) / SQLite(c-memory, 库路径经 cPath, 与旧 memory-base 的库分开) / c-flow 任务树、阶段记录与变更日志用 cMemory 的 S 级, 细分到每条一条(分类 `flow-meta` / `flow-node` / `flow-stage` / `flow-log`, 见 5.15 第 6 条) / 文件读写经 c-file 包装的宿主 `read` / `edit` / 进程内保持位(c-memory); c-run 的输出溢写是内部临时文件例外, c-path 建目录是唯一会话目录写盘入口; catalog 等可再生状态留各包自身内存 |
 | 6    | 宿主边界 | 只经 `ctx` 与宿主事件; 不直接读写宿主内部文件(c-path 复刻编码、c-run 输出溢写与 TUI 本地旁路日志是例外, 见第 5 条与 5.21)                                                                                                                                                                                                              |
 | 7    | 术语     | 文档与界面一律「验收」, 不用「审计」                                                                                                                                                                                                                                                                                                   |
 | 8    | 文档     | 每包 `README.md`; 重包加 `DESIGN.md`; 每批包另写 `PLAN.md` / `TASKS.md`(见 4.1 与 4.3; `preference-analysis` 骨架只写暂缓清单); 根 `docs/PACKAGES.md`、`README.md`、`README.zh.md`、`AGENTS.md` 在批次 0 改到 21, `STATUS.md` 由用户择时更新                                                                                           |
