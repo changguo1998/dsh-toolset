@@ -43,7 +43,7 @@
 | ---- | ---------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1    | 底座甲     | c-sync / c-boundary / c-cascade / c-command / c-path / c-parse | 宿主与外部依赖(Redis / tree-sitter); c-command→c-parse(同层)                                                                                       |
 | 2    | 底座乙     | c-memory / c-tool / c-spawn                                    | c-memory→c-path; c-tool→c-boundary + c-memory(调用期); c-spawn→c-sync + herdr                                                                      |
-| 3    | 组合与执行 | c-channel / c-guide / c-constrain / c-push / c-run             | c-channel→c-sync + c-memory; c-guide→c-cascade + c-memory; c-constrain→c-boundary; c-push→c-sync + c-cascade; c-run→c-parse + c-boundary           |
+| 3    | 组合与执行 | c-channel / c-guide / c-constrain / c-push / c-run             | c-channel→c-sync + c-memory; c-guide→c-cascade + c-memory; c-constrain→c-boundary; c-push→c-sync + c-cascade; c-run→c-parse + c-boundary + c-path  |
 | 4    | 流程       | c-flow                                                         | c-push + c-guide + c-run + c-memory + c-boundary; 宿主 subagents / workflowEngine                                                                  |
 | 5    | 固定模式   | c-flow-plan / c-flow-pipeline8                                 | c-flow                                                                                                                                             |
 | 6    | 工具面     | c-file / c-group                                               | c-file→c-parse; c-group→c-sync + c-channel + c-spawn                                                                                               |
@@ -292,16 +292,14 @@
     - 语言(可选): 指定语言。
     - 返回: 目标位置(路径、范围、调用 / 引用)与可选截断标记。
 - c-channel:
-  - `send`: 投递消息。
-    - 目标: 会话 id 或别名。
+  - `send`: 投递消息（只和根会话交流：发送方固定为本会话的根会话）。
+    - 目标: 对方会话 id 或别名（须在线, 不在线直接报错）。
     - 正文: 消息内容。
     - 回复目标(可选): 回复的消息 id。
-    - 保留时长(可选): 消息在收件箱的保留时间; 缺省按配置。
     - 返回: 消息 id。
-  - `receive`: 读本会话收件箱。
-    - 条数(可选): 返回上限。
-    - 起始游标(可选): 上次返回的 `nextCursor`; 首次不传。
-    - 返回: 消息列表(id、发送方、接收方、正文、时间)与 `nextCursor`; 读取不删除, 调用方按消息 id 去重。
+  - `receive`: 读本会话收件箱（不分页、无游标、不设条数上限，一次全取）。
+    - 参数: 无。
+    - 返回: 消息列表(id、发送方、接收方、正文、时间); 读取不删除, 调用方按消息 id 去重。
   - `lookup`: 解析目标。
     - 目标: 会话 id 或别名。
     - 返回: 在线目标或空。
@@ -311,30 +309,33 @@
     - 匹配文本: 字符串或字符串列表。
     - 节点列表: user-message / assistant-text / tool-call / tool-result / boundary。
     - 注入内容: 命中后注入的文本。
-    - 投递方式: followup / steer / retain。
-    - 每回合一次(可选): 同一回合只注入一次。
+    - 投递方式(可选): followup / steer / retain; 缺省 `steer`（用户 2026-12-05 裁定）。
+    - 频控(可选, 二选一): `timesPerTurn`（每回合最多注入几次）或 `turnsPerTime`（每隔几回合注入一次）; 两者不同时生效。
+    - 来源(可选): 登记方标识, 缺省 `service`; 配置段入表的规则固定写 `config`。
     - 返回: 规则句柄。
   - `list`: 列规则。
     - 参数: 无。
     - 返回: 规则视图(规则字段与来源)。
 - c-constrain:
   - `register`: 登记静态约束。
-    - 工具名单: 要拦的工具名。
+    - 工具名单: 要拦的工具名（去首尾空白后精确匹配; 含大写时登记期告警一次）。
     - 固定提示: 拦截时回给模型的提示。
     - 返回: 注销函数。
+  - `list`: 列已登记静态约束。
+    - 参数: 无。
+    - 返回: 规则只读视图(工具名单、固定提示); 多个包登记同一工具时都拦, 提示按登记顺序拼接。
 - c-push:
   - `register`: 登记推进判定。
-    - 判定回调: 接收触发时机(回合结束 / 定时)与会话 id, 返回是否注入与注入内容。
+    - 判定回调: 接收触发时机(回合结束 / 定时)与会话 id, 返回是否注入与注入内容; 可返回 Promise, 本包按注册序逐个 `await`。
     - 返回: 注销函数。
-  - `advance`: 开启自动推进。
+  - `advance`: 开启自动推进（只对根会话生效, 子代理会话不参与）。
     - 参数: 无。
     - 返回: 无。
-  - `pause`: 暂停自动推进。
+  - `pause`: 暂停自动推进（只对根会话生效）。
     - 参数: 无。
     - 返回: 无。
   - `schedule`: 设定推进定时。
-    - 延时(可选): 首次触发延时。
-    - 间隔(可选): 重复间隔。
+    - 延时与间隔至少给一个（都不给即拒绝并抛明示例外）; 只给延时表示触发一次, 给间隔表示重复。
     - 返回: 注销函数。
 - c-flow:
   - `register`: 注册固定模式。
@@ -372,6 +373,14 @@
 2. `cSync.register` 增 `capacity?`(仅队列, 号位上限, 缺省 1); `exclusive` 增 `waitMs?`(等锁上限, 缺省 2000); `allocate` 未取到时经错误对象 `code` 表述(`timeout` / `closed` / `invalid` / `unavailable`), 返回仍是号码列表; 配置增 `retryIntervalMs` / `pollIntervalMs`。
 3. `cBoundary` 的上下文增 `stage` / `agent` / `session` / `turn` / `step` / `approval` / `result` 字段(取不到的省略); `list` 返回项增 `kind` 判别位, 判别面订阅失败时追加 `face-unavailable` 报告项; `order` 在每个时机链内从 1 起算。
 4. `cCommand.register` 的声明增 `definitionId` / `attachments` / `recordInput` 三个可选字段, 对应宿主 `CommandDefinition` 的同名字段。
+
+批次 3 参数增补与口径收窄(用户 2026-12-05 裁定; 方法名、工具名与命令树未变):
+
+1. `cChannel` 只和根会话交流: `send` / `receive` 不加会话 id 参数, 本会话固定取根会话; `send` 的目标须在线, 不在线直接报错; `receive` 去掉起始游标与 `nextCursor`, 不分页、不设条数上限; 消息不设保留期限、不写 cMemory, 存 cSync 的 Redis, 只在接收端主动清理(启动清空、退出清理)时删。
+2. `cGuide.register` 的频控改两个参数二选一(`timesPerTurn` / `turnsPerTime`), 取消布尔开关 `oncePerTurn`; 增可选 `source`(缺省 `service`, 配置段入表固定 `config`); 缺省投递方式取 `steer`。
+3. `cConstrain` 增 `list`(只读返回名单与提示); `register` 名单按去空白后精确匹配, 多包登记同一工具时都拦、提示按登记顺序拼接; 不加来源字段。
+4. `cPush.schedule` 的延时与间隔至少给一个(都不给即拒绝); `advance` / `pause` / `schedule` 不加会话 id(只对根会话生效); 判定回调可返回 Promise, 按注册序 `await`; 单次回调超时 5 秒跳过、抛错捕获后继续、同一会话正在判定时后到的触发跳过; 会话活跃时定时触发不生效, 活跃标志由本包订阅 `turn/start` 与 `turn/end` 维护。
+5. `cRun.exec` 的审批缺省 `never`; 超时缺省 1 分钟、上限 10 分钟、先 SIGTERM 后对整组 SIGKILL、回 `code: 124`; 回执增可选 `timedOut`; 语法检查不可用时放过并告警; 溢写落会话目录下 `c-run/tmp/`(不可写时降级到系统临时目录), 依赖增 c-path。
 
 c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.0.2, 命令见 5.0.3; `preference-analysis` 本分支仅骨架。上面的服务方法与参数为当前草案; 类型与字段设计由各包在 `src/index.ts` 与 `PLAN.md` 定稿, 本文不展开。
 
@@ -414,14 +423,12 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
    - 返回: spawn 为 tab id 与可选进程 id(进程 id 经 `pane process-info` 取, 取不到即省略), 就绪后异步汇报(未上报就绪记为 `unclaimed` 并由 list 显示原因, 批次 2 定稿); list 为记录; kill 无。
 5. `c_channel`: 消息通信, 按 action 分派。
    - action: 必填, 取 send / inbox / lookup。
-   - send 的目标: 会话 id 或别名。
+   - send 的目标: 对方会话 id 或别名（须在线, 不在线直接向发送方报错）。
    - send 的正文: 消息内容。
    - send 的回复目标(可选): 回复的消息 id。
-   - send 的保留时长(可选): 消息在收件箱的保留时间; 缺省按配置。
-   - inbox 的条数(可选): 返回上限。
-   - inbox 的起始游标(可选): 上次返回的 `nextCursor`; 首次不传。
+   - inbox: 无参数, 一次全取本会话收件箱(不分页、无游标、不设条数上限)。
    - lookup 的目标: 会话 id 或别名。
-   - 返回: send 为消息 id; inbox 为消息列表与 `nextCursor`; lookup 为在线目标。
+   - 返回: send 为消息 id; inbox 为消息列表; lookup 为在线目标。
 6. `c_file_structure`: 理解代码或文档结构。
    - 路径: 文件路径。
    - 种类(可选): symbols / sections / outline; 缺省按内容选择。
@@ -475,10 +482,10 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
     - 语言(可选): bash / python / node; 显式指定 bash 时不自动探测。
     - 脚本正文: 要执行的命令或脚本。
     - 工作目录(可选): 执行目录。
-    - 审批方式(可选): never / ask; 缺省按配置。
+    - 审批方式(可选): never / ask; 缺省 `never`, 配置可改 `ask`(批次 3 定稿)。
     - 环境变量(可选): 追加到执行环境。
-    - 超时(可选): 执行上限。
-    - 返回: 标准输出、标准错误、退出码、可选截断标记与可选溢写路径。
+    - 超时(可选): 执行上限; 缺省 1 分钟, 上限 10 分钟。
+    - 返回: 标准输出、标准错误、退出码、可选截断标记、可选溢写路径与可选 `timedOut`(批次 3 增补)。
 14. `c_log`: 读日志。
     - 来源: 必填, 取 shell / notice。
     - 条数(可选): 返回上限。
@@ -541,7 +548,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - slash 命令: `memory` 记忆管理
 - 落地要点:
   1. SQLite 三个库(全局 / 项目 / 会话)惰性打开。G 库路径由本包配置 `root` 决定(缺省 `DSH_HOME/c-memory/global.db`, 不由任何会话推导); P 库落 `<项目工作目录>/.dsh/memory/project.db`, 项目工作目录经 `cPath.projectCwd` 取; S 库落会话目录 `cPath.resolve` / `cPath.ensure` 下。
-  2. C 级保持项是进程内表: 每个包一个位置, 内容更新即替换注入内容, 写空则跳过注入。
+  2. C 级保持项是进程内表: 每个包一个位置, 内容更新即替换注入内容, 写空则跳过注入。随会话进度变化的动态内容(任务清单、阶段记录这类表)也走这里: 由持有状态的上层包在每次变更后渲染并重写自己的位置, 不写配置文件、不经 c-guide; 一个包需要多张表时在位置名后加后缀区分(如 `c-flow:tasks` 与 `c-flow:stage`)。
   3. 注入通道(本方案取, 用户 2026-12-05 裁定): 经宿主 `ctx.systemPrompt.context()` 注册一段运行时上下文快照(`name` 取 `c-memory:retain`, `order` 介于内置 `SUBAGENT_DELEGATION` 与 `HARNESS_SOURCE` 之间, `required: true`), 由宿主按内容比较决定是否重投 —— 快照不变不重发, 变更时发新快照并在正文声明取代旧版与压缩摘要里的旧版, 故跨压缩可用; 保持位写空时该段渲染成空串, 全部段为空时由宿主投清场消息。本包不调 `session.append` / `flush`, 不自行写会话日志。`systemPrompt` 面缺失时降级为经 `cCascade` 订阅 `agent/pre-step`(hook)与 `compaction/end`(notify)自行注入并告警一次。
   4. 服务面: `read` / `search` / `recall` / `write` / `delete` / `memorize`; `search` 按关键词查 G / P / S, 可限定等级 / 分类与条数; `recall` 取 C 级保持项快照, 供 TUI 展示。
   5. 模型面是薄壳 — `c_memory` 按 action 分派: query 调 `cMemory.search`, note 调 `cMemory.write`, delete 调 `cMemory.delete`; `c_memory_retain` 登记与撤销 C 级保持项(撤销即写空); 二者都只调服务面。
@@ -605,7 +612,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 | 编号 | 事件                 | 类别   | 新代消费方                                    |
 | ---- | -------------------- | ------ | --------------------------------------------- |
 | 1    | `session/created`    | notify | c-guide(边界节点)                             |
-| 2    | `turn/start`         | notify | c-guide(边界节点)                             |
+| 2    | `turn/start`         | notify | c-guide(边界节点) / c-push(活跃标志)          |
 | 3    | `turn/end`           | notify | c-push                                        |
 | 4    | `step/start`         | notify | c-guide(边界节点)                             |
 | 5    | `step/end`           | notify | c-guide(边界节点)                             |
@@ -712,13 +719,14 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 宿主包装: 无
   - slash 命令: 无
 - 落地要点:
-  1. 发送经 cSync 队列资源入队后立即返回; 需要跨进程存续的内容经 cMemory 落盘; 保留时长可经 `send` 指定, TTL 与清理在 DESIGN 定稿。
-  2. 接收由本包后台定时器拉取本会话收件箱, 不推送、不唤醒; 只读、按 `nextCursor` 增量, 不删除消息, 调用方按消息 id 去重。
-  3. 寻址把会话 id / 别名解析为在线目标, 别名读 cSync 的共享映射。
-  4. 不设共享 KV; 多会话共享内容直接经 cMemory 加 cSync 一致性。
+  1. 发送经 cSync 队列资源入队后立即返回; 消息本体存在 cSync 的 Redis 里(按会话与序号拼键, 复用队列资源, 不写 cMemory、不设保留期限); 只和根会话交流, `send` 的目标须在线, 不在线直接报错。
+  2. 接收由本包后台定时器拉取本会话收件箱(每 5 秒一次), 不推送、不唤醒; 一次全取本次会话期间到达的消息, 不分页、不设条数上限, 不删除消息, 调用方按消息 id 去重。
+  3. 清理只由接收端主动触发: 会话启动时先清空本会话收件箱, 会话退出时(轮询 `ctx.sessions.get` 取不到即视为已退出)清理发给该会话的消息; 不做后台清理轮。
+  4. 寻址把会话 id / 别名解析为在线目标, 别名读 cSync 的共享映射。
+  5. 不设共享 KV; 多会话共享内容直接经 cMemory 加 cSync 一致性。
 - 依赖: c-sync、c-memory; c-tool(工具登记)。
 - 参考: 现状 `session-channel` 的收发与别名、`coagent` 的 peers 认领。
-- 完成判据: 两会话互发消息可收; 离线目标的消息在重连后可读; 重复拉取按消息 id 去重; 过期消息按 TTL 清理; 别名解析准确。
+- 完成判据: 两会话互发消息可收(消息只在双方存活期间有效); 发给已退出或不存在的会话直接报错; 一次全取且按消息 id 去重; 启动清空与退出清理生效; 别名解析准确。
 
 ### 5.11 c-guide(注入引导)
 
@@ -729,14 +737,14 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 宿主包装: 无
   - slash 命令: `guide` 查看规则
 - 落地要点:
-  1. 注册表加配置声明: 条件(匹配文本)与注入内容都在配置里, 不为每个条件单独写包; 规则可挂多个节点, 边界节点无条件命中。
+  1. 注册表加配置声明: 条件(匹配文本)与注入内容都在配置里, 不为每个条件单独写包; 规则可挂多个节点, 边界节点无条件命中。配置段只承载静态规则; 随进度变化的动态内容走 c-memory 的 C 级保持位, 不经本包。
   2. 匹配对象为文本类节点(user-message / assistant-text / tool-call / tool-result); 节点与事件的对应见 5.5 表, 规则字段见 `cGuide.register` 的参数说明。
-  3. 投递按内容性质二选一: 一次性经宿主 Agent 的 `followup` / `steer`(规划记作 `agents.*`, 宿主面由会话的 agent 实例提供), 持久经 `cMemory.memorize` 写保持位。
-  4. 频率控制归本包: 同一规则挂多个节点、同一回合内多处命中时, 按内容去重并合并为一条, 只注入一次; 合并限同一投递方式内, 不同方式各自投递; 不依赖 cCascade 做节流 / 去重。`PACKAGES.md` 第 11 节的“不依赖 cCascade”指此意, 订阅面仍依赖 c-cascade。
-  5. `cGuide.list` 与 `guide` 命令只读列出规则。
+  3. 投递按内容性质二选一: 一次性经宿主 Agent 的 `followup` / `steer`(规划记作 `agents.*`, 宿主面由会话的 agent 实例提供), 缺省取 `steer`; 持久经 `cMemory.memorize` 写保持位。
+  4. 频率控制归本包: `timesPerTurn`(每回合最多几次)与 `turnsPerTime`(每隔几回合一次)二选一, 由配置指定, 不同时生效; 同一回合内多处命中时按「注入正文 + 投递方式」去重并合并为一条, 只注入一次; 合并限同一投递方式内, 不同方式各自投递; 不依赖 cCascade 做节流 / 去重。
+  5. `cGuide.list` 与 `guide` 命令只读列出规则(含来源列, 来源由 `register` 的 `source` 参数携带, 配置段入表的规则固定写 `config`)。
 - 依赖: c-cascade、c-memory; c-command(命令面)。
 - 参考: 现状 `rule-engine`(字符串匹配到注入的框架)、`pin-note`(保持位)。
-- 完成判据: 配置的规则命中即注入; 同一规则多处命中只注入一次; 不同投递方式各自投递; 规则列表可只读查看。
+- 完成判据: 配置的规则命中即注入; 同一规则多处命中只注入一次; 不同投递方式各自投递; 频控按 `timesPerTurn` 或 `turnsPerTime` 之一生效; 规则列表可只读查看。
 
 ### 5.12 c-constrain(约束)
 
@@ -749,11 +757,13 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 - 落地要点:
   1. 只收静态规则: 上层登记要拦的工具名单与固定提示; 不读阶段、命令、参数或会话上下文。
   2. 判定在 cBoundary 的「工具执行前」判别里按名单做, 不另开接口; 命中即拦并回设定提示(即使该工具已被揭示)。
-  3. 登记随调用方 ctx 释放; 不设阶段切换或撤销接口。
-  4. 需要阶段 / 参数 / 会话上下文的规则由所属包直连 cBoundary, 不经过本包。
+  3. 名单按去首尾空白后精确匹配, 不折叠大小写、不做别名; 名单项含大写字母时登记期告警一次。多个包登记同一工具时都拦, 提示按登记顺序拼接(取先登记者为首)。
+  4. 登记随调用方 ctx 释放; 不设阶段切换或撤销接口; 命中不另记日志。
+  5. `cConstrain.list` 只读返回规则视图(工具名单与固定提示), 供 TUI 展示。
+  6. 需要阶段 / 参数 / 会话上下文的规则由所属包直连 cBoundary, 不经过本包。
 - 依赖: c-boundary。
 - 参考: 现状 `security-guard` 的静态规则表与工具拦截、`plan-mode` 的阶段拦截(阶段类规则现由 c-flow 直连 c-boundary)。
-- 完成判据: 名单内工具被拦且提示正确; 名单外工具不受影响; 登记随 ctx 释放后不再判定。
+- 完成判据: 名单内工具被拦且提示正确; 名单外工具不受影响; 登记随 ctx 释放后不再判定; `list` 可只读查看。
 
 ### 5.13 c-push(自主推进)
 
@@ -764,13 +774,15 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 宿主包装: 无
   - slash 命令: `push` 开关
 - 落地要点:
-  1. 两个触发时机(回合结束 / 定时到期), 走同一个判定回调, 决定是否注入与注入什么。
-  2. 注入内容取上层回调的返回值: 固定提醒或 c-flow 的 stage 目标描述; 一次性注入直接用宿主 Agent 的 `followup`, 不经 c-guide。
-  3. 状态只有两个: 自动推进与暂停; `advance` 开启, `pause` 关闭(由上层如 c-flow 在完工审查通过时调)。
-  4. 定时经 cSync 取得时间, 到点由本包定时回调触发; 不对外开唤醒接口。
+  1. 两个触发时机(回合结束 / 定时到期), 走同一个判定回调, 决定是否注入与注入什么; 会话处于活跃(回合进行中)时定时触发不生效, 只由回合结束触发, 活跃标志由本包订阅 `turn/start` 与 `turn/end` 维护。
+  2. 注入内容取上层回调的返回值: 固定提醒或 c-flow 的 stage 目标描述; 一次性注入直接用宿主 Agent 的 `followup`, 不经 c-guide; 回调回 `inject: true` 但正文为空时跳过并告警一次, 不替上层编文案。
+  3. 只管理根会话: 推进状态只有一份, 子代理会话不参与, `push on` / `off` 命令即作用于根会话。
+  4. 状态只有两个: 自动推进与暂停; `advance` 开启, `pause` 关闭(由上层如 c-flow 在完工审查通过时调)。
+  5. 定时经 cSync 取得时间, 到点由本包定时回调触发; `schedule` 的延时与间隔至少给一个, 不设缺省值; 不对外开唤醒接口。
+  6. 判定回调可返回 Promise, 按注册序逐个 `await` 保序; 单次回调超时 5 秒跳过并告警一次, 抛错捕获后继续问下一个; 同一会话正在判定时后到的触发直接跳过。
 - 依赖: c-sync、c-cascade; c-command(命令面)。
 - 参考: 现状 `task-engine` 的推进注入、`flow-track` 的阶段记录、`background-daemon` 的定时投递。
-- 完成判据: 开启后回合结束即注入; 定时到点注入; pause 后不再注入; 注入内容取上层回调的返回值。
+- 完成判据: 开启后回合结束即注入; 会话活跃时定时不额外注入; 定时到点注入; pause 后不再注入; 注入内容取上层回调的返回值; 子代理会话不被推进。
 
 ### 5.14 c-file(文件交互)
 
@@ -872,14 +884,15 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 - 落地要点:
   1. 服务面: `cRun.exec` 是统一执行入口, 模型工具 `c_run` 是薄壳; 接口见 5.0.1, 返回 stdout / stderr / 退出码。
   2. 解释器: bash 显式指定时不自动探测; python / node 等按语言走对应入口; 按工作目录解析(项目 `.venv` / `uv` / 版本管理器)。
-  3. 语法检查: 执行前用 cParse 或语言原生检查; 语法错直接回错, 不执行。
-  4. 审批: 调用方指定 `approval: never | ask`, 缺省按配置; c-flow 的契约命令传 `never`。
-  5. 拦截: 经 cBoundary 注册「工具执行前」判别, 拦下在宿主 bash 里直接调解释器的调用; 本包未正常加载时不注册, 这类调用照常由 bash 执行。
-  6. 围栏: 沙箱走宿主面; 输出超限只留尾部并落盘, 落盘是 c-run 自有内部临时文件, 不走 c-file 的读写路径; 目录 / 权限 / 清理见 DESIGN。
-  7. 单次执行不保状态, 回 stdout / stderr / 退出码; 不建虚拟环境、不改项目环境、不开常驻进程。
-- 依赖: c-parse、c-boundary; c-tool(工具登记)。
+  3. 语法检查: 执行前用 cParse 或语言原生检查; 语法错直接回错, 不执行; 两种检查都不可用时放过并告警一次, 照常执行(stderr 给一行说明), 不打断工作。
+  4. 审批: 调用方指定 `approval: never | ask`, 缺省 `never`(配置可改 `ask`); c-flow 的契约命令传 `never`。
+  5. 拦截: 经 cBoundary 注册「工具执行前」判别, 拦下在宿主 bash 里直接调解释器的调用; 本包未正常加载时不注册, 这类调用照常由 bash 执行。宿主 bash 工具当前默认不开放, 这条判别保留备用。
+  6. 围栏: 沙箱走宿主面; 输出超限只留尾部并落盘, 落盘写会话目录下 `c-run/tmp/`(会话目录不可写时降级到系统临时目录), 不走 c-file 的读写路径; 目录权限与清理见 PLAN。
+  7. 超时: 缺省 1 分钟、上限 10 分钟, 先 SIGTERM, 3 秒后对整组 SIGKILL, 回 `code: 124` 并置 `timedOut`; 超时原因用 stderr 一行说明。
+  8. 单次执行不保状态, 回 stdout / stderr / 退出码; 不建虚拟环境、不改项目环境、不开常驻进程。
+- 依赖: c-parse、c-boundary、c-path(取会话目录放溢写文件); c-tool(工具登记)。
 - 参考: 现状 `script-interpreter`(受控执行、解释器选择与审批)。
-- 完成判据: py / node 脚本可执行并回三样输出; 显式 bash 入口可用; 语法错不执行; bash 直调解释器被拦; 超限输出落盘且回执指路; `approval: never | ask` 按调用方指定生效。
+- 完成判据: py / node 脚本可执行并回三样输出; 显式 bash 入口可用; 语法错不执行; 语法检查不可用时放过并告警; bash 直调解释器被拦; 超限输出落盘且回执指路; 超时回 `code: 124` 并置 `timedOut`; `approval: never | ask` 按调用方指定生效。
 
 ### 5.20 preference-analysis(内容分析)
 
