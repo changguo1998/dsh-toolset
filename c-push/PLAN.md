@@ -1,0 +1,171 @@
+# c-push 实现计划
+
+> 职责：服务面与命令面的实现位置、两态状态机、两个触发时机的接线、内部文件划分、实现步骤、同批接口与桩、风险与降级、验收口径与定稿口径。
+> 不负责：服务接口与参数的定稿（见 `docs/new-generation/IMPLEMENTATION.md` 5.0.1、5.0.3 与 5.13）、逐项验证命令（见 `c-push/TASKS.md`）。
+> 口径：本包属轻量包，不另写 `DESIGN.md`；本阶段只定计划，实现偏差在实现期回写第 8 节。
+> 依据：需求侧功能边界、技术方案与接口工具见 `docs/new-generation/PACKAGES.md` 第 13 节；依赖包契约见 5.1（c-sync）与 5.5（c-cascade）；消费方口径见 5.15（c-flow）；第 7 节为 2026-12-05 用户裁定后的定稿口径（`IMPLEMENTATION.md`「批次 3 参数增补与口径收窄」第 4 条）。
+
+## 1. 目标与接口引用
+
+一句话目标：把「自主推进」做成一个可开可停的循环 —— 回合结束与定时到期两个时机走同一个上层判定回调，需要注入就让宿主 agent 用 `followup` 继续跑，直到上层调 `pause`。
+
+1. `cPush.register`：入参为判定回调，返回注销函数。判定回调签名 `(trigger, sessionId) => { inject, text? } | Promise<...>`，其中 `trigger` 取 `turn-end`（回合结束）或 `timer`（定时到期），`sessionId` 固定是根会话 id（5.0.1「c-push」段、5.13 落地要点 1 与 6）。
+2. `cPush.advance`：开启自动推进，无参数、无返回（5.0.1、5.13 落地要点 3、4）。
+3. `cPush.pause`：暂停自动推进，无参数、无返回（同上，由上层如 c-flow 在完工审查通过时调）。
+4. `cPush.schedule`：设定推进定时，入参为延时（可选）与间隔（可选），延时与间隔至少给一个，都不给即抛明示例外；只给延时表示触发一次，给间隔表示重复；返回注销函数（5.0.1、5.13 落地要点 5）。
+5. `push` 命令：`on` / `off` 两个子命令，分别等价 `cPush.advance` / `cPush.pause`，作用于根会话（5.0.3 第 4 条、`PACKAGES.md` 第 13 节「接口工具」）。
+6. 本包无模型工具、无库、无宿主包装；不新增接口；定稿口径见第 7 节。
+7. 功能边界（`PACKAGES.md` 第 13 节）：不判断活干得对不对（验收标准由上层给）、不自行收敛（推进开了就一直跑）、不做多 agent 分派；注入内容只取上层回调返回值，本包不生成文案。
+
+## 2. 内部结构
+
+| 编号 | 文件                    | 职责                                                                                                                                                              |
+| ---- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `c-push/src/types.ts`   | 公共类型面：`PushTrigger` / `PushDecision` / `PushJudge` / `PushScheduleInput` / `PushMode` / `CPush`，由 `c-push/src/index.ts` 转发导出，c-flow 只 `import type` |
+| 2    | `c-push/src/state.ts`   | 两态状态机：唯一一份推进状态、`advance` / `pause` 迁移、活跃标志、`inFlight` 重入标记、根会话锁定、已排期句柄集合与复位                                           |
+| 3    | `c-push/src/judge.ts`   | 判定回调登记表与判定链：注册序、幂等注销、逐个 `await` 保序、单次 5 秒超时、异常隔离、首个命中即止、空正文跳过并告警一次                                          |
+| 4    | `c-push/src/cycle.ts`   | 一次推进周期：查模式、活跃标志与重入标记，跑判定链，取到正文后交注入通道；返回跳过的原因                                                                          |
+| 5    | `c-push/src/session.ts` | 会话面的结构读取：实参取会话 id、判子代理会话（`header.origin` / `header.delegationDepth`）、锁定根会话                                                           |
+| 6    | `c-push/src/active.ts`  | 活跃标志：经 cCascade 订阅 `turn/start` 与 `turn/end`，只对根会话置位与清位                                                                                       |
+| 7    | `c-push/src/turn.ts`    | 回合末触发：经 cCascade 订阅 `turn/end`，交推进周期（不做活跃判定，只由回合结束触发）                                                                             |
+| 8    | `c-push/src/timer.ts`   | 定时触发：入参校验、经 cSync 的 `schedule` / `interval` 排期与撤销，缺面退回进程内定时器                                                                          |
+| 9    | `c-push/src/inject.ts`  | 注入通道：解析宿主 agent 并调 `followup`，取不到 agent 时告警一次并跳过；cCascade 缺面时从 `agents.list()` 补认根会话                                             |
+| 10   | `c-push/src/command.ts` | `push` 命令 `on` / `off` 的声明与回执，经 `ctx.get("cCommand")` 登记，缺面告警并在 `ready` 后重试一次                                                             |
+| 11   | `c-push/src/ctx.ts`     | ctx 面读取工具：`readService` / 告警出口 / `ctx.effect` 登记 / 注销函数归一                                                                                       |
+| 12   | `c-push/src/log.ts`     | 告警去重：同一原因只告警一次（键控）                                                                                                                              |
+| 13   | `c-push/src/index.ts`   | 入口 `name` / `provide` / `apply`：服务面装配、活跃标志 / 回合末 / 定时 / 命令四段接线、卸载；公共类型再导出                                                      |
+
+状态机：
+
+1. 两态，初值暂停态。`paused`（暂停）→ `automatic`（自动推进）只由 `advance` 触发，`automatic` → `paused` 只由 `pause` 触发；两个方向都幂等，重复调用不改状态也不重复排期。
+2. 推进状态只有一份（根会话那份），不按会话 id 分表：`advance` / `pause` / `schedule` 都不收会话 id，`push on|off` 也作用于根会话；子代理会话的事件一律忽略。
+3. 根会话按「首个非子代理会话」锁定，其后不再更换；取不到会话 id 或锁定后出现别的根会话时告警一次并跳过该次触发。回合事件进不来时（`cCascade` 缺面）定时触发先用 `agents.list()` 里的非子代理 agent 补认一次根会话，认不到才跳过。
+4. 状态字段：模式、活跃标志、`inFlight` 重入标记、已登记的定时参数、已排期句柄集合、根会话 id 与根会话对象、最近一次判定时刻。
+5. 存续：全部在进程内，不落盘；进程重启后回到暂停态，不恢复未完成的推进（任务树与阶段记录归 c-flow 的 S 级存储）。
+
+两个触发时机：
+
+1. 回合末：经 `cCascade.subscribe("turn/end", "notify", callback)` 订阅（`IMPLEMENTATION.md` 5.5 表第 3 行，notify 类，实参 `(session, event)`）；只对根会话生效，直接交推进周期。
+2. 定时：经 `cSync.schedule(delayMs, callback)` 与 `cSync.interval(intervalMs, callback)` 排期（5.1）。c-sync 只把撤销挂在自己的 ctx effect 上，不挂调用方，故本包必须自己保存返回的注销函数并在 `pause` 与卸载时调用。
+3. 两个时机落到同一个入口：先查当前模式，再查活跃标志（只对定时）与重入标记，都通过才跑判定链；模式为暂停、会话活跃（定时）、或正在判定时直接跳过并给出原因。
+
+判定回调调用顺序与异常处理：
+
+1. 登记表按注册序调用（先登记先调），可返回 Promise 的回调逐个 `await` 保序；首个返回 `inject: true` 且正文非空的结果即止，其余登记方本次不再调。
+2. 单次回调超时 5 秒：跳过该登记方、告警一次、继续问下一个。
+3. 回调抛错或异步拒绝：捕获、告警一次、视为「本次不注入」，继续问下一个登记方，不冒泡到事件派发路径。
+4. 回调返回 `inject: true` 但正文为空或纯空白：跳过这次注入并告警一次，不继续问下一个，也不改用缺省文案（口径见第 7 节 7.3）。
+5. 全部登记方都不注入，或有登记方异常且无人给出正文：本次不注入，`turn/end` 的派发路径原样结束，不改宿主事件。
+
+注入实现：
+
+1. 注入只经宿主 agent 的 `followup(text)`，一次调用注入一条，不排队、不合并正文、不加工标点与前后缀。
+2. agent 解析顺序：`turn/end` 实参上 `session.agent` → `ctx.get("agents")` 按会话 id 反查 → `agents.list()` 里按会话 id 匹配；三级都取不到时告警一次并跳过本次注入（记为「无可用 agent」，不计失败、不重试）。
+3. 不经 c-guide：本包与 c-guide 的边界是「时机与条件固定」（`PACKAGES.md` 第 13 节「与 c-guide 分工」），一次性注入直接用宿主 `followup`，不写保持位、不做内容匹配与去重。
+4. `followup` 抛错或返回的 Promise 拒绝：只告警一次，不重试、不回滚状态。
+
+定时器生命周期与卸载：
+
+1. `advance` 时按已登记的 `schedule` 参数排期：延时非空先排一次 `schedule`，间隔非空再排 `interval`；重复 `advance` 不重复排期。
+2. `schedule` 参数变更时先撤销旧句柄再按新参数排期（仅在自动推进态才排）；`cPush.schedule` 返回的注销函数只撤这次排期并清掉已登记参数，不改模式。
+3. `pause` 撤销全部定时句柄；定时回调入口再查一次模式与活跃标志，作为残留句柄的双保险。
+4. 卸载经 `ctx.effect`：摘 cCascade 订阅、撤全部定时句柄、注销 `push` 命令、清空状态与登记表；`ctx.effect` 缺失时只告警一次，仍返回可用的卸载函数供调用方手动执行；卸载幂等。
+5. 缺面降级：`cCascade` 缺失只失去回合末触发与活跃标志（定时触发仍可用），`cSync` 的排期面缺失退回进程内定时器，两者都缺失时本包只剩服务面与命令面（见第 5 节）。
+
+## 3. 实现步骤与顺序
+
+1. 类型定稿：把骨架 `c-push/src/index.ts` 的类型挪进 `c-push/src/types.ts` 并补齐判定结果与定时参数字段，入口只做再导出；服务方法名与返回保持 5.0.1 草案，会话 id 不入参（第 7 节 7.2）。
+2. 状态机：写 `c-push/src/state.ts`，含唯一一份状态、两态迁移、活跃标志、重入标记与句柄集合；纯函数化便于用例直调。
+3. 判定链：写 `c-push/src/judge.ts`，登记序、幂等注销、逐个 `await`、5 秒超时、异常隔离、首个命中即止、空正文跳过与告警。
+4. 推进周期：写 `c-push/src/cycle.ts`，模式 / 活跃标志 / 重入三道闸，跑判定链后交注入通道。
+5. 会话面：写 `c-push/src/session.ts`，实参取会话 id、判子代理会话、锁定根会话。
+6. 活跃标志与回合末触发：写 `c-push/src/active.ts` 与 `c-push/src/turn.ts`，各订阅自己的事件；cCascade 缺面告警一次。
+7. 定时触发：写 `c-push/src/timer.ts`，入参校验（至少一个）、经 cSync 排期、句柄集合与撤销、缺面退回进程内定时器（`unref`）。
+8. 注入通道：写 `c-push/src/inject.ts`，agent 三级解析与 `followup` 调用，无 agent 时告警一次并跳过。
+9. `push` 命令：写 `c-push/src/command.ts`，声明 `on` / `off` 两个子命令与回执文案，经 `ctx.get("cCommand")` 登记，缺面告警并按 `ready` 重试一次。
+10. 装配与卸载：在 `apply` 里挂服务面、串联第 6 至 9 步、登记 `ctx.effect` 卸载；缺面路径逐一告警且不抛错，卸载幂等。
+11. 用例：`c-push/tests/` 一级放状态机、判定链、回合末与活跃标志、定时、注入、命令、装配七类，公共假面放 `c-push/tests/fake-host.ts`（只放一级，包脚本 glob 为 `tests/*.test.ts`）。
+12. 收尾：把实现期口径偏差写回第 8 节，并按 `c-push/TASKS.md` 回填执行结论列；同步 `c-push/README.md`。
+
+## 4. 同批接口与桩
+
+1. c-flow（批次 4）将消费 `register` / `advance` / `pause` / `schedule`：建树后 `register(judge)`，judge 按触发时机与根会话 id 判断当前节点是否完成、需要就返回 stage 目标描述；`c_flow_run` 的 continue 调 `advance()`，pause 调 `pause()`；完工审查通过后调 `pause()`（5.15 落地要点 7；不带会话 id，见第 7 节 7.2）。
+2. TUI（批次 7）只消费只读状态：循环状态经 c-flow 的 `task` / `loop` 命令显示（5.0.3 第 7、8 条），本包不另开查询接口；TUI 的 `push` 本地命令转发到命令面。
+3. 本批不交桩。理由：接口已由骨架的 `c-push/src/index.ts` 类型定型，消费方只 `import type` 加 `ctx.get("cPush")`；本包无跨进程协议、无双实现、无待定行为面。交桩会让 c-flow 在装配期拿到「看似可用」的假服务面，反而掩盖未实现。
+4. 桩的失败语义（将来若需要）：服务面未装配时 `ctx.get("cPush")` 为空，消费方按缺面处理；不返回「全部空操作但报成功」的假对象。
+5. 同批五包（c-channel / c-guide / c-constrain / c-push / c-run）互不调用，本批只验 c-push 到 c-sync、c-cascade 两条已冻结的依赖边。
+
+## 5. 风险与降级
+
+1. `cCascade` 缺面：`ctx.get("cCascade")` 为空时告警一次，服务面照常挂出，只失去回合末触发与活跃标志；定时触发仍可用（根会话改从 `agents.list()` 补认，活跃标志恒为假）。
+2. `cSync` 缺面：`schedule` / `interval` 缺失时告警一次并退回进程内 `setTimeout` / `setInterval`（`unref`，不拖住进程退出）；`cSync` 整体缺面时只剩回合末触发。
+3. 宿主没有可用 agent 实例：按第 2 节三级解析取不到时告警一次并跳过注入；killed / disposed 的 agent 调 `followup` 抛错，按注入失败告警一次，不重试。
+4. 判定回调抛错或超时：逐个捕获，记日志后视为不注入并继续下一个登记方，不中断 `turn/end` 的派发路径与定时排期。
+5. 回调返回空正文：跳过注入并告警一次，不改用缺省提醒（第 7 节 7.3），避免上层写错时被掩盖。
+6. 定时器重叠触发：定时回调入口先查模式、活跃标志与重入标记，重入直接跳过；`interval` 回调体内异常就地捕获，不中断后续排期。
+7. `pause` 后残留句柄：`pause` 撤销全部定时句柄，定时回调入口再查模式作双保险；注销函数幂等，重复 `pause` 不抛错。
+8. 判定回调长期不返回：单次 5 秒超时兜底，超时后该登记方被跳过，`inFlight` 在 `finally` 里复位，不会永久卡住推进。
+9. 宿主契约漂移（`followup` 名称或实参、`session/event` 载荷、`turn/end` 的 reason 取值、`SessionHeader.origin`）：接入集中在 `c-push/src/inject.ts`、`c-push/src/turn.ts` 与 `c-push/src/session.ts`，漂移只改一处；开工与批次验收各对照 `docs/host/DSH-CTX-API.md` 第 4 节一次。
+10. 多会话混淆：推进状态只有一份，只认根会话；子代理会话的事件（`header.origin === "subagent"` 或 `header.delegationDepth > 0`）一律忽略，不推进也不置活跃标志。
+
+## 6. 验收口径
+
+逐条对应 5.13「完成判据」与批次表第 3 行「自动推进可开可停」：
+
+1. 开启后回合结束即注入：`advance` 后派发一次根会话的 `turn/end`，判定回调被调一次（`trigger` 为 `turn-end`、`sessionId` 与实参一致），假 agent 的 `followup` 收到回调返回的正文且只一次。
+2. 定时到点注入：`advance` 加 `schedule({ delayMs })` 或 `schedule({ intervalMs })` 后把手控时钟拨过该时长，判定回调被调一次（`trigger` 为 `timer`），`followup` 一次。
+3. 会话活跃时定时不额外注入：派发 `turn/start` 后拨钟不调判定回调；随后的 `turn/end` 仍照常调一次（只由回合结束触发）。
+4. `pause` 后不再注入：`pause` 后派发 `turn/end` 与拨钟均不再调判定回调、不再 `followup`，且手控时钟的待触发条目为 0（句柄已撤销）。
+5. 注入内容取上层回调返回值：`followup` 收到的文本与回调返回值逐字相同（含标点与空白），本包不加工、不包装、不追加前后缀。
+6. 判定链：Promise 回调按注册序 `await` 保序；单次超时被跳过并告警一次；抛错后继续问下一个；同一会话正在判定时后到的触发直接跳过；空正文跳过并告警一次。
+7. `schedule` 入参：延时与间隔都不给即抛明示例外；只给延时只触发一次；给间隔重复触发。
+8. `push` 命令：`on` / `off` 分别等价 `advance` / `pause`，作用于根会话；子代理会话的 `turn/end` 不触发推进。
+9. 登记与注销：`register` 返回的注销函数调用后不再调该回调，二次注销不抛错；`ctx.effect` 卸载后订阅、定时句柄、命令登记与状态全部撤销，重复卸载不抛错。
+10. 降级路径：`cCascade` / `cSync` / agent 三类缺面各有一条用例，断言只告警一次且 `apply` 不抛错；回调抛错与空正文各有一条用例，按第 5 节第 4、5 条处理。
+11. 整包：`check` / `build` / `test` 三条命令退出码 0 且用例输出 `fail 0`；文档改动后 `pnpm run check:docs` 0 错误 0 警告。
+
+本文件在实现期记录偏差；接口增补同步 `IMPLEMENTATION.md` 5.0.1 与本节。
+
+## 7. 定稿口径（用户 2026-12-05 裁定）
+
+### 7.1 定时缺省延时与间隔
+
+- 结论：不设缺省值。`cPush.schedule` 的延时与间隔至少给一个，都不给即拒绝并抛明示例外（含一个可直接照抄的入参示例）；只给延时表示触发一次，给间隔表示重复，两个都给时先按延时触发一次、其后按间隔重复。
+- 理由与得失：设缺省会把「多久推一次」藏进本包的隐含配置，上层读代码看不出节奏，且缺省值与回合长度、抑制手段无关，容易自激；把节奏交给调用方一次写清，本包只做校验与排期。
+- 实现位置：校验在 `c-push/src/timer.ts`，异常文案写明「延时与间隔至少给一个」并给出 `{ delayMs }` / `{ intervalMs }` 两个示例；间隔必须为正数，延时可为 0。
+
+### 7.2 `advance` / `pause` / `schedule` 是否会话隔离
+
+- 结论：不隔离。c-push 只管理根会话，推进状态只有一份（根会话那份），子代理会话不推进；`advance` / `pause` / `schedule` 都不加会话 id 参数，`push on|off` 命令也作用于根会话。
+- 理由与得失：c-flow 的任务树按会话存续，但 c-push 是节点内的操作 - 检查循环，一次推进只服务一个根会话；两级或缺省加覆盖的口径会让「`push off` 到底关了谁」说不清，命令面又拿不到会话 id，最终两边都难解释。统一成一份状态后，服务面与命令面的作用范围完全一致，实现与用例也少一层。
+- 实现位置：状态只有一张 `c-push/src/state.ts` 的状态对象；根会话按首个非子代理会话锁定，判定回调实参的 `sessionId` 就是它；定时触发先到而根会话还没锁定时，先用 `agents.list()` 补认，认不到就告警一次并跳过这次触发（不给上层一个编造的会话 id）。
+
+### 7.3 判定回调返回空正文时的处理
+
+- 结论：跳过这次注入并告警一次，不替上层编文案，也不继续问下一个登记方。
+- 理由与得失：本包只按回调结果注入、不承担文案；注入缺省提醒会掩盖上层写错，第 6 节第 5 条「注入内容与返回值逐字相同」的判据也无法保持；把空正文当 `inject: false` 继续下一个，会让同一现象有两种语义，排查更慢。
+- 实现位置：`c-push/src/judge.ts` 的判定链在命中空正文时返回 `empty` 结果，`c-push/src/cycle.ts` 据此结束本次周期。
+
+### 7.4 `push` 命令的作用范围
+
+- 结论：作用于根会话，`on` / `off` 分别等价 `cPush.advance` / `cPush.pause`，回执写明作用范围。
+- 理由与得失：推进状态只有一份且属于根会话，命令面不需要猜会话 id；回执写明「根会话」即可让用户知道影响面，多会话进程里也不会误以为只影响眼前这一会话。
+- 实现位置：`c-push/src/command.ts` 的两个子命令直接调服务面的 `advance` / `pause`，回执文案固定。
+
+### 7.5 同一回合内定时与回合末同时命中的合并口径
+
+- 结论：不设抑制窗、不按回合号去重。同一会话正在判定时后到的触发直接跳过；先后到达的两次触发各注入一次。
+- 理由与得失：抑制窗要靠时间去猜「是不是同一次意图」，把两件事挤成一件，还要多一个配置键与一套窗口口径；按回合号去重要给 5.5 表的 `turn/start` 消费方加订阅语义（跨包契约），本批不改。真正会重复的只有「判定尚未返回时又来一次触发」，这一个场景由重入标记直接挡掉，语义最窄也最准。
+- 实现位置：`c-push/src/state.ts` 的 `inFlight` 标记与 `c-push/src/cycle.ts` 的三道闸；`pause` 后残留句柄由模式判定兜底。
+
+## 8. 实现偏差记录（实现期回写）
+
+1. 内部结构由初稿 8 个文件扩到 13 个：新增 `c-push/src/cycle.ts`（把「查闸 + 跑判定链 + 交注入」收成一处，回合末与定时共用）、`c-push/src/session.ts`（会话 id 与子代理判定）、`c-push/src/ctx.ts`（`readService` / 告警出口 / 卸载登记）、`c-push/src/log.ts`（按原因去重的告警）；第 2 节表格已同步。
+2. 状态不再按会话 id 分桶，也没有 `unknown` 桶与抑制窗：定稿后只剩一份状态（第 7 节 7.2、7.5），初稿的每会话桶、`injectGapMs` 抑制窗与 `maxInjectsPerMinute` 注入上限一并删除。
+3. 判定超时值做成配置项 `judgeTimeoutMs`（缺省 5000 毫秒），只为让用例不必真等 5 秒；生产缺省仍是 5 秒，与 5.13 一致。
+4. 初稿未写到的一条降级路径：`cCascade` 缺面时回合事件进不来，根会话 id 无从获得；定时触发先用 `agents.list()` 里的非子代理 agent 补认一次根会话，认不到才告警并跳过（`c-push/src/inject.ts` 的 `findRootSession`）。
+5. `schedule` 的间隔必须为正数：初稿曾想把 `intervalMs: 0` 解释为「只触发一次」，定稿改成「只给延时即一次」，于是 0 与负数按非法入参抛错，`delayMs: 0` 仍然可用。
+6. 读钟只用于记状态里的「最近一次判定时刻」；排期全走 cSync 的 `schedule` / `interval`，定时回执不依赖 `now`。
+7. 用例共 63 例，全部用假 ctx、假 cCascade、假 agent 加 `ManualClock` 拨钟，不连 Redis；真实 Redis 到点信号属 c-sync 的验收范围，本包不重复验。
+8. `push` 命令的 `ready` 重试沿用 c-sync 的既有写法（`ctx.on("ready", retry)`），登记失败只告警一次，不二次重试。
+9. 保留骨架期的 `c-push/tests/skeleton.test.ts`（条目名、`provide` 与畸形 ctx 三条断言），其余用例按第 3 节第 11 步分七个文件。

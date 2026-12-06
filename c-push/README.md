@@ -1,0 +1,81 @@
+# @dsh-toolset/c-push
+
+## 定位
+
+DSH（DeepSeek Harness）进程内插件：自主推进 —— 回合结束与定时到期两个时机调上层判定回调，需要注入就让宿主 agent 用 `followup` 让回合继续，直到上层调 `pause`。
+
+本包是 c-flow 节点内部的操作 - 检查循环：只管「什么时候问、问到就投」，不判断活干得对不对（验收标准由上层给），不自行收敛，不做多 agent 分派，也不生成注入文案。
+
+## 安装与装配
+
+1. 依赖 `@dsh-toolset/c-sync`（读钟与排期）与 `@dsh-toolset/c-cascade`（回合事件），均为软依赖：缺面时只失去对应能力并告警一次。
+2. 经 bundle 条目 `c-push` 装配（`cordis.patch.yml`），服务面名 `cPush`；`apply(ctx, config)` 返回幂等卸载函数，同时登记到 `ctx.effect`。
+3. 配置只有一个可调项：`judgeTimeoutMs`（单次判定回调超时，缺省 5000 毫秒）。
+
+## 服务面（`ctx.get("cPush")`）
+
+| 编号 | 方法              | 说明                                                                                                 |
+| ---- | ----------------- | ---------------------------------------------------------------------------------------------------- |
+| 1    | `register(judge)` | 登记判定回调，返回幂等注销函数；回调签名 `(trigger, sessionId) => { inject, text? }`，可返回 Promise |
+| 2    | `advance()`       | 开启自动推进（幂等）；按已登记的定时参数排期                                                         |
+| 3    | `pause()`         | 暂停自动推进并撤销全部定时句柄（幂等）                                                               |
+| 4    | `schedule(input)` | 设定推进定时，返回只撤本次排期的注销函数                                                             |
+
+口径：
+
+1. 只管理根会话：推进状态只有一份（根会话那份），子代理会话不推进；三个方法都不收会话 id。
+2. `schedule` 的 `delayMs` 与 `intervalMs` 至少给一个，都不给即抛 `TypeError` 并给出示例；只给延时触发一次，给间隔重复（间隔须为正，延时可 0）。
+3. 判定回调按注册序逐个 `await` 保序；单次超过 5 秒跳过并告警一次；抛错捕获后继续问下一个；首个「要注入且正文非空」的结果即止。
+4. 回调给 `inject: true` 但正文为空时跳过这次注入并告警一次，本包不替上层编文案。
+5. 会话处于活跃（回合进行中）时定时触发不生效，只由回合结束触发；活跃标志由本包订阅 `turn/start` 与 `turn/end` 维护。
+6. 同一会话正在判定时，后到的触发直接跳过；两个触发时机不设抑制窗、不按回合号去重。
+7. 注入只经宿主 agent 的 `followup`，不经 c-guide、不写保持位、不加工标点与前后缀。
+
+## 命令
+
+`push on` / `push off`：分别等价 `cPush.advance()` / `cPush.pause()`，作用于根会话；回执写明作用范围。经 `ctx.get("cCommand")` 登记，命令面缺面时告警一次并在宿主 `ready` 后重试一次。
+
+## 目录结构
+
+| 编号 | 路径                    | 内容                                                          |
+| ---- | ----------------------- | ------------------------------------------------------------- |
+| 1    | `c-push/src/types.ts`   | 公共类型面（`CPush` / `PushJudge` / `PushScheduleInput` 等）  |
+| 2    | `c-push/src/state.ts`   | 两态状态机与唯一一份推进状态                                  |
+| 3    | `c-push/src/judge.ts`   | 判定登记表与判定链（保序、超时、异常、空正文）                |
+| 4    | `c-push/src/cycle.ts`   | 一次推进周期：模式 / 活跃 / 重入三道闸加判定与注入            |
+| 5    | `c-push/src/session.ts` | 会话面结构读取与根会话判定                                    |
+| 6    | `c-push/src/active.ts`  | 活跃标志（订阅 `turn/start` 与 `turn/end`）                   |
+| 7    | `c-push/src/turn.ts`    | 回合末触发（订阅 `turn/end`）                                 |
+| 8    | `c-push/src/timer.ts`   | 定时触发与入参校验                                            |
+| 9    | `c-push/src/inject.ts`  | 注入通道（agent 三级解析与 `followup`）                       |
+| 10   | `c-push/src/command.ts` | `push` 命令声明与登记                                         |
+| 11   | `c-push/src/ctx.ts`     | ctx 面读取工具（`readService` / 告警出口 / 卸载登记）         |
+| 12   | `c-push/src/log.ts`     | 告警出口与按原因去重                                          |
+| 13   | `c-push/src/index.ts`   | 入口 `name` / `provide` / `apply` 与装配、卸载                |
+| 14   | `c-push/tests/`         | 用例（假 ctx / 假 cCascade / `ManualClock` 拨钟，不需 Redis） |
+
+## 快速上手
+
+```sh
+pnpm -C c-push run check   # 类型检查
+pnpm -C c-push run build   # 编译到 dist/
+pnpm -C c-push run test    # 运行用例（node:test，输出须含 fail 0）
+```
+
+用法示例（上层包视角）：
+
+```ts
+const push = ctx.get("cPush");
+const off = push.register((trigger, sessionId) => {
+  if (trigger === "turn-end") return { inject: true, text: "继续下一个阶段" };
+  return { inject: false };
+});
+push.schedule({ intervalMs: 30_000 });
+push.advance(); // 开；完工审查通过后 push.pause()，并调 off() 注销判定回调
+```
+
+## 契约
+
+1. 功能边界 / 技术方案 / 接口工具：`docs/new-generation/PACKAGES.md` 第 13 节。
+2. 服务接口与批次口径：`docs/new-generation/IMPLEMENTATION.md` 5.0.1、5.0.3 与 5.13。
+3. 本包实现计划、定稿口径与偏差记录：`c-push/PLAN.md`；逐项任务与执行结论：`c-push/TASKS.md`。

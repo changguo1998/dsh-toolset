@@ -1,0 +1,36 @@
+{
+  "name": "@dsh-toolset/c-push",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DSH（DeepSeek Harness）进程内集成插件：自主推进 —— 回合结束与定时到期两个时机调上层判定回调，需要就经宿主 followup 注入，直到上层调 pause",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "node --experimental-transform-types --test 'tests/*.test.ts'"
+  },
+  "dependencies": {
+    "@dsh-toolset/c-sync": "link:../c-sync",
+    "@dsh-toolset/c-cascade": "link:../c-cascade"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.3",
+    "typescript": "^5.9.3"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md",
+    "cordis.patch.yml"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

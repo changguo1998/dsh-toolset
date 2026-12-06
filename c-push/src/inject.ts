@@ -1,0 +1,199 @@
+/**
+ * c-push 注入通道：解析宿主 agent 并调 `followup`。
+ *
+ * 职责: 三级解析 agent（`session.agent` → `ctx.get("agents")` 按 id 反查 → `agents.list()` 匹配）,
+ *   把判定回调给的正文原样交 `followup`; 取不到 agent 或 `followup` 失败都只告警一次并跳过。
+ * 边界: 不经 c-guide、不写保持位、不加工正文（`c-push/PLAN.md` 第 2 节「注入实现」）。
+ */
+
+import type { Warner } from "./log.ts";
+import { readService } from "./ctx.ts";
+import { isSubagentSession } from "./session.ts";
+
+/** 宿主 agent 最小契约。 */
+export interface AgentLike {
+  readonly id?: unknown;
+  followup(text: string): unknown;
+}
+
+/** 注入通道依赖。 */
+export interface InjectDeps {
+  /** 宿主 ctx（`ctx.get("agents")` 从这里取）。 */
+  readonly ctx: unknown;
+  /** 告警去重面。 */
+  readonly warner: Warner;
+}
+
+/** agent 的 `agents` 登记面（duck type）。 */
+interface AgentsLike {
+  get?(id: string): unknown;
+  list?(): unknown;
+}
+
+/** 有 `followup` 函数即视作 agent。 */
+function asAgent(value: unknown): AgentLike | undefined {
+  if (value === null || typeof value !== "object") return undefined;
+  const followup = (value as Record<string, unknown>)["followup"];
+  if (typeof followup !== "function") return undefined;
+  return value as AgentLike;
+}
+
+/** 归一 `agents.list()` 的条目：`{agent, session}` 包装或 agent 本身。 */
+function entryAgent(entry: unknown): AgentLike | undefined {
+  const direct = asAgent(entry);
+  if (direct !== undefined) return direct;
+  if (entry === null || typeof entry !== "object") return undefined;
+  return asAgent((entry as Record<string, unknown>)["agent"]);
+}
+
+/** 取对象上的 `session` 字段（`agents.list()` 条目可能是 `{agent, session}` 包装）。 */
+function sessionOf(value: unknown): unknown {
+  if (value === null || typeof value !== "object") return undefined;
+  return (value as Record<string, unknown>)["session"];
+}
+
+/** 取对象上的字符串 `id`（agent 与 session 都用同一读法）。 */
+function idOf(value: unknown): string | undefined {
+  if (value === null || typeof value !== "object") return undefined;
+  const id = (value as Record<string, unknown>)["id"];
+  return typeof id === "string" && id.length > 0 ? id : undefined;
+}
+
+/** 条目是否属于该会话：agent 自身的 `id` 或包装里的 `session.id` 命中都算。 */
+function matchesSession(entry: unknown, sessionId: string): boolean {
+  if (entry === null || typeof entry !== "object") return false;
+  const record = entry as Record<string, unknown>;
+  const agent = asAgent(entry) ?? asAgent(record["agent"]);
+  const agentId = agent?.id;
+  if (typeof agentId === "string" && agentId === sessionId) return true;
+  const session = record["session"];
+  if (session !== null && typeof session === "object") {
+    const id = (session as Record<string, unknown>)["id"];
+    if (typeof id === "string" && id === sessionId) return true;
+  }
+  return false;
+}
+
+/**
+ * 三级解析 agent：会话对象上的 `agent` → `agents.get(sessionId)` → `agents.list()` 按会话 id 匹配。
+ *
+ * 取不到即 `undefined`, 由调用方告警一次并跳过本次注入。
+ */
+export function resolveAgent(
+  deps: InjectDeps,
+  session: unknown,
+  sessionId: string | undefined,
+): AgentLike | undefined {
+  if (session !== null && typeof session === "object") {
+    const own = asAgent((session as Record<string, unknown>)["agent"]);
+    if (own !== undefined) return own;
+  }
+  if (sessionId === undefined) return undefined;
+  const agents = readService<AgentsLike>(deps.ctx, "agents");
+  if (agents === undefined) return undefined;
+  if (typeof agents.get === "function") {
+    try {
+      const hit = asAgent(agents.get(sessionId));
+      if (hit !== undefined) return hit;
+    } catch (error) {
+      deps.warner.warnOnce(
+        "agents-get-failed",
+        `按会话 id 反查 agent 失败，改从 agents.list() 匹配：${String(error)}`,
+      );
+    }
+  }
+  if (typeof agents.list === "function") {
+    try {
+      const listed = agents.list();
+      if (Array.isArray(listed)) {
+        for (const entry of listed) {
+          if (!matchesSession(entry, sessionId)) continue;
+          const agent = entryAgent(entry);
+          if (agent !== undefined) return agent;
+        }
+      }
+    } catch (error) {
+      deps.warner.warnOnce(
+        "agents-list-failed",
+        `列 agents 失败，本次注入跳过：${String(error)}`,
+      );
+    }
+  }
+  return undefined;
+}
+
+/**
+ * 从 `agents.list()` 里认一个根会话（会话头不是子代理的那个）。
+ *
+ * 用途: cCascade 缺面时回合事件进不来, 根会话 id 无从获得; 定时触发先用这条路径补认一次,
+ * 让「只有定时」的降级路径也能注入（`c-push/PLAN.md` 第 5 节第 1 条）。
+ */
+export function findRootSession(
+  deps: InjectDeps,
+): { readonly sessionId: string; readonly session: unknown } | undefined {
+  const agents = readService<AgentsLike>(deps.ctx, "agents");
+  if (agents === undefined || typeof agents.list !== "function")
+    return undefined;
+  try {
+    const listed = agents.list();
+    if (!Array.isArray(listed)) return undefined;
+    for (const entry of listed) {
+      const agent = entryAgent(entry);
+      if (agent === undefined) continue;
+      const session = sessionOf(entry) ?? sessionOf(agent);
+      if (isSubagentSession(session)) continue;
+      const sessionId = idOf(session) ?? idOf(agent);
+      if (sessionId === undefined) continue;
+      return { sessionId, session };
+    }
+  } catch (error) {
+    deps.warner.warnOnce(
+      "agents-list-failed",
+      `列 agents 失败，本次注入跳过：${String(error)}`,
+    );
+  }
+  return undefined;
+}
+
+/**
+ * 注入一条正文：正文原样交 `followup`, 不排队、不合并、不加工。
+ *
+ * 返回是否真的交出去了；取不到 agent 或调用抛错都回 `false` 并告警一次。
+ */
+export function injectText(
+  deps: InjectDeps,
+  session: unknown,
+  sessionId: string | undefined,
+  text: string,
+): boolean {
+  const agent = resolveAgent(deps, session, sessionId);
+  if (agent === undefined) {
+    deps.warner.warnOnce(
+      "no-agent",
+      "没有可用的宿主 agent，本次注入跳过（推进状态不变）",
+    );
+    return false;
+  }
+  try {
+    const returned = agent.followup(text);
+    if (
+      returned !== null &&
+      typeof returned === "object" &&
+      typeof (returned as PromiseLike<unknown>).then === "function"
+    ) {
+      (returned as PromiseLike<unknown>).then(undefined, (error: unknown) => {
+        deps.warner.warnOnce(
+          "followup-rejected",
+          `followup 返回的 Promise 被拒绝，本次注入视为失败：${String(error)}`,
+        );
+      });
+    }
+    return true;
+  } catch (error) {
+    deps.warner.warnOnce(
+      "followup-threw",
+      `调 followup 抛错，本次注入失败（不重试）：${String(error)}`,
+    );
+    return false;
+  }
+}
