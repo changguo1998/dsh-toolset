@@ -20,7 +20,7 @@
 | 1    | 底座甲   | `411a9a89` 至 `4e7e6148` | `c-parse` / `c-command` / `c-path` / `c-cascade` / `c-boundary` / `c-sync` 六包，379 项用例（批次 2 增补后 383 项） |
 | 2    | 底座乙   | `324b845a` 至 `c7c15592` | `c-memory` / `c-tool` / `c-spawn` 三包 257 项用例，另含 `c-path` 的 `projectCwd` 增补（回批次 1 重验）              |
 
-其余批次进度以 `docs/new-generation/IMPLEMENTATION.md` 第 4 节的批次表与各包 `PLAN.md` / `TASKS.md` 为准，各批次通过后在此登记。追踪文档：批次 0 在 `docs/implementation/2026-12-05-new-gen-batch0.md`，批次 1 与批次 2 已归档到 `docs/archived/`（`2026-12-05-new-gen-batch1.md` / `2026-12-05-new-gen-batch2.md`）。
+其余批次进度以 `docs/new-generation/IMPLEMENTATION.md` 第 4 节的批次表与各包 `PLAN.md` / `TASKS.md` 为准，各批次通过后在此登记。三个已关闭批次的追踪文档都在 `docs/archived/`（`2026-12-05-new-gen-batch0.md` / `2026-12-05-new-gen-batch1.md` / `2026-12-05-new-gen-batch2.md`）。
 
 旧代（41 包）的完成索引已整体归档：`docs/archived/2026-12-05-backlog-old-gen-index.md`（含旧包名、旧计数与旧验收结论，只作历史对照，不再是现状来源）。旧代状态表归档见 `docs/archived/2026-12-05-status-old-gen-snapshot.md`；旧代复用审计归档见 `docs/archived/2026-12-05-architecture-reuse-old-gen-snapshot.md`。
 
