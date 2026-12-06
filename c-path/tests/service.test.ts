@@ -241,3 +241,59 @@ test("CPathService：构造期归一 root，实例可直接用", async () => {
     assert.equal(await service.resolve("s1"), join(root, "--p--", "s1"));
   });
 });
+
+test("projectCwd：有 cwd 时原样返回项目工作目录", async () => {
+  await withRoot(async (root) => {
+    const ctx = fakeCtx(
+      sessionsWith({ s1: { header: { cwd: "/home/x/proj" } } }),
+    );
+    apply(ctx, { root });
+    const service = ctx.services.get("cPath") as CPath;
+    assert.equal(await service.projectCwd("s1"), "/home/x/proj");
+  });
+});
+
+test("projectCwd：无 cwd 时抛明示例外，不回落到 _no-cwd 桶", async () => {
+  await withRoot(async (root) => {
+    const ctx = fakeCtx(sessionsWith({ s1: { header: {} } }));
+    apply(ctx, { root });
+    const service = ctx.services.get("cPath") as CPath;
+    await assert.rejects(
+      service.projectCwd("s1"),
+      /没有 header.cwd.*不回落到 _no-cwd 桶/,
+    );
+  });
+});
+
+test("projectCwd：空 id / sessions 缺失 / 会话取不到各抛明示例外", async () => {
+  await withRoot(async (root) => {
+    const missingSessions = fakeCtx();
+    apply(missingSessions, { root });
+    const noSessions = missingSessions.services.get("cPath") as CPath;
+    await assert.rejects(
+      noSessions.projectCwd("s1"),
+      /宿主 sessions 服务不可用/,
+    );
+
+    const ctx = fakeCtx(sessionsWith({}));
+    apply(ctx, { root: join(root, "b") });
+    const service = ctx.services.get("cPath") as CPath;
+    await assert.rejects(service.projectCwd(""), /会话 id 不能为空/);
+    await assert.rejects(
+      service.projectCwd("missing"),
+      /不在宿主的 sessions 里/,
+    );
+  });
+});
+
+test("projectCwd：只算不建（不写盘、不建 sessions 根）", async () => {
+  await withRoot(async (root) => {
+    const ctx = fakeCtx(
+      sessionsWith({ s1: { header: { cwd: "/home/x/proj" } } }),
+    );
+    apply(ctx, { root });
+    const service = ctx.services.get("cPath") as CPath;
+    await service.projectCwd("s1");
+    assert.equal(existsSync(root), false);
+  });
+});

@@ -67,3 +67,10 @@
 5. 编码函数的出处行号：`src/encode.ts` 文件头按当前安装版 `@deepseek-ai/dsh-session-persistence-jsonl` 0.2.2-rc.5 的 `src/format.ts` 记（`encodeSegment` :199-214、`projectKey` :225-245、`projectDir` :254-257、`sessionDir` :267-269），旧代记的是压缩产物 `lib/index.js` 行号；函数名、语义与逐字符等价不变。
 
 接口增补：无（服务面仍只有 `resolve` / `ensure`；`decodeSegment`、`CPathService`、`SessionStoreLike` 是包内导出，不属服务方法，不需同步 `IMPLEMENTATION.md`）。
+
+## 8. 批次 2 接口增补（用户 2026-12-05 裁定，回到本批重验）
+
+1. 增补 `cPath.projectCwd(sessionId)`：只算不建，返回该会话的 `header.cwd`（项目工作目录）。动因：`c-memory` 的 P 库按用户裁定落 `<项目工作目录>/.dsh/memory/project.db`，而 `resolve` 只能给会话侧目录、除会话 id 外无入参。
+2. 失败语义：空会话 id / `sessions` 缺失 / 会话取不到时与 `resolve` 同文案（前缀 `cPath.projectCwd`）；会话有登记但无 `header.cwd` 时抛明示例外，不回落到 `_no-cwd` 桶（P 级库不该落进该桶）。
+3. 同步改动：`docs/new-generation/IMPLEMENTATION.md` 5.0.1 的 c-path 段加 `projectCwd`；`README.md` 服务面表加一行；`tests/service.test.ts` 加 4 条用例（有 cwd / 无 cwd / 三类失败 / 只算不建）。
+4. 重验口径：本包 `check` / `build` / `test`（45 项）+ 批次 1 六包全量复跑（379 → 383 项，`fail 0`）+ `pnpm run check:docs`，全部重跑通过；接口增补不改变 `resolve` / `ensure` 行为，故守成用例不变。

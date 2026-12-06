@@ -33,6 +33,12 @@ export interface CPath {
   resolve(sessionId: string): Promise<string>;
   /** 唯一写盘入口：0700、幂等。 */
   ensure(sessionId: string): Promise<string>;
+  /**
+   * 只算不建：按会话 id 取项目工作目录（宿主 `header.cwd`）。
+   * 供需要「项目目录」而非「会话目录」的消费方用（如 `c-memory` 的 P 库落在
+   * `<项目目录>/.dsh/memory`）；会话没有 `header.cwd` 时抛明示例外，不回落到 `_no-cwd` 桶。
+   */
+  projectCwd(sessionId: string): Promise<string>;
 }
 
 /** 服务实现：构造期归一 sessions 根一次；`cwd` 与目录串每次调用现算，不缓存。 */
@@ -59,6 +65,16 @@ export class CPathService implements CPath {
     // 已存在的目录（如宿主建好的会话目录）也归一到同一权限口径；chmod 幂等。
     await chmod(dir, 0o700);
     return dir;
+  }
+
+  async projectCwd(sessionId: string): Promise<string> {
+    const cwd = this.#cwdForSession(sessionId, "projectCwd");
+    if (cwd === undefined) {
+      throw new Error(
+        `cPath.projectCwd: 会话「${sessionId}」没有 header.cwd，无法给出项目目录（不回落到 _no-cwd 桶）`,
+      );
+    }
+    return cwd;
   }
 
   /**
