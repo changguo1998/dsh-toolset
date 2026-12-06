@@ -333,7 +333,6 @@ function toMeta(text: string): FlowMeta | undefined {
       ? {}
       : { mode: readString(record, "mode") }),
     createdAt: readNumber(record, "createdAt", 0),
-    nextNodeSeq: readNumber(record, "nextNodeSeq", 2),
     nextStageSeq: readNumber(record, "nextStageSeq", 1),
     nextLogSeq: readNumber(record, "nextLogSeq", 1),
   };

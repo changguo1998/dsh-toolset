@@ -46,14 +46,14 @@ test("全链路: 建树 → 推进 → 验收 → 打回 → 达上限 → 回�
   await seed(app);
   assert.equal(app.memory?.keys(CATEGORY_NODE, app.sessionId).length, 2);
 
-  // 第一次回合末: 根节点通过（无验收命令记 skipped）, 当前节点前移到 n1
+  // 第一次回合末: 根节点通过（无验收命令记 skipped）, 当前节点前移到 root/a1
   app.turnEnd();
   await waitFor(async () => {
     const current = await status(app);
     return current.tree.find((node) => node.id === "root")?.status === "done";
   });
   let current = await status(app);
-  assert.equal(current.currentNodeId, "n1");
+  assert.equal(current.currentNodeId, "root/a1");
   assert.equal(current.stages.length, 1);
   assert.equal(current.stages[0]?.result, "skipped");
   assert.equal(current.logs.at(-1)?.action, "advance");
@@ -64,10 +64,10 @@ test("全链路: 建树 → 推进 → 验收 → 打回 → 达上限 → 回�
   app.turnEnd();
   await waitFor(async () => {
     const now = await status(app);
-    return now.tree.find((node) => node.id === "n1")?.retries === 1;
+    return now.tree.find((node) => node.id === "root/a1")?.retries === 1;
   });
   current = await status(app);
-  assert.equal(current.currentNodeId, "n1");
+  assert.equal(current.currentNodeId, "root/a1");
   assert.equal(current.stages.at(-1)?.result, "failed");
   assert.equal(current.stages.length, 2);
   assert.equal(app.push?.pauseCount, 0);
@@ -77,12 +77,12 @@ test("全链路: 建树 → 推进 → 验收 → 打回 → 达上限 → 回�
   app.turnEnd();
   await waitFor(async () => {
     const now = await status(app);
-    return now.tree.find((node) => node.id === "n1")?.status === "failed";
+    return now.tree.find((node) => node.id === "root/a1")?.status === "failed";
   });
   current = await status(app);
   assert.equal(app.push?.pauseCount, 1);
   assert.equal(current.loop.paused, true);
-  assert.equal(current.tree.find((node) => node.id === "n1")?.retries, 2);
+  assert.equal(current.tree.find((node) => node.id === "root/a1")?.retries, 2);
   assert.equal(current.stages.length, 3);
   const stageKeys = app.memory?.keys(CATEGORY_STAGE, app.sessionId) ?? [];
   assert.equal(stageKeys.length, current.stages.length);
@@ -107,16 +107,16 @@ test("全链路: 建树 → 推进 → 验收 → 打回 → 达上限 → 回�
   assert.deepEqual(resumed.tree, before.tree);
   assert.equal(resumed.logs.length, before.logs.length);
 
-  // 回滚到 n1: 节点置回 pending、重试归零、追加 rollback 日志
+  // 回滚到 root/a1: 节点置回 pending、重试归零、追加 rollback 日志
   host.install("cCommand", app.command!);
   host.ready();
-  const receipt = (await app.command?.call("flow", { "node-id": "n1" }, [
+  const receipt = (await app.command?.call("flow", { "node-id": "root/a1" }, [
     "rollback",
   ])) as { kind: string; text: string };
   assert.equal(receipt.kind, "success");
   const rolled = await restarted.status({ sessionId: app.sessionId });
-  assert.equal(rolled.currentNodeId, "n1");
-  const node = rolled.tree.find((item) => item.id === "n1");
+  assert.equal(rolled.currentNodeId, "root/a1");
+  const node = rolled.tree.find((item) => item.id === "root/a1");
   assert.equal(node?.status, "pending");
   assert.equal(node?.retries, 0);
   assert.equal(rolled.logs.at(-1)?.action, "rollback");
@@ -130,7 +130,7 @@ test("status 面: 未完成任务清单与全部完成判定", async () => {
   let current = await status(app);
   assert.deepEqual(
     current.pending.map((node) => node.id),
-    ["root", "n1"],
+    ["root", "root/a1"],
   );
   assert.equal(current.allDone, false);
   // 命令行读同一份数据: 文本列出未完成 id
@@ -138,7 +138,7 @@ test("status 面: 未完成任务清单与全部完成判定", async () => {
   app.host.ready();
   const text = ((await app.command?.call("task", {}, [])) as { text: string })
     .text;
-  assert.match(text, /未完成 2 个：root, n1/u);
+  assert.match(text, /未完成 2 个：root, root\/a1/u);
   // 推进到最后一个节点通过: pending 清空, allDone 为真, 推进循环停下
   app.turnEnd();
   await waitFor(async () => {
@@ -148,7 +148,7 @@ test("status 面: 未完成任务清单与全部完成判定", async () => {
   current = await status(app);
   assert.deepEqual(
     current.pending.map((node) => node.id),
-    ["n1"],
+    ["root/a1"],
   );
   assert.equal(current.allDone, false);
   app.run?.setResult("check", { code: 0, stdout: "" });
@@ -180,7 +180,7 @@ test("心跳链路: c_flow_run continue 之后回合末推进一个节点", asyn
     return current.tree.find((node) => node.id === "root")?.status === "done";
   });
   const current = await status(app);
-  assert.equal(current.currentNodeId, "n1");
+  assert.equal(current.currentNodeId, "root/a1");
 });
 
 test("一次回合末只推进一个节点", async () => {
@@ -201,7 +201,7 @@ test("一次回合末只推进一个节点", async () => {
   app.turnEnd();
   await waitFor(async () => {
     const current = await status(app);
-    return current.currentNodeId === "n1";
+    return current.currentNodeId === "root/a1";
   });
   // 只推进了根节点, 子节点都还是 pending
   const current = await status(app);
@@ -231,13 +231,15 @@ test("语义验收全链路: 子代理回执判通过后前移", async () => {
   app.turnEnd();
   await waitFor(async () => {
     const current = await status(app);
-    return current.currentNodeId === "n1";
+    return current.currentNodeId === "root/a1";
   });
-  // 第二次回合末: 对 n1 跑语义验收
+  // 第二次回合末: 对 root/a1 跑语义验收
   app.turnEnd();
   await waitFor(async () => {
     const current = await status(app);
-    return current.tree.find((node) => node.id === "n1")?.status === "done";
+    return (
+      current.tree.find((node) => node.id === "root/a1")?.status === "done"
+    );
   });
   const current = await status(app);
   assert.equal(current.stages.length, 2);

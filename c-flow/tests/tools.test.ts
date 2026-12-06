@@ -148,8 +148,8 @@ test("c_flow_decompose 起根与展开, 回执给新建节点与父节点 id", a
   assert.deepEqual(
     childReceipt.nodes.map((node) => [node.id, node.order]),
     [
-      ["n1", 1],
-      ["n2", 2],
+      ["root/a1", 1],
+      ["root/a2", 2],
     ],
   );
 });

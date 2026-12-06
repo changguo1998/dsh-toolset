@@ -67,7 +67,7 @@ export interface FlowBackend {
 
 /** 任务节点（落 `flow-node` / 键 `node/<节点 id>`）。 */
 export interface FlowNode {
-  /** 节点 id: `root` / `n1` / `n2`…（PLAN 第 7.3 节）。 */
+  /** 节点 id: 层级路径 `root` / `root/a1` / `root/a1/b2`（PLAN 第 7.3 节）。 */
   readonly id: string;
   /** 父节点 id; 根为 `null`。 */
   readonly parentId: string | null;
@@ -123,8 +123,6 @@ export interface FlowMeta {
   readonly mode?: string | undefined;
   /** 建树时刻（Unix 毫秒）。 */
   readonly createdAt: number;
-  /** 下一个节点序号游标（1 表示根还没建）。 */
-  readonly nextNodeSeq: number;
   /** 下一个阶段记录序号游标。 */
   readonly nextStageSeq: number;
   /** 下一个变更日志序号游标。 */

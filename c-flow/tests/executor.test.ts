@@ -28,7 +28,7 @@ const CONFIG = resolveConfig();
 /** 造一个后端为 command 的节点。 */
 function commandNode(script?: string): FlowNode {
   return {
-    id: "n1",
+    id: "root/a1",
     parentId: "root",
     order: 1,
     goal: "跑一遍检查",

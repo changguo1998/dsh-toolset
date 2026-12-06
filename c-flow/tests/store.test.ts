@@ -2,7 +2,7 @@
  * c-flow 存续层用例: 四条存续键、写顺序、会话隔离、畸形条目与节点 id 分派。
  *
  * 覆盖: `createStore` 的四组读写删、`commit` 的写顺序（记录 → 日志 → 删节点 → 写节点 → 元数据）、
- *   会话 id 归一、`ids.ts` 的 `root` / `n1` / `n2` 与键名。
+ *   会话 id 归一、`ids.ts` 的层级节点 id（`root` / `root/a1`）与键名。
  */
 
 import assert from "node:assert/strict";
@@ -15,10 +15,12 @@ import {
   CATEGORY_STAGE,
   META_KEY,
   PENDING_MODE_KEY,
+  ROOT_NODE_ID,
+  childIdFor,
+  depthLetter,
+  depthOfId,
   logKey,
-  nodeIdForSeq,
   nodeKey,
-  nodeSeqAfterRoot,
   stageKey,
 } from "../src/ids.ts";
 import { createStore, normalizeSessionId } from "../src/store.ts";
@@ -34,7 +36,6 @@ const META: FlowMeta = {
   rootId: "root",
   currentNodeId: "root",
   createdAt: 1000,
-  nextNodeSeq: 3,
   nextStageSeq: 2,
   nextLogSeq: 3,
 };
@@ -76,12 +77,19 @@ const LOG: FlowChangeLog = {
   after: "status=done",
 };
 
-test("节点 id 分派: 根 root, 其后 n1 / n2", () => {
-  assert.equal(nodeIdForSeq(1), "root");
-  assert.equal(nodeIdForSeq(2), "n1");
-  assert.equal(nodeIdForSeq(3), "n2");
-  assert.equal(nodeSeqAfterRoot(), 2);
-  assert.throws(() => nodeIdForSeq(0), /节点序号不合法/u);
+test("节点 id 分派: 根 root, 子节点按父与同父顺序推出层级路径", () => {
+  assert.equal(ROOT_NODE_ID, "root");
+  assert.equal(childIdFor("root", 1), "root/a1");
+  assert.equal(childIdFor("root", 2), "root/a2");
+  assert.equal(childIdFor("root/a1", 2), "root/a1/b2");
+  assert.equal(depthOfId("root"), 0);
+  assert.equal(depthOfId("root/a1"), 1);
+  assert.equal(depthOfId("root/a1/b2"), 2);
+  assert.equal(depthLetter(1), "a");
+  assert.equal(depthLetter(26), "z");
+  assert.equal(depthLetter(27), "aa");
+  assert.throws(() => childIdFor("root", 0), /同父顺序不合法/u);
+  assert.throws(() => depthOfId("x"), /节点 id 不合法/u);
 });
 
 test("四类存续键的键名与分类", () => {
@@ -131,7 +139,7 @@ test("commit 的写顺序是记录 → 日志 → 删节点 → 写节点 → �
   await store.commit({
     stage: STAGE,
     log: LOG,
-    deleteNodeIds: ["n9"],
+    deleteNodeIds: ["root/a9"],
     nodes: [NODE],
     meta: META,
   });
@@ -140,7 +148,7 @@ test("commit 的写顺序是记录 → 日志 → 删节点 → 写节点 → �
     [
       "write:flow-stage:stage/1",
       "write:flow-log:log/2",
-      "delete:flow-node:node/n9",
+      "delete:flow-node:node/root/a9",
       "write:flow-node:node/root",
       "write:flow-meta:meta",
     ],
@@ -172,7 +180,7 @@ test("畸形条目跳过, 不打断读树", async () => {
     level: "S",
     category: CATEGORY_NODE,
     key: "node/no-goal",
-    text: JSON.stringify({ id: "n1" }),
+    text: JSON.stringify({ id: "root/a1" }),
   });
   await store.saveNode(NODE);
   const nodes = await store.readNodes();

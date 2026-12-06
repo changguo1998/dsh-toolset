@@ -48,7 +48,7 @@
 | 2 | `c-flow/src/ctx.ts` | ctx 面读取工具：`readService` / 告警出口 / `ctx.effect` 登记 / 注销函数归一，缺面只告警 |
 | 3 | `c-flow/src/log.ts` | 告警去重：同一原因只告警一次（键控） |
 | 4 | `c-flow/src/config.ts` | 配置归一：`maxRetries` / `commandTimeoutMs`，非法值回退缺省、不抛错 |
-| 5 | `c-flow/src/ids.ts` | 节点 id 分派：根取 `root`，其后 `n1` / `n2`…（按元数据的序号游标递增） |
+| 5 | `c-flow/src/ids.ts` | 节点 id 分派：根取 `root`，其后按层级路径 `<父 id>/<深度字母><同父顺序>`（如 `root/a1`、`root/a1/b2`） |
 | 6 | `c-flow/src/store.ts` | 存续层：四条存续键的读、写、删，写顺序（记录 → 日志 → 节点与元数据），会话 id 归一 |
 | 7 | `c-flow/src/tree.ts` | 树操作：建根、展开、同父顺序、先序遍历、未完成列表、后继集合（回滚用）、当前节点前移 |
 | 8 | `c-flow/src/checklist.ts` | 任务清单的机械生成与保持位刷新（`cMemory.memorize("c-flow", …)`） |
@@ -67,7 +67,7 @@
 
 | 编号 | 字段 | 含义 |
 | ---- | ---------------- | ------------------------------------------------------------------------------------------------ |
-| 1 | `id` | 节点 id：`root` / `n1` / `n2`…（第 7 节 7.3） |
+| 1 | `id` | 节点 id：层级路径 `root` / `root/a1` / `root/a1/b2`（第 7 节 7.3） |
 | 2 | `parentId` | 父节点 id；根为 `null` |
 | 3 | `order` | 同父顺序，1 基 |
 | 4 | `goal` | 节点目标（一句话） |
@@ -81,7 +81,7 @@
 | 12 | `retries` | 打回次数（达 `maxRetries` 置 `failed`） |
 | 13 | `createdAt` | 建节点时刻（Unix 毫秒） |
 
-树元数据（落 `flow-meta` / 键 `meta`）：根节点 id、当前节点 id、模式名、建树时间，另加三个序号游标 `nextNodeSeq` / `nextStageSeq` / `nextLogSeq`（第 7 节 7.2、7.3）。
+树元数据（落 `flow-meta` / 键 `meta`）：根节点 id、当前节点 id、模式名、建树时间，另加两个序号游标 `nextStageSeq` / `nextLogSeq`（第 7 节 7.2、7.3）。
 
 阶段记录（落 `flow-stage` / 键 `stage/<序号>`）：
 
@@ -209,11 +209,11 @@
 - 理由与得失：决策 7 取「不设上限」后，记录与日志的追加写必须是常数代价，细分到每条才不重写历史；`cMemory.read` 按分类整批返回，读树时只读 `flow-node` 与 `flow-meta`，不会把记录一起读回。崩溃一致性靠写顺序：先落记录与日志，再改节点与元数据，崩在中间时节点仍是旧状态但记录已留证据，下次启动可按记录重算。得失是键数随节点与记录增长，删除与清理由回滚与后续归档条目承担。
 - 实现位置：`c-flow/src/store.ts` 的四组读写；`IMPLEMENTATION.md` 第 6 节存储行原写「键前缀 `flow/`」，本口径改由四个分类名承载同一隔离作用（分类名已带 `flow` 前缀），存储行文字待主线随批次回写。
 
-### 7.3 节点 id 与序号游标
+### 7.3 节点 id 方案
 
-- 结论：节点 id 取递增短 id（根 `root`，其后 `n1` / `n2`…），由元数据的 `nextNodeSeq` 递增；阶段记录与变更日志各用 `nextStageSeq` / `nextLogSeq`。
-- 理由与得失：`flow rollback <nodeId>` 与 `c_flow_decompose` 的参数都要手写，短 id 最省事；层级路径在回滚后要重排、uuid 在命令行里没法手打。得失是 id 只在单棵树内有意义（跨会话比较无意义），这正是决策 1 的会话隔离口径。
-- 实现位置：`c-flow/src/ids.ts` 生成、`c-flow/src/store.ts` 在写元数据时推进游标；三个游标不是决策 2 列明的元数据字段，属实现期增补（理由：`stage/<序号>` 与 `log/<序号>` 的键必须单调，否则覆盖写会丢历史）。
+- 结论：节点 id 取层级路径 —— 根恒为 `root`，子节点为 `<父 id>/<深度字母><同父顺序>`，深度字母按 `a` / `b` / `c`… 编（第 1 层 `a`、第 2 层 `b`），同父顺序从 1 起；例 `root/a1`、`root/a2`、`root/a1/b1`、`root/a2/b1`（用户 2026-12-06 口径）。阶段记录与变更日志仍各用 `nextStageSeq` / `nextLogSeq` 单调编号。
+- 理由与得失：id 本身能读出层级与同父次序，`flow rollback <nodeId>` 与 `c_flow_decompose` 的参数可手写且不易指错；不再需要全局节点序号游标，元数据少一个字段。得失是 id 变长（深树尤甚），且订单号在同父内重复时需带上父路径区分。
+- 实现位置：`c-flow/src/ids.ts` 的 `depthLetter` / `depthOfId` / `childIdFor`；`c-flow/src/tree.ts` 的 `buildNode` 由父 id 与同父顺序推 id；根节点建树时取 `ROOT_NODE_ID`。
 
 ### 7.4 推进时机与推进任务的归属
 
@@ -297,3 +297,4 @@
 | 8 | 进程内易失状态多一项「已锁定的根会话 id」: 推进只服务根会话需要它（首个非子代理会话的 `turn/end` 锁定）; 第 2.2 节原列四项 | `c-flow/src/engine.ts` | 2026-12-07 |
 | 9 | 阶段记录与变更日志的输出摘要口径落定为「尾部 5 行、单条上限 600 字符」; 第 2.1 节原写「按实现期定长截取」 | `c-flow/src/accept.ts` | 2026-12-07 |
 | 10 | `status` 面增两个字段 `pending`（未完成节点, 先序, 状态非 `done`, 含 `failed` / `blocked`）与 `allDone`（未完成清单为空）; 回合末的「是否全部完成」判定与 `status` 面同源, 全部完成即调 `cPush.pause()`。依据用户 2026-12-06 口径「status 服务面可以检查还有哪些任务没有完成」 | `c-flow/src/index.ts`、`c-flow/src/commands.ts` | 2026-12-07 |
+| 11 | 节点 id 由「递增短 id `root` / `n1`…」改为层级路径 `<父 id>/<深度字母><同父顺序>`（`root/a1`、`root/a1/b2`）, 并删除元数据的 `nextNodeSeq` 游标。依据用户 2026-12-06 口径; 第 7.3 节已按新口径重写 | `c-flow/src/ids.ts`、`c-flow/src/tree.ts`、`c-flow/src/types.ts` | 2026-12-07 |

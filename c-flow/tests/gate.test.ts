@@ -22,7 +22,7 @@ import { FakeBoundary, FakeHost } from "./fake-host.ts";
 
 /** 只读阶段的节点。 */
 const READONLY_NODE: FlowNode = {
-  id: "n1",
+  id: "root/a1",
   parentId: "root",
   order: 1,
   goal: "读完三份文档",
@@ -46,7 +46,7 @@ test("只读阶段拦内置写类工具五条", () => {
     const verdict = judgeStage(READONLY_NODE, tool, {});
     assert.equal(verdict?.verdict, "deny", `${tool} 应被拦`);
     assert.match(verdict?.reason ?? "", /当前阶段 plan 只读/u);
-    assert.match(verdict?.reason ?? "", /当前节点 n1/u);
+    assert.match(verdict?.reason ?? "", /当前节点 root\/a1/u);
     assert.match(verdict?.reason ?? "", /验收通过后进入下一阶段/u);
   }
 });

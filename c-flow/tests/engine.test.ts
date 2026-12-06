@@ -43,7 +43,7 @@ const ROOT: FlowNode = {
 };
 
 const CHILD: FlowNode = {
-  id: "n1",
+  id: "root/a1",
   parentId: "root",
   order: 1,
   goal: "子目标",
@@ -60,7 +60,6 @@ const META: FlowMeta = {
   rootId: "root",
   currentNodeId: "root",
   createdAt: 1000,
-  nextNodeSeq: 3,
   nextStageSeq: 1,
   nextLogSeq: 1,
 };
@@ -119,7 +118,7 @@ async function makeEngine(
     const meta = options.seedMeta ?? META;
     await store.saveMeta(meta, SESSION_ID);
     await store.saveNode(
-      meta.currentNodeId === "n1" ? { ...ROOT, status: "done" } : ROOT,
+      meta.currentNodeId === "root/a1" ? { ...ROOT, status: "done" } : ROOT,
       SESSION_ID,
     );
     await store.saveNode(CHILD, SESSION_ID);
@@ -180,10 +179,10 @@ test("通过: 执行后端 → 验收 skipped → 节点 done → 当前节点�
   const result = await app.engine.advance("s-root", { name: "root-agent" });
 
   assert.equal(result.kind, "advanced");
-  assert.equal(result.kind === "advanced" ? result.nextNodeId : "?", "n1");
+  assert.equal(result.kind === "advanced" ? result.nextNodeId : "?", "root/a1");
   const tree = await readTree(app.store);
   assert.equal(tree.nodes.find((node) => node.id === "root")?.status, "done");
-  assert.equal(tree.meta.currentNodeId, "n1");
+  assert.equal(tree.meta.currentNodeId, "root/a1");
   assert.equal(tree.meta.nextStageSeq, 2);
   assert.equal(tree.meta.nextLogSeq, 2);
   const stages = await app.store.readStages(SESSION_ID);
@@ -208,19 +207,21 @@ test("通过: 执行后端 → 验收 skipped → 节点 done → 当前节点�
   // 进入下一个节点的一次性提示
   const active = app.guide.active();
   assert.equal(active.length, 1);
-  assert.match(active[0]?.text ?? "", /进入节点 n1/u);
+  assert.match(active[0]?.text ?? "", /进入节点 root\/a1/u);
 });
 
 test("打回: 重试计数 +1, 节点仍 pending, 清单保持原样, 不暂停心跳", async () => {
-  const app = await makeEngine({ seedMeta: { ...META, currentNodeId: "n1" } });
+  const app = await makeEngine({
+    seedMeta: { ...META, currentNodeId: "root/a1" },
+  });
   app.run.setResult("check", { stderr: "检查不过", code: 1 });
   const result = await app.engine.advance("s-root", { name: "root-agent" });
   assert.equal(result.kind, "retried");
   const tree = await readTree(app.store);
-  const child = tree.nodes.find((node) => node.id === "n1");
+  const child = tree.nodes.find((node) => node.id === "root/a1");
   assert.equal(child?.status, "pending");
   assert.equal(child?.retries, 1);
-  assert.equal(tree.meta.currentNodeId, "n1");
+  assert.equal(tree.meta.currentNodeId, "root/a1");
   const stages = await app.store.readStages(SESSION_ID);
   assert.equal(stages[0]?.result, "failed");
   assert.equal(stages[0]?.code, 1);
@@ -233,7 +234,7 @@ test("打回: 重试计数 +1, 节点仍 pending, 清单保持原样, 不暂停�
 test("达上限: 节点 failed 并调 cPush.pause 一次", async () => {
   const app = await makeEngine({
     config: { maxRetries: 2 },
-    seedMeta: { ...META, currentNodeId: "n1" },
+    seedMeta: { ...META, currentNodeId: "root/a1" },
   });
   app.run.setResult("check", { code: 1, stderr: "还不过" });
   const first = await app.engine.advance("s-root", { name: "root-agent" });
@@ -241,20 +242,25 @@ test("达上限: 节点 failed 并调 cPush.pause 一次", async () => {
   const second = await app.engine.advance("s-root", { name: "root-agent" });
   assert.equal(second.kind, "failed");
   const tree = await readTree(app.store);
-  assert.equal(tree.nodes.find((node) => node.id === "n1")?.status, "failed");
-  assert.equal(tree.nodes.find((node) => node.id === "n1")?.retries, 2);
+  assert.equal(
+    tree.nodes.find((node) => node.id === "root/a1")?.status,
+    "failed",
+  );
+  assert.equal(tree.nodes.find((node) => node.id === "root/a1")?.retries, 2);
   assert.equal(app.push.pauseCount, 1);
   assert.equal(app.engine.loop().paused, true);
   assert.equal(app.engine.loop().state, "paused");
 });
 
 test("执行后端运行失败: 节点 failed 并暂停, 不占重试计数", async () => {
-  const app = await makeEngine({ seedMeta: { ...META, currentNodeId: "n1" } });
+  const app = await makeEngine({
+    seedMeta: { ...META, currentNodeId: "root/a1" },
+  });
   app.run.setResult("work", { code: 3, stderr: "后端挂了" });
   const result = await app.engine.advance("s-root", { name: "root-agent" });
   assert.equal(result.kind, "failed");
   const tree = await readTree(app.store);
-  const child = tree.nodes.find((node) => node.id === "n1");
+  const child = tree.nodes.find((node) => node.id === "root/a1");
   assert.equal(child?.status, "failed");
   assert.equal(child?.retries, 0);
   assert.equal(app.push.pauseCount, 1);
@@ -266,13 +272,16 @@ test("执行后端运行失败: 节点 failed 并暂停, 不占重试计数", as
 test("可选面缺失: 节点 blocked, 不推进, 不暂停", async () => {
   const app = await makeEngine({
     run: undefined,
-    seedMeta: { ...META, currentNodeId: "n1" },
+    seedMeta: { ...META, currentNodeId: "root/a1" },
   });
   const result = await app.engine.advance("s-root", { name: "root-agent" });
   assert.equal(result.kind, "blocked");
   const tree = await readTree(app.store);
-  assert.equal(tree.nodes.find((node) => node.id === "n1")?.status, "blocked");
-  assert.equal(tree.meta.currentNodeId, "n1");
+  assert.equal(
+    tree.nodes.find((node) => node.id === "root/a1")?.status,
+    "blocked",
+  );
+  assert.equal(tree.meta.currentNodeId, "root/a1");
   assert.equal(app.push.pauseCount, 0);
   const stages = await app.store.readStages(SESSION_ID);
   assert.equal(stages[0]?.result, "blocked");
@@ -291,7 +300,7 @@ test("inFlight 期间后到的回合末跳过, 不排队", async () => {
   };
   const app = await makeEngine({
     run: slowRun,
-    seedMeta: { ...META, currentNodeId: "n1" },
+    seedMeta: { ...META, currentNodeId: "root/a1" },
   });
   const running = app.engine.advance("s-root", { name: "root-agent" });
   assert.equal(app.engine.inFlight(), true);
@@ -318,18 +327,21 @@ test("中止路径: 记录与日志保留, 节点与元数据不写", async () =
   };
   const app = await makeEngine({
     run: slowRun,
-    seedMeta: { ...META, currentNodeId: "n1" },
+    seedMeta: { ...META, currentNodeId: "root/a1" },
   });
   const running = app.engine.advance("s-root", { name: "root-agent" });
-  app.engine.abort("回滚到节点 n1");
+  app.engine.abort("回滚到节点 root/a1");
   release?.();
   const result = await running;
   assert.equal(result.kind, "aborted");
   // 记录已写（验收阶段记录先落）, 节点仍 pending, 当前节点未动
   const stages = await app.store.readStages(SESSION_ID);
   const tree = await readTree(app.store);
-  assert.equal(tree.nodes.find((node) => node.id === "n1")?.status, "pending");
-  assert.equal(tree.meta.currentNodeId, "n1");
+  assert.equal(
+    tree.nodes.find((node) => node.id === "root/a1")?.status,
+    "pending",
+  );
+  assert.equal(tree.meta.currentNodeId, "root/a1");
   assert.ok(stages.length <= 1);
   const logKeys = app.memory.keys(CATEGORY_LOG, SESSION_ID);
   assert.ok(logKeys.length <= 1);
@@ -340,14 +352,19 @@ test("中止路径: 记录与日志保留, 节点与元数据不写", async () =
 });
 
 test("写盘失败: 告警一次, 不改节点与元数据", async () => {
-  const app = await makeEngine({ seedMeta: { ...META, currentNodeId: "n1" } });
+  const app = await makeEngine({
+    seedMeta: { ...META, currentNodeId: "root/a1" },
+  });
   app.memory.failOnWrite = new Error("S 级写失败");
   const result = await app.engine.advance("s-root", { name: "root-agent" });
   assert.equal(result.kind, "skipped");
   assert.ok(app.warnings.some((line) => line.includes("推进任务中止")));
   const tree = await readTree(app.store);
-  assert.equal(tree.nodes.find((node) => node.id === "n1")?.status, "pending");
-  assert.equal(tree.meta.currentNodeId, "n1");
+  assert.equal(
+    tree.nodes.find((node) => node.id === "root/a1")?.status,
+    "pending",
+  );
+  assert.equal(tree.meta.currentNodeId, "root/a1");
 });
 
 test("cMemory 缺面: 回合末跳过并告警一次", async () => {
@@ -374,7 +391,7 @@ test("cMemory 缺面: 回合末跳过并告警一次", async () => {
 test("整树完成: 没有待验收节点时跳过并写明完成", async () => {
   const memory = new FakeMemory();
   const store = createStore(memory);
-  await store.saveMeta({ ...META, currentNodeId: "n1" }, SESSION_ID);
+  await store.saveMeta({ ...META, currentNodeId: "root/a1" }, SESSION_ID);
   await store.saveNode({ ...ROOT, status: "done" }, SESSION_ID);
   await store.saveNode({ ...CHILD, status: "done" }, SESSION_ID);
   const engine = createEngine({

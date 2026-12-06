@@ -8,7 +8,7 @@
  * 口径: `c-flow/DESIGN.md` 第 2.1 节（单根树、叶子与中间节点都可验收）与第 4.1 节（先序）。
  */
 
-import { nodeIdForSeq } from "./ids.ts";
+import { ROOT_NODE_ID, childIdFor } from "./ids.ts";
 import type {
   FlowAcceptKind,
   FlowBackend,
@@ -19,22 +19,6 @@ import type {
   FlowNodeStatus,
   FlowStageDecl,
 } from "./types.ts";
-
-/** 建节点的游标（时刻与下一个节点序号）。 */
-export interface BuildCursor {
-  /** 建节点时刻（Unix 毫秒）。 */
-  readonly createdAt: number;
-  /** 下一个节点序号（1 已给根占用）。 */
-  readonly nextNodeSeq: number;
-}
-
-/** 建一个节点后的结果: 节点与推进后的游标。 */
-export interface BuiltNode {
-  /** 新节点。 */
-  readonly node: FlowNode;
-  /** 推进后的游标。 */
-  readonly cursor: BuildCursor;
-}
 
 /** 阶段声明的节点归属（只读属性缺省为假）。 */
 export function toNodeStage(decl: FlowStageDecl): FlowNodeStage {
@@ -127,19 +111,19 @@ export function assertNodeSpec(spec: unknown, index: number): FlowNodeSpec {
   return spec as FlowNodeSpec;
 }
 
-/** 建一个节点（不判断同父顺序, 由调用方给）。 */
+/** 建一个节点（同父顺序由调用方给, id 由父 id 与顺序推出）。 */
 export function buildNode(
   spec: FlowNodeSpec,
   parentId: string | null,
   order: number,
-  cursor: BuildCursor,
-): BuiltNode {
+  createdAt: number,
+): FlowNode {
   const goal = spec.goal.trim();
   const plan = (spec.plan ?? []).map((item) => item.trim());
   const acceptCommand = spec.acceptCommand?.trim();
   const acceptCriteria = spec.acceptCriteria?.trim();
-  const node: FlowNode = {
-    id: nodeIdForSeq(cursor.nextNodeSeq),
+  return {
+    id: parentId === null ? ROOT_NODE_ID : childIdFor(parentId, order),
     parentId,
     order,
     goal,
@@ -155,9 +139,8 @@ export function buildNode(
     ...(spec.stage === undefined ? {} : { stage: spec.stage }),
     status: "pending",
     retries: 0,
-    createdAt: cursor.createdAt,
+    createdAt,
   };
-  return { node, cursor: { ...cursor, nextNodeSeq: cursor.nextNodeSeq + 1 } };
 }
 
 /** 按 id 找节点。 */

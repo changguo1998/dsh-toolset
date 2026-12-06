@@ -26,7 +26,6 @@ import type { FlowEngine, GuideFace, PushFace } from "./engine.ts";
 import { registerGate } from "./gate.ts";
 import { readHostFaces, sessionIdOf } from "./hosts.ts";
 import type { RunFace } from "./executor.ts";
-import { nodeSeqAfterRoot } from "./ids.ts";
 import { createStore, normalizeSessionId } from "./store.ts";
 import type { FlowStore } from "./store.ts";
 import {
@@ -378,41 +377,37 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
       );
     }
     const createdAt = Date.now();
-    const built = buildNode(spec, null, 1, {
-      createdAt,
-      nextNodeSeq: 1,
-    });
+    const rootNodeBuilt = buildNode(spec, null, 1, createdAt);
     const meta: FlowMeta = {
-      rootId: built.node.id,
-      currentNodeId: built.node.id,
+      rootId: rootNodeBuilt.id,
+      currentNodeId: rootNodeBuilt.id,
       ...(modeName === FREE_MODE ? {} : { mode: modeName }),
       createdAt,
-      nextNodeSeq: nodeSeqAfterRoot(),
       nextStageSeq: 1,
       nextLogSeq: 1,
     };
     const log = makeLog(
       meta,
       "create",
-      built.node.id,
+      rootNodeBuilt.id,
       ["rootId", "goal"],
       "",
-      `root=${built.node.id},goal=${built.node.goal}`,
+      `root=${rootNodeBuilt.id},goal=${rootNodeBuilt.goal}`,
     );
     const metaAfter: FlowMeta = { ...meta, nextLogSeq: meta.nextLogSeq + 1 };
     await store.commit(
-      { log, nodes: [built.node], meta: metaAfter },
+      { log, nodes: [rootNodeBuilt], meta: metaAfter },
       sessionId,
     );
     await refreshChecklist(
       store,
-      { meta: metaAfter, nodes: [built.node] },
+      { meta: metaAfter, nodes: [rootNodeBuilt] },
       warner,
     );
     return {
       rootId: metaAfter.rootId,
       parentId: null,
-      nodes: [built.node],
+      nodes: [rootNodeBuilt],
     };
   };
 
@@ -437,18 +432,15 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
       throw new TypeError("c-flow: 展开至少给一个节点（nodes 为空）");
     }
     let order = maxChildOrder(tree.nodes, parent.id);
-    let cursor = { createdAt: Date.now(), nextNodeSeq: tree.meta.nextNodeSeq };
+    const createdAt = Date.now();
     const created: FlowNode[] = [];
     for (const spec of specs) {
       order += 1;
-      const built = buildNode(spec, parent.id, order, cursor);
-      cursor = built.cursor;
-      created.push(built.node);
+      created.push(buildNode(spec, parent.id, order, createdAt));
     }
     // 同父顺序接在该父节点已有子节点之后（一轮展开内自增已在上面完成）
     const meta: FlowMeta = {
       ...tree.meta,
-      nextNodeSeq: cursor.nextNodeSeq,
       nextLogSeq: tree.meta.nextLogSeq + 1,
     };
     const log = makeLog(

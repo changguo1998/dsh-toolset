@@ -101,8 +101,8 @@ test("task 文本: 标题 + 缩进树 + 状态行 + 会话定位", async () => {
     /^任务树（根 root，模式 free，当前节点 root）$/u,
   );
   assert.equal(lines[1], "▶ ○ root 把流程包实现完");
-  assert.equal(lines[2], "    ○ n1 实现存续层");
-  assert.equal(lines[3], "    ○ n2 实现工具面");
+  assert.equal(lines[2], "    ○ root/a1 实现存续层");
+  assert.equal(lines[3], "    ○ root/a2 实现工具面");
   assert.match(receipt.text, /循环：idle，重试 0，暂停 否/u);
   assert.match(receipt.text, /进度：完成 0\/3/u);
   assert.match(receipt.text, /会话：s-root/u);
@@ -187,11 +187,13 @@ test("flow rollback 文本与 --json 两种回执", async () => {
   const app = makeApp();
   await seed(app);
   await statusOf(app);
-  const text = (await app.command?.call("flow", { [ROLLBACK_PARAM]: "n1" }, [
-    "rollback",
-  ])) as { kind: string; text: string };
+  const text = (await app.command?.call(
+    "flow",
+    { [ROLLBACK_PARAM]: "root/a1" },
+    ["rollback"],
+  )) as { kind: string; text: string };
   assert.equal(text.kind, "success");
-  assert.match(text.text, /已回滚到节点 n1/u);
+  assert.match(text.text, /已回滚到节点 root\/a1/u);
   assert.match(text.text, /任务树（根 root/u);
   const json = (await app.command?.call(
     "flow",

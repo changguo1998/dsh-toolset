@@ -28,7 +28,7 @@ const PARENT = { name: "root-agent" };
 /** 造一个节点（缺省机械验收）。 */
 function node(patch: Partial<FlowNode> = {}): FlowNode {
   return {
-    id: "n1",
+    id: "root/a1",
     parentId: "root",
     order: 1,
     goal: "把存续层写完",
@@ -67,7 +67,7 @@ test("机械验收: 退出码 0 判 passed, 记录十字段齐全", async () => 
   ]);
   assert.deepEqual(outcome.record, {
     seq: 7,
-    nodeId: "n1",
+    nodeId: "root/a1",
     stage: "execute",
     result: "passed",
     command: "npm run check",
@@ -189,7 +189,7 @@ test("无命令且非语义: 记 skipped 并视为通过", async () => {
 
 test("阶段名: 有阶段归属取阶段名, 自由分解取节点 id", () => {
   assert.equal(stageNameOf(node()), "execute");
-  assert.equal(stageNameOf(node({ stage: undefined })), "n1");
+  assert.equal(stageNameOf(node({ stage: undefined })), "root/a1");
 });
 
 test("输出摘要取尾部五行并截断字符", () => {

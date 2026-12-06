@@ -18,12 +18,7 @@ export const DEFAULT_COMMAND_TIMEOUT_MS = 60000;
 /** 验收命令超时上限（沿用 c-run 的 600000）。 */
 export const MAX_COMMAND_TIMEOUT_MS = 600000;
 
-/**
- * 一次性提示的缺省匹配文本（c-push 的固定推进消息原文）。
- *
- * 本包自重一份常量而不 import c-push 的源码（不产生构建边）; 两处文案须同步,
- * 用例断言与 `c-push/src/cycle.ts` 的 `HEARTBEAT_TEXT` 同文（PLAN 第 5 节第 11 条）。
- */
+/** 一次性提示的缺省匹配文本（c-push 的推进消息原文）; 本包自带一份, 两处文案须同步。 */
 export const DEFAULT_PUSH_MESSAGE = "继续当前任务：查询并完成正在进行的任务";
 
 /** 正整数归一: 非正、非有限或非数一律回退缺省。 */

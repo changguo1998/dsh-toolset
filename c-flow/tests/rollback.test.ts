@@ -40,38 +40,38 @@ test("回滚: 删后继节点、目标置回 pending 且重试归零、追加 ro
   const service = await seedTree(app);
   assert.deepEqual(app.memory?.keys(CATEGORY_NODE, app.sessionId), [
     "node/root",
-    "node/n1",
-    "node/n2",
+    "node/root/a1",
+    "node/root/a2",
   ]);
   const before = await service.status({ sessionId: app.sessionId });
-  const target = before.tree.find((node) => node.id === "n1");
+  const target = before.tree.find((node) => node.id === "root/a1");
   assert.ok(target !== undefined);
 
   const after = await app.service.decompose({
-    parentId: "n1",
+    parentId: "root/a1",
     sessionId: app.sessionId,
     nodes: [{ goal: "孙一" }],
   });
-  assert.equal(after.nodes[0]?.parentId, "n1");
+  assert.equal(after.nodes[0]?.parentId, "root/a1");
 
   // 通过服务面没有回滚方法, 命令面才是入口
-  const receipt = await app.command?.call("flow", { "node-id": "n1" }, [
+  const receipt = await app.command?.call("flow", { "node-id": "root/a1" }, [
     "rollback",
   ]);
   assert.equal((receipt as { kind?: string }).kind, "success");
   assert.deepEqual(app.memory?.keys(CATEGORY_NODE, app.sessionId), [
     "node/root",
-    "node/n1",
+    "node/root/a1",
   ]);
   const status = await service.status({ sessionId: app.sessionId });
-  assert.equal(status.currentNodeId, "n1");
-  const node = status.tree.find((item) => item.id === "n1");
+  assert.equal(status.currentNodeId, "root/a1");
+  const node = status.tree.find((item) => item.id === "root/a1");
   assert.equal(node?.status, "pending");
   assert.equal(node?.retries, 0);
   const logs = status.logs;
   const rollbackLog = logs.at(-1);
   assert.equal(rollbackLog?.action, "rollback");
-  assert.equal(rollbackLog?.nodeId, "n1");
+  assert.equal(rollbackLog?.nodeId, "root/a1");
   assert.deepEqual(rollbackLog?.fields, [
     "nodes",
     "status",
@@ -101,7 +101,7 @@ test("回滚后清单随树刷新（被删节点从清单消失）", async () =>
   await app.command?.call("flow", { "node-id": "root" }, ["rollback"]);
   const checklist = app.memory?.lastChecklist() ?? "";
   assert.ok(checklist.includes("root"));
-  assert.ok(!checklist.includes("n1"));
+  assert.ok(!checklist.includes("root/a1"));
   assert.ok(!checklist.includes("子一"));
 });
 
