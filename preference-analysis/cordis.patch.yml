@@ -1,0 +1,6 @@
+# preference-analysis 插件的 dsh bundle 声明。
+# dsh 宿主按 package.json 的 dsh.bundle.patch 加载本文件，把插件挂进进程内。
+# 批次 7 骨架：只声明条目；行为与 preference 命令留待后续补。
+- insert:
+    - id: preference-analysis
+      name: '@dsh-toolset/preference-analysis'
