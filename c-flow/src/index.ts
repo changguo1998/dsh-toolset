@@ -32,6 +32,7 @@ import {
   assertNodeSpec,
   buildNode,
   findNode,
+  isAcceptable,
   maxChildOrder,
   preorder,
   rollbackMeta,
@@ -179,6 +180,48 @@ function normalizeStages(
         : {}),
     };
   });
+}
+
+/**
+ * 起根的阶段骨架: 根节点记录最终任务目标, 固定模式的每个阶段一个子节点。
+ *
+ * 根与阶段子节点都是容器（要等子节点全部 `done` 之后才进入待验收）且按语义验收:
+ * 根取任务原文作验收标准, 阶段取该阶段的 `accept` 文本（为空取阶段名）。
+ * 阶段子节点的同父顺序按阶段 `order` 升序依次给 1..N。
+ */
+function stageScaffold(
+  goalText: string,
+  stages: readonly FlowStageDecl[],
+  createdAt: number,
+): { readonly root: FlowNode; readonly children: readonly FlowNode[] } {
+  const root = buildNode(
+    {
+      goal: goalText,
+      acceptKind: "semantic",
+      acceptCriteria: goalText,
+      container: true,
+    },
+    null,
+    1,
+    createdAt,
+  );
+  const ordered = [...stages].sort((left, right) => left.order - right.order);
+  const children = ordered.map((decl, index) => {
+    const accept = decl.accept?.trim() ?? "";
+    return buildNode(
+      {
+        goal: `${goalText} / ${decl.name}`,
+        acceptKind: "semantic",
+        acceptCriteria: accept.length === 0 ? decl.name : accept,
+        container: true,
+        stage: toNodeStage(decl),
+      },
+      root.id,
+      index + 1,
+      createdAt,
+    );
+  });
+  return { root, children };
 }
 
 /** 挂载：装配服务面、四段接线与卸载；返回幂等卸载函数。 */
@@ -357,30 +400,40 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
       );
     }
     const taskText = task?.trim() ?? "";
+    const goalText = taskText.length === 0 ? FREE_ROOT_GOAL : taskText;
     const stages = entry.view.stages;
-    const spec: FlowNodeSpec =
-      entry.build === undefined
-        ? {
-            goal: taskText.length === 0 ? FREE_ROOT_GOAL : taskText,
-            ...(stages[0] === undefined
-              ? {}
-              : { stage: toNodeStage(stages[0]) }),
-          }
-        : entry.build({
-            task: taskText.length === 0 ? FREE_ROOT_GOAL : taskText,
-            mode: modeName,
-            stages,
-          });
-    if (spec === null || typeof spec !== "object") {
-      throw new TypeError(
-        `c-flow: 模式 ${modeName} 的构建回调没有返回根节点声明`,
-      );
-    }
     const createdAt = Date.now();
-    const rootNodeBuilt = buildNode(spec, null, 1, createdAt);
+    // 模式给了 build 回调即沿用旧行为（只建它返回的那个根, 不自动生成阶段节点）
+    let rootNodeBuilt: FlowNode;
+    let stageNodes: readonly FlowNode[] = [];
+    if (entry.build === undefined && stages.length > 0) {
+      const scaffold = stageScaffold(goalText, stages, createdAt);
+      rootNodeBuilt = scaffold.root;
+      stageNodes = scaffold.children;
+    } else {
+      const spec: FlowNodeSpec =
+        entry.build === undefined
+          ? {
+              goal: goalText,
+              ...(stages[0] === undefined
+                ? {}
+                : { stage: toNodeStage(stages[0]) }),
+            }
+          : entry.build({ task: goalText, mode: modeName, stages });
+      if (spec === null || typeof spec !== "object") {
+        throw new TypeError(
+          `c-flow: 模式 ${modeName} 的构建回调没有返回根节点声明`,
+        );
+      }
+      rootNodeBuilt = buildNode(spec, null, 1, createdAt);
+    }
+    const created: readonly FlowNode[] = [rootNodeBuilt, ...stageNodes];
+    // 当前节点取首个可验收节点: 阶段骨架的根是容器, 起根后要从第一阶段子节点开始
+    const firstAcceptable =
+      created.find((node) => isAcceptable(node, created)) ?? rootNodeBuilt;
     const meta: FlowMeta = {
       rootId: rootNodeBuilt.id,
-      currentNodeId: rootNodeBuilt.id,
+      currentNodeId: firstAcceptable.id,
       ...(modeName === FREE_MODE ? {} : { mode: modeName }),
       createdAt,
       nextStageSeq: 1,
@@ -390,24 +443,18 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
       meta,
       "create",
       rootNodeBuilt.id,
-      ["rootId", "goal"],
+      ["rootId", "goal", "nodes"],
       "",
-      `root=${rootNodeBuilt.id},goal=${rootNodeBuilt.goal}`,
+      `root=${rootNodeBuilt.id},goal=${rootNodeBuilt.goal},nodes=${created.length}`,
     );
     const metaAfter: FlowMeta = { ...meta, nextLogSeq: meta.nextLogSeq + 1 };
-    await store.commit(
-      { log, nodes: [rootNodeBuilt], meta: metaAfter },
-      sessionId,
-    );
-    await refreshChecklist(
-      store,
-      { meta: metaAfter, nodes: [rootNodeBuilt] },
-      warner,
-    );
+    // 起根一次提交: 根与阶段子节点同批写, 变更日志只一条 create
+    await store.commit({ log, nodes: created, meta: metaAfter }, sessionId);
+    await refreshChecklist(store, { meta: metaAfter, nodes: created }, warner);
     return {
       rootId: metaAfter.rootId,
       parentId: null,
-      nodes: [rootNodeBuilt],
+      nodes: created,
     };
   };
 

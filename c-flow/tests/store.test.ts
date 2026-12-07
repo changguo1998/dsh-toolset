@@ -2,7 +2,8 @@
  * c-flow 存续层用例: 四条存续键、写顺序、会话隔离、畸形条目与节点 id 分派。
  *
  * 覆盖: `createStore` 的四组读写删、`commit` 的写顺序（记录 → 日志 → 删节点 → 写节点 → 元数据）、
- *   会话 id 归一、`ids.ts` 的层级节点 id（`root` / `root/a1`）与键名。
+ *   会话 id 归一、`ids.ts` 的层级节点 id（`root` / `root/a1`）与键名、节点 `container` 字段的
+ *   存取与旧条目兼容。
  */
 
 import assert from "node:assert/strict";
@@ -221,6 +222,30 @@ test("memorize 缺面时抛明示例外", async () => {
   });
   await assert.rejects(store.memorizeChecklist("清单"), /缺 memorize/u);
   void memory;
+});
+
+test("container 字段存取: 带 container 往返, 旧条目缺省按非容器", async () => {
+  const memory = new FakeMemory();
+  const store = createStore(memory);
+  const containerNode: FlowNode = {
+    ...NODE,
+    id: "root/a1",
+    parentId: "root",
+    container: true,
+  };
+  await store.saveNode(containerNode);
+  assert.deepEqual(await store.readNodes(), [containerNode]);
+  // 旧条目（没有 container 字段）反序列化后不带该字段, 判定为缺省 false
+  await memory.write({
+    level: "S",
+    category: CATEGORY_NODE,
+    key: "node/root/a2",
+    text: JSON.stringify({ ...NODE, id: "root/a2", parentId: "root" }),
+  });
+  const nodes = await store.readNodes();
+  const legacy = nodes.find((node) => node.id === "root/a2");
+  assert.equal(legacy?.container, undefined);
+  assert.equal(legacy?.container === true, false);
 });
 
 test("deleteNode 按 node/<id> 删单条", async () => {

@@ -6,15 +6,15 @@ DSH（DeepSeek Harness）进程内集成插件。把「任务是什么」做成�
 
 ## 用途与边界
 
-1. 做: 任务树与四条存续键、推进任务（回合末推进一个节点）、验收链（机械命令 / 语义子代理 / `skipped`）、阶段记录与变更日志、回滚、模式注册与选择、任务清单保持位与一次性提示、只读阶段的阶段门禁。
+1. 做: 任务树与四条存续键、推进任务（回合末推进一个节点, 后序验收）、验收链（机械命令 / 语义子代理 / `skipped`）、容器节点（等子节点全部 `done` 才验收）、固定模式起根的阶段骨架、阶段记录与变更日志、回滚、模式注册与选择、任务清单保持位与一次性提示、只读阶段的阶段门禁。
 1. 不做: 不判断活干得对不对（按节点声明的验收命令与验收标准自动执行）；不做多智仆分派（归 c-group）；不接管 c-push 的推进状态（心跳归 c-push）；不做跨会话共享任务树（一棵树按会话各存一份，推进只服务根会话）。
 
 ## 接口
 
 服务面 `cFlow`（其他包经 `ctx.get("cFlow")` 取用）:
 
-1. `register({ name, description?, stages?, build? })`: 注册固定模式, 返回注销函数。`stages` 每项为 `{ name, order, readonly?, gate?, accept? }`；`build({ task, mode, stages })` 返回根节点声明（`FlowNodeSpec`）。本包自带内置模式 `free`（自由分解, 无阶段声明）。
-1. `decompose({ parentId?, mode?, nodes?, task?, sessionId? })`: 给 `parentId` 在父节点下挂子节点, 不给即按模式起根（两者都不给且有 `switch` 留下的待用模式时用待用模式）。返回 `{ rootId, parentId, nodes }`。父节点与模式都不给即拒绝; 当前会话已有树时再起根回明确错误。
+1. `register({ name, description?, stages?, build? })`: 注册固定模式, 返回注销函数。`stages` 每项为 `{ name, order, readonly?, gate?, accept? }`；`build({ task, mode, stages })` 返回根节点声明（`FlowNodeSpec`）。本包自带内置模式 `free`（自由分解, 无阶段声明）。声明了阶段表且没给 `build` 时, 起根按阶段表生成阶段骨架（见下节）。
+1. `decompose({ parentId?, mode?, nodes?, task?, sessionId? })`: 给 `parentId` 在父节点下挂子节点（节点声明可带 `container`）, 不给即按模式起根（两者都不给且有 `switch` 留下的待用模式时用待用模式）。返回 `{ rootId, parentId, nodes }`。父节点与模式都不给即拒绝; 当前会话已有树时再起根回明确错误。
 1. `status({ rootId?, sessionId? })`: 只读返回 `{ rootId, mode?, currentNodeId, currentGoal, currentNode, pending, allDone, loop, paused, tree, stages, logs, sessionId }`；`pending` 是尚未完成的节点（先序，状态非 `done`，含 `failed` / `blocked`），`allDone` 是未完成清单为空；回合末即以这份清单判断是否全部完成，完成即调 `cPush.pause()` 停下推进。无树即抛明示例外。
 1. `select({ task?, type?, sessionId? })`: 不给任务描述时回候选清单（含 `free`）；给了描述且唯一候选才选定, 候选多于一个回清单与「需显式指定」（本批不自动顶替）。
 
@@ -31,6 +31,22 @@ slash 命令（经 `cCommand.register` 登记, 回执 `{ kind, text }`, 均带 `
 1. `task`: 只读缩进树加状态行（循环 / 进度 / 会话定位）。
 1. `goal`: 只读当前节点目标（与 `status.currentGoal` 逐字一致）。
 1. `loop`: 只读循环状态（推进是否在跑、重试计数、暂停状态、最近一行状态）。
+
+## 后序验收与容器节点
+
+1. 节点字段 `container`（缺省 `false`）: `true` 表示「要等子节点全部 `done` 之后才进入待验收」; 它与「怎么验收」正交, 验收方式仍由 `acceptKind` 决定（机械命令 / 语义子代理 / `skipped`）。
+1. 推进是后序的: 只验收「自身 `pending` 且可验收」的节点 —— 不可验收指状态非 `pending`, 或 `container: true` 且仍有未完成子节点（子节点状态非 `done`）。取节点沿后序（子节点先于父节点）, 当前节点之后取不到时回绕到后序最前的可验收节点; 容器父节点在子节点全部 `done` 之前不会被验收。
+1. 未完成清单（`status.pending`）语义不变: 先序、状态非 `done`（含 `failed` / `blocked`）, 与 `container` 无关。
+1. 起根阶段骨架: 模式声明了阶段表且没有 `build` 回调时, 起根生成「根 + 每个阶段一个子节点」——
+
+   | 编号 | 节点       | `container` | `acceptKind` | `acceptCriteria`                     | `goal`              | `stage`                     |
+   | ---- | ---------- | ----------- | ------------ | ------------------------------------ | ------------------- | --------------------------- |
+   | 1    | 根         | `true`      | `semantic`   | 任务原文（为空取「当前任务」）       | 任务原文            | 不带                        |
+   | 2    | 阶段子节点 | `true`      | `semantic`   | 该阶段 `accept` 文本（为空取阶段名） | `<任务> / <阶段名>` | `{ name, order, readonly }` |
+
+   阶段子节点的同父顺序按阶段 `order` 升序依次给 1..N; 根与阶段子节点一次提交, 变更日志只一条 `create`（`nodes` 含全部）; 当前节点取首个可验收节点（即第一阶段子节点）。模式给了 `build` 回调则沿用旧行为: 只建它返回的那个根, 不自动生成阶段节点。
+
+1. 语义验收需要 `acceptCriteria`; 缺 `subagents` 面时节点按既有口径记 `blocked`, 推进停住不前进。
 
 ## 依赖
 
@@ -64,7 +80,7 @@ c-flow/
   src/        入口 index.ts、类型面 types.ts、存续 store.ts、树 tree.ts、清单 checklist.ts、
               执行后端 executor.ts / hosts.ts、验收 accept.ts、推进任务 engine.ts、门禁 gate.ts、
               工具 tools.ts、命令 commands.ts、配置 config.ts、ctx / log / ids 小件
-  tests/      fake-host.ts（假面）与 12 个 *.test.ts
+  tests/      fake-host.ts（假面）与 14 个 *.test.ts
   PLAN.md     内部结构、数据结构、实现步骤、验收口径与偏差记录
   DESIGN.md   任务树存续、推进-验收循环、清单与门禁的机制（重包）
   TASKS.md    可机械验证的任务清单与执行结论

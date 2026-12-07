@@ -1,0 +1,35 @@
+{
+  "name": "@dsh-toolset/c-flow-pipeline8",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DSH（DeepSeek Harness）进程内集成插件：八段固定模式（目标-调研-决策-规划-任务-执行-验收-收尾，模式名 pipeline8）的注册与入口，只声明阶段表与说明",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "node --experimental-transform-types --test 'tests/*.test.ts'"
+  },
+  "dependencies": {
+    "@dsh-toolset/c-flow": "link:../c-flow"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.3",
+    "typescript": "^5.9.3"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md",
+    "cordis.patch.yml"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

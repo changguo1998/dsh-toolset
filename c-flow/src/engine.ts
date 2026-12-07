@@ -23,7 +23,9 @@ import type { FlowStore, FlowTree } from "./store.ts";
 import {
   advanceCurrent,
   findNode,
-  nextPendingAfter,
+  isAcceptable,
+  isTreeComplete,
+  nextAcceptableAfter,
   rootNode,
   withRetries,
   withStatus,
@@ -491,17 +493,24 @@ export function createEngine(deps: EngineDeps): FlowEngine {
         return { kind: "skipped", reason: "树为空" };
       }
       let current = found;
-      if (current.status !== "pending") {
-        const next = nextPendingAfter(
+      if (!isAcceptable(current, tree.nodes)) {
+        // 后序验收: 不可验收的节点（非 pending, 或容器还等子节点）先跳过, 取下一个可验收节点
+        const next = nextAcceptableAfter(
           tree.nodes,
           tree.meta.rootId,
           tree.meta.currentNodeId,
         );
         if (next === undefined) {
-          message = "没有待验收的节点，整树推进完成";
+          const complete = isTreeComplete(tree.nodes, tree.meta.rootId);
+          message = complete
+            ? "没有待验收的节点，整树推进完成"
+            : "没有可验收的节点（剩余节点在等子节点完成或已停住），推进暂停";
           // 全部完成即停掉推进循环（同上一处口径）
           pausePush();
-          return { kind: "skipped", reason: "整树推进完成" };
+          return {
+            kind: "skipped",
+            reason: complete ? "整树推进完成" : "没有可验收的节点",
+          };
         }
         current = next;
       }

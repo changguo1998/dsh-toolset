@@ -2,8 +2,9 @@
  * c-flow 推进任务用例: 状态机八条迁移、串行标记、中止路径与两条终态。
  *
  * 覆盖: 回合末触发只认根会话与子代理会话跳过、`inFlight` 期间后到的触发跳过、一次推进一个
- *   节点、通过后前移、打回与达上限（`cPush.pause`）、执行后端运行失败、可选面缺失标
- *   `blocked`、中止位（记录与日志保留, 节点与元数据不写）、写盘失败只告警。
+ *   节点、通过后前移（后序验收, 容器父节点要等子节点全部 `done`）、打回与达上限
+ *   （`cPush.pause`）、执行后端运行失败、可选面缺失标 `blocked`、中止位（记录与日志保留,
+ *   节点与元数据不写）、写盘失败只告警。
  */
 
 import assert from "node:assert/strict";
@@ -386,6 +387,49 @@ test("cMemory 缺面: 回合末跳过并告警一次", async () => {
   assert.ok(warnings.some((line) => line.includes("cMemory 不可用")));
   assert.equal(engine.inFlight(), false);
   void memory;
+});
+
+test("后序验收: 容器父节点未满足时不验收, 子节点全部 done 后才验收", async () => {
+  const memory = new FakeMemory();
+  const store = createStore(memory);
+  const containerRoot: FlowNode = { ...ROOT, container: true };
+  await store.saveMeta(META, SESSION_ID);
+  await store.saveNode(containerRoot, SESSION_ID);
+  await store.saveNode(CHILD, SESSION_ID);
+  const engine = createEngine({
+    warner: createWarner(() => {}),
+    config: resolveConfig(),
+    getStore: () => store,
+    getRun: () => new FakeRun(),
+    getHosts: () => ({ subagents: undefined, workflowEngine: undefined }),
+    getPush: () => new FakePush(),
+    getGuide: () => new FakeGuide(),
+    now: () => 1000,
+  });
+
+  // 当前节点是容器根: 不可验收, 先推进子节点 root/a1
+  const first = await engine.advance("s-root", { agent: {} });
+  assert.equal(first.kind, "advanced");
+  assert.equal(first.kind === "advanced" ? first.nodeId : "?", "root/a1");
+  assert.equal(first.kind === "advanced" ? first.nextNodeId : "?", "root");
+  let tree = await readTree(store);
+  assert.equal(
+    tree.nodes.find((node) => node.id === "root")?.status,
+    "pending",
+  );
+  assert.equal(
+    tree.nodes.find((node) => node.id === "root/a1")?.status,
+    "done",
+  );
+  assert.equal(tree.meta.currentNodeId, "root");
+
+  // 子节点全部 done 后容器根才可验收, 通过即整树完成并暂停心跳
+  const second = await engine.advance("s-root", { agent: {} });
+  assert.equal(second.kind, "advanced");
+  assert.equal(second.kind === "advanced" ? second.nextNodeId : "?", null);
+  tree = await readTree(store);
+  assert.equal(tree.nodes.find((node) => node.id === "root")?.status, "done");
+  assert.match(engine.loop().message, /整树推进完成/u);
 });
 
 test("整树完成: 没有待验收节点时跳过并写明完成", async () => {

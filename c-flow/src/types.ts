@@ -83,6 +83,13 @@ export interface FlowNode {
   readonly acceptCriteria?: string | undefined;
   /** 验收方式。 */
   readonly acceptKind: FlowAcceptKind;
+  /**
+   * 是否容器节点（缺省 `false`）。
+   *
+   * `true` 表示「要等子节点全部 `done` 之后才进入待验收」; 与「怎么验收」正交,
+   * 验收方式仍由 `acceptKind` 决定。
+   */
+  readonly container?: boolean | undefined;
   /** 执行后端。 */
   readonly backend: FlowBackend;
   /** 阶段归属（自由分解的节点省略）。 */
@@ -107,6 +114,8 @@ export interface FlowNodeSpec {
   readonly acceptCriteria?: string | undefined;
   /** 验收方式; 缺省按「有命令即 mechanical, 无命令即 skipped」。 */
   readonly acceptKind?: FlowAcceptKind | undefined;
+  /** 是否容器节点（缺省 `false`）; `true` 即要等子节点全部 `done` 之后才可验收。 */
+  readonly container?: boolean | undefined;
   /** 执行后端; 缺省 `{ kind: "command" }`（无事可做, 直接进验收）。 */
   readonly backend?: FlowBackend | undefined;
   /** 阶段归属。 */

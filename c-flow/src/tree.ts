@@ -1,11 +1,13 @@
 /**
- * c-flow 树操作: 建节点、展开、先序、未完成列表、后继集合与当前节点前移。
+ * c-flow 树操作: 建节点、展开、先序 / 后序、未完成列表、后继集合与当前节点前移。
  *
- * 职责: 纯函数式的树维护 —— 节点声明归一、同父顺序、先序遍历、未完成列表、回滚用的后继集合、
- *   「沿先序取下一个 `pending`」的当前节点前移, 以及元数据游标推进。
+ * 职责: 纯函数式的树维护 —— 节点声明归一、同父顺序、先序遍历、后序位置、未完成列表、
+ *   回滚用的后继集合、「沿后序取下一个可验收节点」的当前节点前移, 以及元数据游标推进。
  * 边界: 不读不写存续键（在 `c-flow/src/store.ts`）、不跑验收（在 `c-flow/src/accept.ts`）;
  *   输入输出都是值, 不改实参。
- * 口径: `c-flow/DESIGN.md` 第 2.1 节（单根树、叶子与中间节点都可验收）与第 4.1 节（先序）。
+ * 口径: 后序验收与容器节点见 `c-flow/PLAN.md` 第 8 节第 12 至 13 条 —— 容器节点
+ *   （`container: true`）要等子节点全部 `done` 之后才可验收; 验收与推进顺序取后序,
+ *   即子节点先于父节点。
  */
 
 import { ROOT_NODE_ID, childIdFor } from "./ids.ts";
@@ -96,6 +98,10 @@ export function assertNodeSpec(spec: unknown, index: number): FlowNodeSpec {
       `c-flow: 节点 ${goal} 的 acceptKind 不合法（收到 ${String(acceptKind)}）`,
     );
   }
+  const container = record["container"];
+  if (container !== undefined && typeof container !== "boolean") {
+    throw new TypeError(`c-flow: 节点 ${goal} 的 container 必须是布尔值`);
+  }
   const backend = record["backend"];
   if (backend !== undefined) {
     if (backend === null || typeof backend !== "object") {
@@ -135,6 +141,7 @@ export function buildNode(
       ? {}
       : { acceptCriteria }),
     acceptKind: resolveAcceptKind(spec),
+    ...(spec.container === true ? { container: true } : {}),
     backend: resolveBackend(spec),
     ...(spec.stage === undefined ? {} : { stage: spec.stage }),
     status: "pending",
@@ -198,6 +205,7 @@ export function preorder(
  * 未完成节点列表（沿先序取状态非 `done` 的节点）。
  *
  * `failed` 与 `blocked` 也在列表里: 它们是需要人介入的停点, 从清单里消失会让模型以为已完成。
+ * 未完成 = 状态非 `done`, 与 `container` 无关（容器节点自身状态同样按验收结果改）。
  */
 export function unfinished(
   nodes: readonly FlowNode[],
@@ -206,20 +214,67 @@ export function unfinished(
   return preorder(nodes, rootId).filter((node) => node.status !== "done");
 }
 
-/** 沿先序取 `currentId` 之后的第一个 `pending` 节点; 取不到即整树推进完成。 */
-export function nextPendingAfter(
+/** 后序遍历（子节点在前、父节点在后; 同父按顺序递归）。 */
+export function postorder(
+  nodes: readonly FlowNode[],
+  rootId: string,
+): readonly FlowNode[] {
+  const ordered: FlowNode[] = [];
+  const walk = (id: string): void => {
+    for (const child of childrenOf(nodes, id)) walk(child.id);
+    const node = findNode(nodes, id);
+    if (node !== undefined) ordered.push(node);
+  };
+  walk(rootId);
+  return ordered;
+}
+
+/**
+ * 是否可验收: 自身 `pending`, 且不受「容器」约束。
+ *
+ * 不可验收只两种情形: 状态非 `pending`; 或 `container: true` 且仍有未完成子节点
+ * （子节点状态非 `done`）。容器节点没有子节点时按「子节点已全部 `done`」处理, 即可验收。
+ */
+export function isAcceptable(
+  node: FlowNode,
+  nodes: readonly FlowNode[],
+): boolean {
+  if (node.status !== "pending") return false;
+  if (node.container !== true) return true;
+  return childrenOf(nodes, node.id).every((child) => child.status === "done");
+}
+
+/**
+ * 沿后序取 `currentId` 之后的下一个可验收节点; 其后没有则回绕到最靠前的可验收节点。
+ *
+ * 回绕是后序验收的必要一环: 容器父节点在子节点全部 `done` 后变为可验收, 而它的后序位置
+ * 在子节点之后、在前一个兄弟节点之前, 所以「当前节点之后」常取不到、需回到后序头部。
+ * 取不到（树里没有可验收节点）即整树推进完成或停住。
+ */
+export function nextAcceptableAfter(
   nodes: readonly FlowNode[],
   rootId: string,
   currentId: string,
 ): FlowNode | undefined {
-  const ordered = preorder(nodes, rootId);
-  const index = ordered.findIndex((node) => node.id === currentId);
-  const start = index < 0 ? 0 : index + 1;
-  for (let cursor = start; cursor < ordered.length; cursor += 1) {
-    const node = ordered[cursor];
-    if (node !== undefined && node.status === "pending") return node;
+  const positions = new Map<string, number>();
+  postorder(nodes, rootId).forEach((node, index) => {
+    positions.set(node.id, index);
+  });
+  const candidates = preorder(nodes, rootId)
+    .filter((node) => isAcceptable(node, nodes))
+    .sort(
+      (left, right) =>
+        (positions.get(left.id) ?? 0) - (positions.get(right.id) ?? 0),
+    );
+  if (candidates.length === 0) return undefined;
+  const current = positions.get(currentId);
+  if (current !== undefined) {
+    for (const node of candidates) {
+      const position = positions.get(node.id) ?? -1;
+      if (position > current) return node;
+    }
   }
-  return undefined;
+  return candidates[0];
 }
 
 /**
@@ -253,7 +308,7 @@ export function withRetries(node: FlowNode, retries: number): FlowNode {
 }
 
 /**
- * 当前节点前移: 沿先序取下一个 `pending`; 取不到时保留最后一个节点并把 `done` 标出来。
+ * 当前节点前移: 沿后序取下一个可验收节点; 取不到时保留最后一个节点（整树完成或停住）。
  *
  * 返回只改 `currentNodeId` 的元数据（节点状态由调用方先写）。
  */
@@ -261,7 +316,7 @@ export function advanceCurrent(
   meta: FlowMeta,
   nodes: readonly FlowNode[],
 ): FlowMeta {
-  const next = nextPendingAfter(nodes, meta.rootId, meta.currentNodeId);
+  const next = nextAcceptableAfter(nodes, meta.rootId, meta.currentNodeId);
   return next === undefined ? meta : { ...meta, currentNodeId: next.id };
 }
 

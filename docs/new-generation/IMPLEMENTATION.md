@@ -810,7 +810,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 宿主包装: 无
   - slash 命令: `flow` 回滚 / `switch` 切换流程 / `task` 任务树 / `goal` / `loop` 只读视图
 - 落地要点:
-  1. 任务树模型: 每个节点带目标、执行规划、验收命令、验收标准与执行后端; 执行后端分 command / subagent / workflow — command 经 `cRun.exec` 执行, 与验收命令同一条链, 审批传 `never`; subagent 用宿主 `ctx.subagents.startActivation`; workflow 用宿主 `ctx.workflowEngine.start`(`parent` 必填、须等 `result` 再 `dispose`); 本批后两类只做到「拉起并等结束」, 不做预算与模型参数(批次 4 决策 8); 缺面回明确失败并把节点标 `blocked`, 运行失败记 `failed`(决策 9)。分解可由模型自由给, 也可经固定模式起根。
+  1. 任务树模型: 每个节点带目标、执行规划、验收命令、验收标准与执行后端; 执行后端分 command / subagent / workflow — command 经 `cRun.exec` 执行, 与验收命令同一条链, 审批传 `never`; subagent 用宿主 `ctx.subagents.startActivation`; workflow 用宿主 `ctx.workflowEngine.start`(`parent` 必填、须等 `result` 再 `dispose`); 本批后两类只做到「拉起并等结束」, 不做预算与模型参数(批次 4 决策 8); 缺面回明确失败并把节点标 `blocked`, 运行失败记 `failed`(决策 9)。节点另有 `container` 标记(缺省假): 为真表示「要等子节点全部 `done` 之后才进入待验收」; 推进按后序验收 —— 只有「自身待验收且子节点全部 `done`」的节点才被验收(批次 5 定稿)。分解可由模型自由给, 也可经固定模式起根。
   2. 推进时机: 本包不登记 c-push 的判定回调, 自己经 `cCascade.subscribe("turn/end", "notify", …)` 拿时机; c-push 是心跳, 只负责不让会话停下(批次 4 决策 20、21)。每次回合末只推进一个节点, 同一会话同时只跑一个推进任务(`inFlight` 标记), 卸载与回滚时中止。
   3. 任务清单: 由任务树机械生成(当前节点目标 + 执行规划条目 + 未完成节点列表), 不经模型; 每次推进后写 `cMemory.memorize("c-flow", 清单)` 动态保持位, 每步在场、压缩后重注。进入节点与打回原因这类一次性提示经 `cGuide.register` 投递。
   4. 验收循环: 回合末刷新清单后对当前节点执行验收 — 机械命令经 `cRun.exec({ approval: "never" })`, 需要语义判断的节点用一次性子代理验收; 通过则写阶段记录、当前节点前移、刷新清单; 不通过则打回(重试计数 +1、写阶段记录、经 c-guide 投递失败原因, 清单保持原样重做), 重试达上限(缺省 8)置 `failed` 并调 `cPush.pause()` 停住; 节点未声明验收命令时视为通过并记一条 `skipped`(批次 4 决策 5、23)。全部完成判定与 `status` 面同源: 未完成清单(状态非 `done` 的节点)为空即整树完成, 此时刷新一次清单并调 `cPush.pause()` 停掉推进循环。
@@ -822,6 +822,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   10. 阶段拦截: 本包直接向 cBoundary 注册「工具执行前」判别, 回调按当前阶段判定; 只读阶段拦内置写类工具名单并整体拦 `bash` 与 `c_run`(不做命令解析), 返回 `deny`; 不经过 c-constrain, 也不按阶段反复登记。
   11. 不决定执行者: 本包只定任务是什么; 多智仆的拉起、编组与投递归 c-group, 执行者由上下文或其他包安排。
   12. 宿主 goal 与 todo 在测试 profile 里停挂, 由本包承担同等能力; 在用 profile 的停挂留到切换时。
+  13. 起根与阶段骨架(批次 5 定稿): 模式声明了阶段表且未提供 `build` 时, 起根一次建成「根 + 每阶段一个子节点」—— 根记录最终任务目标(`container` 为真、按语义子代理核验最终目标), 阶段子节点为 `root/aN`(`container` 为真、按语义子代理按阶段 `accept` 文本核验, 目标取 `任务 / 阶段名`, 带阶段属性); 阶段子节点的同父顺序按阶段 `order` 升序; 起根只写一条 `create` 变更日志。模式提供了 `build` 时沿用其返回值, 不自动生成阶段节点。
 - 依赖: c-push、c-cascade、c-guide、c-run、c-memory、c-boundary; c-tool / c-command 的登记面; 宿主 `subagents` / `workflowEngine`(可选, 缺面 fail-closed)。
 - 参考: 现状 `task-engine`(树与推进)、`flow-track`(流程定义与回滚)、`plan-mode`(阶段与门禁)、`flow-arbiter`(流程仲裁)、`goal-contract`(完成条件)。
 - 完成判据: 建树后能推进到节点验收; 验收失败打回并重做, 达上限停住; command 后端经 `cRun.exec` 且不弹审批; 回滚可回到任一节点; 重启后按会话恢复任务树; 阶段记录与变更日志可查; 任务清单在保持位里随推进刷新; 心跳注入后回合末自动推进; `goal` / `loop` 只读且与 `status` 一致。
@@ -835,12 +836,12 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 宿主包装: 无
   - slash 命令: 无
 - 落地要点:
-  1. 模式本体写成配置声明(规划-执行-验收三段, 模式名 `plan`), 结构见 `cFlow.register` 的参数说明, 不逐条给子任务。
+  1. 模式本体写成声明(规划 / 执行 / 验收三段, 模式名 `plan`), 结构见 `cFlow.register` 的参数说明: 只给 `stages`(每段含名称、顺序、只读属性与 `accept` 验收口径)与 `description`, 不提供 `build`; 阶段节点由 c-flow 起根时生成(5.15 第 13 条)。
   2. 经 `cFlow.register` 注册, 入口经 `c_flow_decompose` 的模式参数选定。
-  3. 只建根与阶段骨架, 不承担推进与验收; 阶段属性(只读 / 门禁)由 c-flow 定义并执行。
+  3. 不承担推进与验收; 阶段属性(只读 / 门禁 / 验收口径)由 c-flow 定义并执行。
 - 依赖: c-flow。
 - 参考: 现状 `plan-mode`(三段流程定义与只读切换)。
-- 完成判据: 指定模式后建出三段根节点; 不指定模式时不受影响。
+- 完成判据: 指定模式后建出「根 + 三段子节点」的骨架; 不指定模式时不受影响。
 
 ### 5.17 c-flow-pipeline8(八段模式)
 
@@ -851,12 +852,12 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 宿主包装: 无
   - slash 命令: 无
 - 落地要点:
-  1. 模式本体写成配置声明(目标-调研-决策-规划-任务-执行-验收-收尾八段, 模式名 `pipeline8`), 结构见 `cFlow.register` 的参数说明。
+  1. 模式本体写成声明(目标 / 调研 / 决策 / 规划 / 任务 / 执行 / 验收 / 收尾八段, 模式名 `pipeline8`), 结构见 `cFlow.register` 的参数说明: 只给 `stages`(含只读属性与 `accept` 口径)与 `description`, 不提供 `build`; 阶段节点由 c-flow 起根时生成(5.15 第 13 条)。
   2. 注册与入口同三段模式; 两模式互不干扰, 同一会话可切换。
-  3. 阶段属性(只读 / 门禁)由 c-flow 定义并执行; 本包只注册模式骨架。
+  3. 阶段属性(只读 / 门禁 / 验收口径)由 c-flow 定义并执行; 本包只注册模式声明。
 - 依赖: c-flow。
 - 参考: 现状 `flow-track`(八阶段定义)。
-- 完成判据: 指定模式后建出八段根节点; `switch` 切换后按新模式推进。
+- 完成判据: 指定模式后建出「根 + 八段子节点」的骨架; `switch` 切换后按新模式推进。
 
 ### 5.18 c-group(编排合作)
 

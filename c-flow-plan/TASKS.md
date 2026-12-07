@@ -1,0 +1,17 @@
+# c-flow-plan 任务
+
+命令一律在工作树根 `/home/guochang/Projects/dsh-toolset/.worktree/new-gen` 直接复制执行；判据是退出码 0 或固定输出，不做人工判断。任务与 `PLAN.md` 第 3 节步骤一一对应，最后一列是执行结论（实现期实录）。
+
+| 编号 | 任务           | 涉及文件                                                                                               | 做法                                                                                                     | 验证命令                                                        | 预期结果                                     | 依赖 | 执行结论                                                                                   |
+| ---- | -------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------- | ---- | ------------------------------------------------------------------------------------------ |
+| 1    | 常量与阶段表   | `c-flow-plan/src/index.ts`                                                                             | 写 `name` / `MODE_NAME` / `MODE_DESCRIPTION` / `STAGES`，三段照契约逐字抄，`readonly` 显式写出           | `pnpm -C c-flow-plan run check`                                 | 退出码 0，无 tsc 报错                        | 无   | 完成：`pnpm -C c-flow-plan run check` 退出码 0；`STAGES` 3 段，只读 1 段（规划）。         |
+| 2    | 装配与卸载     | `c-flow-plan/src/index.ts`                                                                             | 写 `apply`：守护读 `cFlow`、调一次 `register`、归一注销函数、挂 `ctx.effect`、按服务面去重加引用计数     | `pnpm -C c-flow-plan run check`                                 | 退出码 0，无 tsc 报错                        | 1    | 完成：`pnpm -C c-flow-plan run check` 退出码 0；缺面与登记抛错都只告警一次并回空卸载函数。 |
+| 3    | 阶段表用例     | `c-flow-plan/tests/stages.test.ts`                                                                     | 断言条目名、模式名与说明、阶段名 / 顺序 / `readonly` / `accept` 逐项对表                                 | `pnpm -C c-flow-plan run test`                                  | 退出码 0，`pass 12`、`fail 0`（两文件合计）  | 1    | 完成：`pass 12`、`fail 0`；本文件 5 条。                                                   |
+| 4    | 装配用例       | `c-flow-plan/tests/apply.test.ts`                                                                      | 假 ctx 与假 `cFlow`：登记入参对表、卸载后注销被调一次、`ctx.effect` 生效、缺面告警一次、重复装配两级释放 | `pnpm -C c-flow-plan run test`                                  | 退出码 0，`pass 12`、`fail 0`（两文件合计）  | 2    | 完成：`pass 12`、`fail 0`；本文件 7 条。                                                   |
+| 5    | 构建与文档收尾 | `c-flow-plan/README.md`、`c-flow-plan/PLAN.md`、`c-flow-plan/TASKS.md`、`c-flow-plan/cordis.patch.yml` | 更新 README 为实现态、补 PLAN 六节与 TASKS 八列、改 cordis 注释，跑三样命令                              | `pnpm -C c-flow-plan run build && pnpm -C c-flow-plan run test` | 退出码 0，`dist/src/index.js` 在位，`fail 0` | 3, 4 | 完成：`build` 退出码 0，`dist/src/index.js` 在位；`test` 退出码 0，`pass 12`、`fail 0`。   |
+
+## 验收命令
+
+1. `pnpm -C c-flow-plan run check`：退出码 0。
+2. `pnpm -C c-flow-plan run build`：退出码 0，`c-flow-plan/dist/src/index.js` 在位。
+3. `pnpm -C c-flow-plan run test`：退出码 0，`pass 12`、`fail 0`、`skipped 0`。

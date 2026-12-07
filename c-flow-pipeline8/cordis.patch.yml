@@ -1,0 +1,7 @@
+# c-flow-pipeline8 插件的 dsh bundle 声明。
+# dsh 宿主按 package.json 的 dsh.bundle.patch 加载本文件，把本包装进进程内。
+# 本条目无 config 键：模式名与阶段表是包内常量（`src/index.ts` 的 `MODE_NAME` / `STAGES`），
+# 不随 profile 变化；`apply` 从 `ctx.get("cFlow")` 取服务面后登记模式 `pipeline8`。
+- insert:
+    - id: c-flow-pipeline8
+      name: '@dsh-toolset/c-flow-pipeline8'
