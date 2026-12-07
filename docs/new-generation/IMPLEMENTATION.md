@@ -812,7 +812,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 - 落地要点:
   1. 任务树模型: 每个节点带目标、执行规划、验收命令、验收标准与执行后端; 执行后端分 command / subagent / workflow — command 经 `cRun.exec` 执行, 与验收命令同一条链, 审批传 `never`; subagent 用宿主 `ctx.subagents.startActivation`; workflow 用宿主 `ctx.workflowEngine.start`(`parent` 必填、须等 `result` 再 `dispose`); 本批后两类只做到「拉起并等结束」, 不做预算与模型参数(批次 4 决策 8); 缺面回明确失败并把节点标 `blocked`, 运行失败记 `failed`(决策 9)。节点另有 `container` 标记(缺省假): 为真表示「要等子节点全部 `done` 之后才进入待验收」; 推进按后序验收 —— 只有「自身待验收且子节点全部 `done`」的节点才被验收(批次 5 定稿)。分解可由模型自由给, 也可经固定模式起根。
   2. 推进时机: 本包不登记 c-push 的判定回调, 自己经 `cCascade.subscribe("turn/end", "notify", …)` 拿时机; c-push 是心跳, 只负责不让会话停下(批次 4 决策 20、21)。每次回合末只推进一个节点, 同一会话同时只跑一个推进任务(`inFlight` 标记), 卸载与回滚时中止。
-  3. 任务清单: 由任务树机械生成(当前节点目标 + 执行规划条目 + 未完成节点列表), 不经模型; 每次推进后写 `cMemory.memorize("c-flow", 清单)` 动态保持位, 每步在场、压缩后重注。进入节点与打回原因这类一次性提示经 `cGuide.register` 投递。
+  3. 任务清单: 由任务树机械生成, 只取当前节点的目标与执行规划条目(不下发完整任务树, 批次 5 后续小修), 不经模型; 每次推进后写 `cMemory.memorize("c-flow", 清单)` 动态保持位, 每步在场、压缩后重注。整树进度由 `cFlow.status` 的未完成清单承担; 进入节点与打回原因这类一次性提示经 `cGuide.register` 投递。
   4. 验收循环: 回合末刷新清单后对当前节点执行验收 — 机械命令经 `cRun.exec({ approval: "never" })`, 需要语义判断的节点用一次性子代理验收; 通过则写阶段记录、当前节点前移、刷新清单; 不通过则打回(重试计数 +1、写阶段记录、经 c-guide 投递失败原因, 清单保持原样重做), 重试达上限(缺省 8)置 `failed` 并调 `cPush.pause()` 停住; 节点未声明验收命令时视为通过并记一条 `skipped`(批次 4 决策 5、23)。全部完成判定与 `status` 面同源: 未完成清单(状态非 `done` 的节点)为空即整树完成, 此时刷新一次清单并调 `cPush.pause()` 停掉推进循环。
   5. 变更日志逐步记录(改了哪些节点与字段), 回滚 = 删目标节点之后的节点、把目标节点置回未验收、追加一条 `rollback` 记录, 不可逆, 只由用户下指令触发(决策 18)。
   6. 存续经 cMemory 的 S 级(会话级), 细分到每条一条: `flow-meta` / `meta`、`flow-node` / `node/<id>`、`flow-stage` / `stage/<序号>`、`flow-log` / `log/<序号>`; 重启后按会话恢复; 跨会话共享任务树不在本期(决策 1、2)。
