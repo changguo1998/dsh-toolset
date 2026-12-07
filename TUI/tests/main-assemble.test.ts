@@ -1,0 +1,121 @@
+// TUI/tests/main-assemble.test.ts — 插件入口装配（注入式假 ctx）
+//
+// 覆盖：假 ctx 上取 agents / cmdlineArgs / cBoundary、拉起会话、注册订阅、ctx.effect 卸载；
+// `--resume` 走 agents.resume；缺 agents 时 apply 只告警不抛错。
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { apply, assemble } from "../src/main.ts";
+import { createFakeRenderer } from "./helpers/fakeRenderer.ts";
+import { createFakeAgent } from "./helpers/appHarness.ts";
+
+interface Recorded {
+  created: unknown[];
+  resumed: unknown[];
+  listeners: Map<string, ((...args: unknown[]) => unknown)[]>;
+  effects: (() => void)[];
+}
+
+function fakeCtx(options: {
+  withAgents?: boolean;
+  args?: string[];
+  effect?: boolean;
+}): { ctx: unknown; recorded: Recorded } {
+  const agent = createFakeAgent("session-fake");
+  const recorded: Recorded = {
+    created: [],
+    resumed: [],
+    listeners: new Map(),
+    effects: [],
+  };
+  const services: Record<string, unknown> = {
+    cmdlineArgs: { get: () => options.args ?? [] },
+    cBoundary: { register: () => () => {} },
+  };
+  if (options.withAgents !== false) {
+    services["agents"] = {
+      create: (input: unknown) => {
+        recorded.created.push(input);
+        return Promise.resolve({ agent, dispose: () => Promise.resolve() });
+      },
+      resume: (input: unknown) => {
+        recorded.resumed.push(input);
+        return Promise.resolve({ agent, dispose: () => Promise.resolve() });
+      },
+    };
+  }
+  const ctx = {
+    get: (name: string) => services[name],
+    on: (name: string, listener: (...args: unknown[]) => unknown) => {
+      const list = recorded.listeners.get(name) ?? [];
+      list.push(listener);
+      recorded.listeners.set(name, list);
+      return () => {};
+    },
+    effect: (execute: () => () => void) => {
+      recorded.effects.push(execute());
+    },
+    logger: () => ({ warn: () => {} }),
+  };
+  return { ctx, recorded };
+}
+
+test("装配：建会话、注册四类宿主事件、登记 ctx.effect 卸载", async () => {
+  const { ctx, recorded } = fakeCtx({});
+  const assembly = await assemble({ ctx, renderer: createFakeRenderer() });
+  assert.equal(recorded.created.length, 1);
+  assert.ok(recorded.listeners.has("session/event"));
+  assert.ok(recorded.listeners.has("agent/assistant-stream"));
+  assert.ok(recorded.listeners.has("agent/status"));
+  assert.ok(recorded.listeners.has("approval/request"));
+  assert.equal(assembly.app.state.activeSessionId, "session-fake");
+  assembly.dispose({ exit: false });
+});
+
+test("--resume <id> 走 agents.resume，不再新建会话", async () => {
+  const { ctx, recorded } = fakeCtx({ args: ["--resume", "old-session"] });
+  const assembly = await assemble({ ctx, renderer: createFakeRenderer() });
+  assert.equal(recorded.resumed.length, 1);
+  assert.deepEqual(recorded.resumed[0], {
+    resumeSessionId: "old-session",
+    agentOptions: {},
+  });
+  assert.equal(recorded.created.length, 0);
+  assembly.dispose({ exit: false });
+});
+
+test("装配后宿主事件流能到达 App（session/event → 状态）", async () => {
+  const { ctx, recorded } = fakeCtx({});
+  const assembly = await assemble({ ctx, renderer: createFakeRenderer() });
+  const listeners = recorded.listeners.get("session/event") ?? [];
+  assert.equal(listeners.length, 1);
+  listeners[0]?.(
+    { id: "session-fake" },
+    {
+      type: "session/title",
+      seq: 1,
+      time: 1,
+      data: { title: "来自宿主" },
+    },
+  );
+  assert.equal(assembly.app.state.sessionTitle, "来自宿主");
+  assembly.dispose({ exit: false });
+});
+
+test("apply：正常装配后登记卸载钩子，不抛错", async () => {
+  const { ctx, recorded } = fakeCtx({});
+  await apply(ctx);
+  assert.equal(recorded.effects.length, 1);
+  // 卸载钩子幂等可调
+  recorded.effects[0]?.();
+  recorded.effects[0]?.();
+});
+
+test("apply：缺 agents.create 时只告警，不抛错", async () => {
+  const { ctx } = fakeCtx({ withAgents: false });
+  await apply(ctx);
+});
+
+test("apply：ctx 不合法时只告警", async () => {
+  await apply(null);
+});

@@ -1,0 +1,5 @@
+# tui bundle 的插件声明。
+# 本轮只做插件，不做命令行启动器；装配与事件接入在 7a 后续阶段补齐。
+- insert:
+    - id: tui
+      name: '@dsh-toolset/tui'

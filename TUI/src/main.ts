@@ -1,0 +1,256 @@
+// TUI/src/main.ts — cordis 插件入口（DSH bundle 条目 `tui`）
+//
+// 职责：解析自有启动参数 → 拉起/恢复会话 → 建 renderer 与 App → 订阅宿主事件 →
+// 挂 `ctx.effect` 卸载。装配失败只告警，不掀翻宿主启动。
+// 边界：宿主能力一律经 `ctx.get(名字)` 取（本地结构类型），不 import 任何宿主包；
+// 本模块被 import 时不得有顶层副作用（否则 loader 阶段就会抢占 TTY）。
+
+import { App } from "./app/index.ts";
+import { asAgentLike } from "./app/adapter/host-session.ts";
+import {
+  attachEffect,
+  createWarner,
+  onHostEvent,
+  pickWarn,
+  readCmdlineArgs,
+  readService,
+} from "./app/runtime/context.ts";
+import { parseStartupArgs } from "./app/runtime/lifecycle.ts";
+import { createRenderer, type Renderer } from "./renderer/index.ts";
+
+/** bundle 条目 id（与 cordis.patch.yml / profile 层一致）。 */
+export const name = "tui";
+
+/** 依赖声明：会话注册表与启动参数由宿主提供，其余服务按惰读处理。 */
+export const inject = ["agents", "cmdlineArgs"];
+
+/** 插件配置（profile patch 的 `config` 段；7a 只认这几项）。 */
+export interface TuiPluginConfig {
+  /** 启动即恢复的会话 id（等价 `--resume <id>`） */
+  resume?: string | undefined;
+  /** 启动即加载最近会话（等价 `-c`） */
+  continueLatest?: boolean | undefined;
+  /** 会话 cwd（缺省 `process.cwd()`） */
+  cwd?: string | undefined;
+  /** 审批超时（ms） */
+  approvalTimeoutMs?: number | undefined;
+  /** 跨帧帧率上限（ms）；0 = 立即出帧 */
+  frameIntervalMs?: number | undefined;
+}
+
+/** `ctx.agents` 的结构面（只取 7a 需要的两项）。 */
+interface AgentsFace {
+  create?(options: {
+    sessionId: string;
+    meta?: { cwd?: string };
+    agentOptions?: Record<string, unknown>;
+  }): Promise<unknown>;
+  resume?(options: {
+    resumeSessionId: string;
+    agentOptions?: Record<string, unknown>;
+  }): Promise<unknown>;
+}
+
+/** `ctx.sessionQuery` 的结构面（`-c` 会话列举用；读不到就新建会话）。 */
+interface SessionQueryFace {
+  list?(): Promise<readonly { id?: unknown }[]> | readonly { id?: unknown }[];
+}
+
+/** 会话句柄（`agents.create` / `agents.resume` 的返回）。 */
+interface AgentHandleFace {
+  dispose?(): unknown;
+}
+
+/** 装配选项（插件入口与测试共用）。 */
+export interface AssembleOptions {
+  ctx: unknown;
+  config?: TuiPluginConfig | undefined;
+  /** 测试注入：替代真实终端 renderer */
+  renderer?: Renderer | undefined;
+}
+
+/** 装配结果。 */
+export interface Assembly {
+  app: App;
+  /** 收尾（幂等） */
+  dispose: (options?: { exit?: boolean }) => void;
+}
+
+/**
+ * 纯装配：解析参数、建会话、建 renderer 与 App、订阅宿主事件。
+ * 任何宿主面缺失都降级（告警一次），不抛错给宿主。
+ */
+export async function assemble(options: AssembleOptions): Promise<Assembly> {
+  const { ctx } = options;
+  const config = options.config ?? {};
+  const warn = pickWarn(ctx, name);
+  const warnOnce = createWarner(warn);
+
+  const agents = readService<AgentsFace>(ctx, "agents");
+  if (typeof agents?.create !== "function") {
+    throw new Error("ctx.agents.create 不可用（缺 dsh-agent-loop）");
+  }
+
+  // 启动参数：命令行（宿主内层参数）优先于插件 config
+  const startup = parseStartupArgs(readCmdlineArgs(ctx));
+  const resumeId = startup.resume ?? config.resume;
+  const wantContinue = startup.continueLatest || config.continueLatest === true;
+  const agentOptions: Record<string, unknown> = {};
+  const cwd = config.cwd ?? process.cwd();
+
+  let handle: unknown;
+  if (resumeId !== undefined && resumeId !== "") {
+    handle = await resumeSession(agents, resumeId, agentOptions, warnOnce);
+  }
+  if (handle === undefined && wantContinue) {
+    const target = await recentSessionId(ctx);
+    if (target !== undefined) {
+      handle = await resumeSession(agents, target, agentOptions, warnOnce);
+    } else {
+      warnOnce(
+        "continue-unavailable",
+        "-c / --continue：拿不到最近会话（sessionQuery 未挂载），改为新建会话",
+      );
+    }
+  }
+  if (handle === undefined) {
+    handle = await agents.create({
+      sessionId: `tui-${randomSessionSuffix()}`,
+      meta: { cwd },
+      agentOptions,
+    });
+  }
+
+  const agent = (handle as { agent?: unknown } | undefined)?.agent;
+  const sessionId = asAgentLike(agent)?.session.id;
+  const renderer = options.renderer ?? createRenderer();
+  const app = new App({
+    renderer,
+    agent,
+    ...(sessionId === undefined ? {} : { sessionId }),
+    boundary: () => readService<unknown>(ctx, "cBoundary"),
+    ...(config.approvalTimeoutMs === undefined
+      ? {}
+      : { approvalTimeoutMs: config.approvalTimeoutMs }),
+    ...(config.frameIntervalMs === undefined
+      ? {}
+      : { frameIntervalMs: config.frameIntervalMs }),
+  });
+
+  const unbinds: (() => void)[] = [];
+  unbinds.push(
+    onHostEvent(ctx, "session/event", (session, event) => {
+      app.onSessionEvent(session, event);
+    }),
+  );
+  unbinds.push(
+    onHostEvent(ctx, "agent/assistant-stream", (payload) => {
+      app.onAssistantFrame(payload);
+    }),
+  );
+  unbinds.push(
+    onHostEvent(ctx, "agent/status", (payload) => {
+      app.onAgentStatus(payload);
+    }),
+  );
+  // 审批应答链：waterfall 应答者（返回裁定词即裁定；无人应答由宿主 fail-closed）
+  unbinds.push(
+    onHostEvent(ctx, "approval/request", (request, next) =>
+      app.approvalAnswerer(
+        request,
+        next as () => Promise<
+          "allowed-once" | "rejected" | "cancelled" | "unavailable"
+        >,
+      ),
+    ),
+  );
+
+  app.start();
+  let disposed = false;
+  const dispose = (teardown?: { exit?: boolean }): void => {
+    if (disposed) return;
+    disposed = true;
+    for (const unbind of unbinds) unbind();
+    app.dispose(teardown);
+    const disposeHandle = (handle as AgentHandleFace | undefined)?.dispose;
+    if (typeof disposeHandle === "function") {
+      try {
+        void disposeHandle.call(handle);
+      } catch {
+        // 句柄已释放：收尾继续
+      }
+    }
+  };
+  return { app, dispose };
+}
+
+/** 尝试恢复会话；失败按告警降级（返回 undefined 交由调用方新建）。 */
+async function resumeSession(
+  agents: AgentsFace,
+  sessionId: string,
+  agentOptions: Record<string, unknown>,
+  warnOnce: (key: string, message: string) => void,
+): Promise<unknown> {
+  if (typeof agents.resume !== "function") {
+    warnOnce(
+      "resume-unavailable",
+      "宿主未暴露 agents.resume（无会话持久化），改为新建会话",
+    );
+    return undefined;
+  }
+  try {
+    return await agents.resume({ resumeSessionId: sessionId, agentOptions });
+  } catch (error) {
+    warnOnce(
+      `resume-failed:${sessionId}`,
+      `恢复会话 ${sessionId} 失败（${String(error)}），改为新建会话`,
+    );
+    return undefined;
+  }
+}
+
+/** `-c`：取最近一条会话 id（服务缺失 / 形状不符 / 抛错都回 undefined）。 */
+async function recentSessionId(ctx: unknown): Promise<string | undefined> {
+  const query = readService<SessionQueryFace>(ctx, "sessionQuery");
+  if (query === undefined || typeof query.list !== "function") {
+    return undefined;
+  }
+  try {
+    const records = await query.list();
+    for (const record of records) {
+      const id = record?.id;
+      if (typeof id === "string" && id !== "") return id;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+/** 新会话 id 后缀（不引入额外依赖：时间戳 + 随机串足够唯一）。 */
+function randomSessionSuffix(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * 宿主加载 bundle 时调用：装配 TUI；失败只告警（不 throw，避免掀翻宿主启动）。
+ */
+export async function apply(
+  ctx: unknown,
+  config?: TuiPluginConfig,
+): Promise<void> {
+  if (ctx === null || typeof ctx !== "object") {
+    process.stderr.write("[tui] warn: ctx 不可用，TUI 未启动\n");
+    return;
+  }
+  const warn = pickWarn(ctx, name);
+  try {
+    const assembly = await assemble({ ctx, config });
+    // 卸载不结束进程（exit:false）：HMR / 插件重载会先停掉本行再重建
+    if (!attachEffect(ctx, () => assembly.dispose({ exit: false }))) {
+      warn("ctx 无 effect：TUI 卸载钩子未登记（宿主停用时需自行调用 dispose）");
+    }
+  } catch (error) {
+    warn(`装配失败，TUI 未启动：${String(error)}`);
+  }
+}

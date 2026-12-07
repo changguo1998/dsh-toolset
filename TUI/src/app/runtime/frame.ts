@@ -1,0 +1,219 @@
+// TUI/src/app/runtime/frame.ts — 绘制节律与滚动（标脏 + 一 tick 一帧）
+//
+// `paint()` 只标脏并排一次微任务冲刷；同一 tick 内多次标脏合并成一帧，
+// `frameIntervalMs > 0` 时再按窗口末定时器压到目标帧率（事件洪峰不逐事件重绘）。
+//
+// 滚动按「段键 + 段内行」定位（与布局层的 `state.dialogueTop` / `activityTop` 同口径）：
+// 位置用内容段身份表达，内容增删不会让画面跳行。
+
+import type { Renderer, Size } from "../../renderer/index.ts";
+import {
+  buildFrame,
+  type FrameBuildOutput,
+  type FrameScrollReport,
+} from "../layout.ts";
+import { createLineTable, positionAt } from "../layout/pipeline/rows.ts";
+import type { AppState, StateAction } from "../state.ts";
+
+/** 回合区一页滚动的行数（会话区用帧回填的可视高的一半）。 */
+export const ACTIVITY_PAGE_LINES = 10;
+
+/** 绘制循环依赖。 */
+export interface FrameLoopOptions {
+  renderer: Renderer;
+  getState: () => AppState;
+  dispatch: (action: StateAction) => void;
+  /** 跨帧帧率上限（ms）；0 = 立即出帧（测试与默认） */
+  frameIntervalMs?: number | undefined;
+  now?: (() => number) | undefined;
+}
+
+/** 绘制循环。 */
+export interface FrameLoop {
+  /** 标脏并排一次冲刷（同一 tick 合并） */
+  paint(): void;
+  /** 同步出帧（首帧 / 测试） */
+  paintNow(): void;
+  /** 强制整帧重绘（Ctrl+L；绕过变化行优化） */
+  refresh(): void;
+  /** 会话区滚动：正 = 上滚看更早 */
+  scrollDialogue(delta: number): void;
+  /** 回合区滚动：正 = 上滚看更早 */
+  scrollActivity(delta: number): void;
+  /** 会话区翻页（PgUp / PgDn，半屏） */
+  pageDialogue(dir: 1 | -1): void;
+  /** 回合区翻页（PgUp / PgDn，固定行数） */
+  pageActivity(dir: 1 | -1): void;
+  dispose(): void;
+}
+
+export function createFrameLoop(options: FrameLoopOptions): FrameLoop {
+  const now = options.now ?? ((): number => Date.now());
+  const interval = options.frameIntervalMs ?? 0;
+  const report: FrameScrollReport = emptyReport();
+  let reportState: AppState | null = null;
+  let dirty = false;
+  let scheduled = false;
+  let frameTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastFrameAt = 0;
+  let disposed = false;
+
+  const clearFrameTimer = (): void => {
+    if (frameTimer !== null) {
+      clearTimeout(frameTimer);
+      frameTimer = null;
+    }
+  };
+
+  /** 出帧并回填滚动报表（零额外排版：与帧同一次 layout） */
+  const renderFrame = (): void => {
+    const size: Size = options.renderer.getSize();
+    const state = options.getState();
+    const out: FrameBuildOutput = {};
+    const rows = buildFrame(state, size, report, out);
+    reportState = state;
+    options.renderer.render(rows, out.sections, out.focus);
+  };
+
+  const flush = (): void => {
+    scheduled = false;
+    if (disposed || !dirty) return;
+    if (interval > 0) {
+      const wait = lastFrameAt + interval - now();
+      if (wait > 0) {
+        if (frameTimer === null) {
+          frameTimer = setTimeout(() => {
+            frameTimer = null;
+            flush();
+          }, wait);
+        }
+        return;
+      }
+    }
+    dirty = false;
+    renderFrame();
+    lastFrameAt = now();
+    if (dirty && !scheduled) {
+      scheduled = true;
+      queueMicrotask(flush);
+    }
+  };
+
+  /** 当前 state 的滚动报表：状态变了就地补算一次（与出帧同口径） */
+  const paneReport = (): FrameScrollReport => {
+    const state = options.getState();
+    if (reportState !== state) {
+      buildFrame(state, options.renderer.getSize(), report);
+      reportState = state;
+    }
+    return report;
+  };
+
+  const scrollDialogue = (delta: number): void => {
+    if (delta === 0) return;
+    const r = paneReport();
+    const max = Math.max(0, r.dialogueMaxScroll);
+    // 内容不足一屏：没有可滚动的行，保持跟随最新（不出假位置）
+    if (max <= 0) return;
+    const target = Math.min(Math.max(0, r.dialogueTopIdx - delta), max);
+    if (target >= max) {
+      options.dispatch({ type: "scroll-to-bottom" });
+      return;
+    }
+    options.dispatch({
+      type: "dialogue-scroll",
+      top: positionAt(
+        createLineTable(r.dialogueCounts),
+        r.dialogueKeys,
+        target,
+      ),
+      offset: Math.max(0, max - target),
+    });
+  };
+
+  const scrollActivity = (delta: number): void => {
+    if (delta === 0) return;
+    const r = paneReport();
+    const max = Math.max(0, r.activityMaxScroll);
+    if (max <= 0) return;
+    const top = Math.max(0, Math.min(r.activityTopIdx ?? 0, max));
+    const target = Math.min(Math.max(0, top - delta), max);
+    if (target >= max) {
+      options.dispatch({
+        type: "activity-scroll",
+        delta: 0,
+        top: null,
+        offset: 0,
+      });
+      return;
+    }
+    options.dispatch({
+      type: "activity-scroll",
+      delta: 0,
+      top: positionAt(
+        createLineTable(r.activityCounts ?? []),
+        r.activityKeys ?? [],
+        target,
+      ),
+      offset: max - target,
+    });
+  };
+
+  return {
+    paint(): void {
+      if (disposed) return;
+      dirty = true;
+      if (scheduled) return;
+      scheduled = true;
+      queueMicrotask(flush);
+    },
+    paintNow(): void {
+      if (disposed) return;
+      dirty = false;
+      clearFrameTimer();
+      renderFrame();
+      lastFrameAt = now();
+    },
+    refresh(): void {
+      if (disposed) return;
+      dirty = false;
+      clearFrameTimer();
+      const size = options.renderer.getSize();
+      const out: FrameBuildOutput = {};
+      const rows = buildFrame(options.getState(), size, report, out);
+      reportState = options.getState();
+      options.renderer.refresh(rows, out.sections, out.focus);
+      lastFrameAt = now();
+    },
+    scrollDialogue,
+    scrollActivity,
+    /** 会话区半屏翻页（PgUp / PgDn 的位移量；至少 1 行） */
+    pageDialogue(dir: 1 | -1): void {
+      const r = paneReport();
+      scrollDialogue(dir * Math.max(1, Math.floor(r.dialogueViewportH / 2)));
+    },
+    /** 回合区翻页（PgUp / PgDn：固定行数，回合区没有稳定可视高回填） */
+    pageActivity(dir: 1 | -1): void {
+      scrollActivity(dir * ACTIVITY_PAGE_LINES);
+    },
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      dirty = false;
+      clearFrameTimer();
+    },
+  };
+}
+
+function emptyReport(): FrameScrollReport {
+  return {
+    dialogueMaxScroll: 0,
+    activityMaxScroll: 0,
+    dialogueTotal: 0,
+    dialogueCounts: [],
+    dialogueKeys: [],
+    dialogueTopIdx: 0,
+    dialogueViewportH: 0,
+    dialogueUserRows: [],
+  };
+}

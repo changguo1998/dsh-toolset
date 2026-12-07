@@ -1,0 +1,368 @@
+// TUI/src/app/runtime/events.ts — 事件桥：`DshEvent` → 状态 action + 流水线块交付
+//
+// 两条出口各管一件事：
+//   - 状态 action：回合/步骤/工具/用量/面板等**状态事实**（纯 reducer 消费）；
+//   - 块交付（`BlockDelivery`）：会话区与回合区的**内容**（节缓存是唯一渲染来源）。
+// 内容只走块交付，不再写本地缓冲，避免同一段文字出现两次。
+
+import type { DshEvent } from "../adapter/types/events.ts";
+import type { BlockDelivery } from "../layout/pipeline/types.ts";
+import type { StateAction } from "../state.ts";
+
+/** 事件作用域（交付归属；`turn = 0` 表示尚未收到回合边界）。 */
+export interface EventScope {
+  turn: number;
+  step: number;
+}
+
+/** 一次事件的两个出口 + 归一化后的作用域。 */
+export interface EventPlan {
+  actions: StateAction[];
+  deliveries: BlockDelivery[];
+  scope: EventScope;
+}
+
+/** `planEvent` 的附加参数（由桥侧维护的块身份与兜底 id）。 */
+export interface EventPlanOptions {
+  /** 正文块身份（同块增量续写；换块才递增） */
+  assistantIndex?: number | undefined;
+  /** 思考块身份（与正文分开成条） */
+  reasoningIndex?: number | undefined;
+  /** 工具调用缺 `callId` 时的兜底配对键 */
+  callIdFallback?: string | undefined;
+  /** 审批超时时刻（`approval` 事件用；缺省不显示倒计时） */
+  approvalDeadline?: number | undefined;
+}
+
+/** 内容类事件在作用域未知时的判据：`turn = 0` 的交付会开出 0/0 假节，直接丢弃。 */
+function scoped(scope: EventScope): boolean {
+  return scope.turn > 0;
+}
+
+/**
+ * 单个归一化事件 → 状态 action 与块交付（纯函数，便于逐事件断言）。
+ */
+export function planEvent(
+  event: DshEvent,
+  scope: EventScope,
+  now: number,
+  options: EventPlanOptions = {},
+): EventPlan {
+  const next: EventScope = { ...scope };
+  const actions: StateAction[] = [];
+  const deliveries: BlockDelivery[] = [];
+  switch (event.type) {
+    case "turn-start": {
+      if (event.turn !== undefined) next.turn = event.turn;
+      next.step = 0;
+      actions.push({
+        type: "turn-begin",
+        clearActivity: false,
+        time: now,
+        ...(event.turn === undefined ? {} : { turn: event.turn }),
+      });
+      actions.push({ type: "input-status", status: "running" });
+      if (event.turn !== undefined) {
+        deliveries.push({ kind: "turn-start", turn: event.turn, time: now });
+      }
+      break;
+    }
+    case "turn-end": {
+      actions.push(
+        event.reason === undefined
+          ? { type: "turn-end" }
+          : { type: "turn-end", reason: event.reason },
+      );
+      if (scoped(next)) {
+        deliveries.push({
+          kind: "finalize",
+          turn: next.turn,
+          step: next.step,
+        });
+        deliveries.push({
+          kind: "turn-end",
+          turn: next.turn,
+          step: next.step,
+          ...(event.reason === undefined ? {} : { reason: event.reason }),
+        });
+      }
+      break;
+    }
+    case "step": {
+      next.turn = event.turn;
+      next.step = event.step;
+      actions.push({
+        type: "step",
+        sessionId: event.sessionId,
+        turn: event.turn,
+        step: event.step,
+        phase: event.phase,
+        ...(event.time === undefined ? {} : { time: event.time }),
+      });
+      if (event.phase === "start") {
+        deliveries.push({
+          kind: "step-start",
+          turn: event.turn,
+          step: event.step,
+          ...(event.time === undefined ? {} : { time: event.time }),
+        });
+      }
+      break;
+    }
+    case "tool-call": {
+      if (!scoped(next)) break;
+      deliveries.push({
+        kind: "tool-call",
+        turn: next.turn,
+        step: next.step,
+        callId:
+          event.callId ??
+          options.callIdFallback ??
+          `call:${next.turn}:${next.step}:${event.name}`,
+        name: event.name,
+        args: event.summary,
+        full: true,
+      });
+      break;
+    }
+    case "tool-result": {
+      if (!scoped(next)) break;
+      deliveries.push({
+        kind: "tool-result",
+        turn: next.turn,
+        step: next.step,
+        ok: event.ok,
+        detail: event.detail,
+        ...(event.meta === undefined ? {} : { meta: event.meta }),
+      });
+      break;
+    }
+    case "stream": {
+      actions.push({ type: "append", text: event.text, time: now });
+      if (!scoped(next)) break;
+      deliveries.push({
+        kind: "text",
+        turn: next.turn,
+        step: next.step,
+        index: options.assistantIndex ?? 0,
+        source: "assistant",
+        text: event.text,
+      });
+      break;
+    }
+    case "thinking": {
+      actions.push({ type: "thinking", text: event.text, time: now });
+      if (!scoped(next)) break;
+      deliveries.push({
+        kind: "text",
+        turn: next.turn,
+        step: next.step,
+        index: options.reasoningIndex ?? 0,
+        source: "reasoning",
+        text: event.text,
+      });
+      break;
+    }
+    case "notice": {
+      actions.push({
+        type: "notice",
+        text: event.text,
+        ...(event.tone === undefined ? {} : { tone: event.tone }),
+        ...(event.error === undefined ? {} : { error: event.error }),
+      });
+      deliveries.push({
+        kind: "notice",
+        text: event.text,
+        ...(event.tone === undefined ? {} : { tone: event.tone }),
+      });
+      break;
+    }
+    case "agent-status": {
+      actions.push({ type: "agent-status", status: event.status });
+      break;
+    }
+    case "session-title": {
+      actions.push({
+        type: "session-identify",
+        id: event.sessionId,
+        title: event.title,
+      });
+      break;
+    }
+    case "goal-change": {
+      if (event.operation === "clear") {
+        actions.push({
+          type: "goal-change",
+          sessionId: event.sessionId,
+          operation: "clear",
+          cleared: event.cleared,
+          ...(event.clearedAt === undefined
+            ? {}
+            : { clearedAt: event.clearedAt }),
+        });
+      } else {
+        actions.push({
+          type: "goal-change",
+          sessionId: event.sessionId,
+          operation: event.operation,
+          goal: event.goal,
+          ...(event.roundsStarted === undefined
+            ? {}
+            : { roundsStarted: event.roundsStarted }),
+          ...(event.createdAt === undefined
+            ? {}
+            : { createdAt: event.createdAt }),
+          ...(event.updatedAt === undefined
+            ? {}
+            : { updatedAt: event.updatedAt }),
+        });
+      }
+      break;
+    }
+    case "todo-write": {
+      actions.push({
+        type: "todo-write",
+        sessionId: event.sessionId,
+        todos: event.todos,
+      });
+      break;
+    }
+    case "mode": {
+      actions.push({
+        type: "mode",
+        sessionId: event.sessionId,
+        kind: event.kind,
+        value: event.value,
+      });
+      break;
+    }
+    case "compaction": {
+      actions.push({
+        type: "compaction",
+        phase: event.phase,
+        ...(event.sessionId === undefined
+          ? {}
+          : { sessionId: event.sessionId }),
+      });
+      break;
+    }
+    case "usage": {
+      actions.push({
+        type: "usage",
+        sessionId: event.sessionId,
+        input: event.input,
+        output: event.output,
+        cacheRead: event.cacheRead,
+        ...(event.contextWindow === undefined
+          ? {}
+          : { contextWindow: event.contextWindow }),
+      });
+      break;
+    }
+    case "performance": {
+      actions.push({
+        type: "performance",
+        sessionId: event.sessionId,
+        turn: event.turn,
+        step: event.step,
+        ...(event.ttfbMs === undefined ? {} : { ttfbMs: event.ttfbMs }),
+        ...(event.avgTokensPerSec === undefined
+          ? {}
+          : { avgTokensPerSec: event.avgTokensPerSec }),
+        streamed: event.streamed,
+      });
+      break;
+    }
+    case "approval": {
+      actions.push({
+        type: "approval",
+        approval: { id: event.id, prompt: event.prompt },
+        ...(options.approvalDeadline === undefined
+          ? {}
+          : { deadline: options.approvalDeadline }),
+      });
+      break;
+    }
+    case "approval-closed": {
+      actions.push({ type: "approval", approval: null });
+      actions.push({
+        type: "notice",
+        text:
+          event.reason === "timeout"
+            ? "审批已超时（按拒绝处理）"
+            : "审批已失效（请求被取消）",
+        tone: "warn",
+      });
+      break;
+    }
+    default:
+      break;
+  }
+  return { actions, deliveries, scope: next };
+}
+
+/** 事件桥选项。 */
+export interface EventBridgeOptions {
+  dispatch: (action: StateAction) => void;
+  /** 节缓存交付入口（App 侧写入 `state.pipeline`） */
+  applyDelivery: (delivery: BlockDelivery) => void;
+  now?: (() => number) | undefined;
+  /** 审批超时时长（`approval` 事件的倒计时起点 = 收到时刻 + 它） */
+  approvalTimeoutMs?: number | undefined;
+}
+
+/** 事件桥：持有作用域与块身份，把事件展开成两条出口。 */
+export interface EventBridge {
+  onEvent(event: DshEvent): void;
+  /** 用户提交（本地预测回合号）：开新回合 + 用户块交付 + 状态事实。 */
+  onUserSubmit(text: string): void;
+  readonly scope: { readonly turn: number; readonly step: number };
+}
+
+export function createEventBridge(options: EventBridgeOptions): EventBridge {
+  const now = options.now ?? ((): number => Date.now());
+  let scope: EventScope = { turn: 0, step: 0 };
+  let assistantIndex = 0;
+  let reasoningIndex = 0;
+  let callSeq = 0;
+
+  const apply = (plan: EventPlan): void => {
+    for (const delivery of plan.deliveries) options.applyDelivery(delivery);
+    for (const action of plan.actions) options.dispatch(action);
+    scope = plan.scope;
+  };
+
+  return {
+    get scope(): { readonly turn: number; readonly step: number } {
+      return scope;
+    },
+    onEvent(event: DshEvent): void {
+      if (event.type === "step" && event.phase === "start") {
+        assistantIndex = 0;
+        reasoningIndex = 0;
+      }
+      if (event.type === "tool-call") assistantIndex += 1;
+      const plan = planEvent(event, scope, now(), {
+        assistantIndex,
+        reasoningIndex,
+        callIdFallback: `call-${callSeq++}`,
+        ...(options.approvalTimeoutMs === undefined
+          ? {}
+          : { approvalDeadline: now() + options.approvalTimeoutMs }),
+      });
+      apply(plan);
+    },
+    onUserSubmit(text: string): void {
+      const time = now();
+      const turn = scope.turn + 1;
+      scope = { turn, step: 0 };
+      assistantIndex = 0;
+      reasoningIndex = 0;
+      options.applyDelivery({ kind: "turn-start", turn, time });
+      options.applyDelivery({ kind: "user", turn, step: 0, text });
+      options.dispatch({ type: "turn-begin", clearActivity: true, time, turn });
+      options.dispatch({ type: "user-line", text });
+      options.dispatch({ type: "input-status", status: "running" });
+    },
+  };
+}
