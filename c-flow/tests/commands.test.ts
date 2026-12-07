@@ -277,6 +277,25 @@ test("缺 cCommand: 告警一次, ready 后重登记五个命令", () => {
   );
 });
 
+/** 命令优先用 c-command 透传的会话 id, 没有时退回最近一次认到的会话。 */
+test("命令优先用透传的会话 id", async () => {
+  const app = makeApp();
+  await app.service.decompose({ mode: "free", sessionId: "s-typed" });
+  await app.service.decompose({ mode: "free", sessionId: app.sessionId });
+  const typed = (await app.command?.call(TASK_COMMAND, {}, [], "s-typed")) as {
+    kind: string;
+    text: string;
+  };
+  assert.equal(typed.kind, "success");
+  assert.match(typed.text, /会话：s-typed/u);
+  const fallback = (await app.command?.call(TASK_COMMAND)) as {
+    kind: string;
+    text: string;
+  };
+  assert.equal(fallback.kind, "success");
+  assert.match(fallback.text, new RegExp(`会话：${app.sessionId}`, "u"));
+});
+
 test("命令声明不套信封: 回执只有 kind 与 text", () => {
   const specs = buildCommandSpecs({
     currentSessionId: () => "s-root",

@@ -391,11 +391,12 @@ export class FakeCommand {
     return this.specs.find((spec) => spec.name === name);
   }
 
-  /** 调一次命令（`path` 为子命令路径, 缺省空数组）。 */
+  /** 调一次命令（`path` 为子命令路径, 缺省空数组; `sessionId` 模拟 c-command 透传）。 */
   async call(
     name: string,
     params: Readonly<Record<string, string | number | boolean>> = {},
     path: readonly string[] = [],
+    sessionId?: string,
   ): Promise<unknown> {
     const spec = this.find(name);
     assert.ok(spec !== undefined, `命令 ${name} 未登记`);
@@ -406,7 +407,11 @@ export class FakeCommand {
       target = child;
     }
     assert.ok(target.execute !== undefined, `命令 ${name} 没有执行回调`);
-    return await target.execute({ path, params });
+    return await target.execute({
+      path,
+      params,
+      ...(sessionId === undefined ? {} : { sessionId }),
+    });
   }
 }
 

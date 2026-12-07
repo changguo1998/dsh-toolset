@@ -11,7 +11,7 @@
 
 import { Catalog } from "./catalog.ts";
 import { filterCompletions, projectCompletions } from "./completions.ts";
-import { attachToHost, createDiagnostics } from "./host.ts";
+import { attachToHost, createDiagnostics, sessionIdOf } from "./host.ts";
 import type { HostCommandInvocation } from "./host.ts";
 import {
   firstCommandWords,
@@ -53,6 +53,7 @@ export type {
   HostCommandDefinition,
   HostCommandInvocation,
   HostCommands,
+  sessionIdOf,
 } from "./host.ts";
 export { SpecError } from "./spec.ts";
 
@@ -95,11 +96,13 @@ function createHandler(
     const outcome = matchRoute(spec, words);
     if (!outcome.ok)
       return withNotes(outcome.receipt, restSegments, line.truncated);
+    const sessionId = sessionIdOf(invocation.agent);
     const receipt = await dispatchCommand(outcome.node, {
       path: outcome.path,
       params: outcome.params,
       rawInput: invocation.rawInput,
       attachments: invocation.attachments ?? [],
+      ...(sessionId === undefined ? {} : { sessionId }),
     });
     return withNotes(receipt, restSegments, line.truncated);
   };

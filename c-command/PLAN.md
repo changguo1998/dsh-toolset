@@ -26,7 +26,7 @@
 数据结构：
 
 1. `CommandSpec`：`name` / `description` / `params?` / `subcommands?`（同型递归）/ `execute?` / `validate?` / `definitionId?` / `attachments?` / `recordInput?`。
-2. `ParamSpec`：`name` / `type`（string / number / boolean）/ `required?` / `enum?` / `hint?` / `flag?`（true 时以 `--name` 给出，缺省按声明顺序作位置参数，对应 5.0.3 的 `--level G|P|S` 写法）；`RouteInput`（回调入参）为 `path` 子命令名数组 / `params` 归约后的具名参数 / `rawInput` 宿主原文 / `attachments` 原样透传；回执只用宿主 `CommandResult`（`success` 可带 `text`，`error` 必带 `text`），本包只补文案不改形状。
+2. `ParamSpec`：`name` / `type`（string / number / boolean）/ `required?` / `enum?` / `hint?` / `flag?`（true 时以 `--name` 给出，缺省按声明顺序作位置参数，对应 5.0.3 的 `--level G|P|S` 写法）；`RouteInput`（回调入参）为 `path` 子命令名数组 / `params` 归约后的具名参数 / `rawInput` 宿主原文 / `attachments` 原样透传 / `sessionId`（取自宿主 `CommandInvocation.agent.session.id`，取不到时省略）；回执只用宿主 `CommandResult`（`success` 可带 `text`，`error` 必带 `text`），本包只补文案不改形状。
 
 存续与缓存：
 

@@ -18,6 +18,17 @@ export interface HostCommandInvocation {
   readonly attachments?: readonly unknown[];
   /** 调用方持有的取消信号。 */
   readonly signal?: AbortSignal;
+  /** 目标 agent（宿主 `Agent`；只用来取会话 id）。 */
+  readonly agent?: unknown;
+}
+
+/** 从宿主 agent 上取会话 id（`agent.session.id`）；取不到即 `undefined`。 */
+export function sessionIdOf(agent: unknown): string | undefined {
+  if (agent === null || typeof agent !== "object") return undefined;
+  const session = (agent as Record<string, unknown>)["session"];
+  if (session === null || typeof session !== "object") return undefined;
+  const id = (session as Record<string, unknown>)["id"];
+  return typeof id === "string" && id.length > 0 ? id : undefined;
 }
 
 /** 宿主命令定义（与宿主 `CommandDefinition` 同形，只写本包用到的字段）。 */

@@ -39,7 +39,7 @@ const dispose = cCommand.register({
 });
 ```
 
-回调入参是 `RouteInput`（`path` 命中的子命令名数组 / `params` 归约后的具名参数 / `rawInput` 宿主原文 / `attachments` 原样透传）；返回值是宿主 `CommandResult`（`success` 可带 `text`，`error` 必带 `text`），返回 `undefined` 按 `{ kind: "success" }` 处理。`validate` 返回 `true` / `undefined` 为通过，`false` 或字符串为未通过（字符串即回执文案），未通过不再调 `execute`。
+回调入参是 `RouteInput`（`path` 命中的子命令名数组 / `params` 归约后的具名参数 / `rawInput` 宿主原文 / `attachments` 原样透传 / `sessionId` 目标会话 id，取自宿主 invocation 的 agent，宿主未给时省略）；返回值是宿主 `CommandResult`（`success` 可带 `text`，`error` 必带 `text`），返回 `undefined` 按 `{ kind: "success" }` 处理。`validate` 返回 `true` / `undefined` 为通过，`false` 或字符串为未通过（字符串即回执文案），未通过不再调 `execute`。
 
 ## 配置
 

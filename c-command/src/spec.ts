@@ -46,6 +46,8 @@ export interface RouteInput {
   readonly rawInput: string;
   /** 宿主透传的附件块，原样交给声明方处理。 */
   readonly attachments: readonly unknown[];
+  /** 目标会话 id（取自宿主 invocation 的 agent；宿主未给时省略）。 */
+  readonly sessionId?: string | undefined;
 }
 
 /** 执行回调返回值；`undefined` 按 `{ kind: "success" }` 处理。 */

@@ -348,6 +348,35 @@ test("真实 c-parse 联调：structure 返回词段后路由一条三级命令"
   assert.equal(executed, 1);
 });
 
+test("回调入参带会话 id：宿主 agent 上有 session.id 时透传", async () => {
+  const { ctx, captured } = fakeCtx();
+  ctx["cParse"] = fakeParser();
+  apply(ctx);
+  const service = (ctx["get"] as (name: string) => unknown)(
+    "cCommand",
+  ) as CCommand;
+  const seen: RouteInput[] = [];
+  service.register(threeLevelSpec((input) => seen.push(input)));
+  await captured[0]?.handler({
+    rawInput: " search deep kw",
+    agent: { session: { id: "s-1" } },
+  });
+  assert.equal(seen[0]?.sessionId, "s-1");
+});
+
+test("回调入参不带会话 id：宿主 agent 缺 session 时省略该字段", async () => {
+  const { ctx, captured } = fakeCtx();
+  ctx["cParse"] = fakeParser();
+  apply(ctx);
+  const service = (ctx["get"] as (name: string) => unknown)(
+    "cCommand",
+  ) as CCommand;
+  const seen: RouteInput[] = [];
+  service.register(threeLevelSpec((input) => seen.push(input)));
+  await captured[0]?.handler({ rawInput: " search deep kw", agent: {} });
+  assert.equal("sessionId" in (seen[0] ?? {}), false);
+});
+
 test("服务面可注入目录直接构造（补全读口不依赖解析）", () => {
   const { ctx } = fakeCtx();
   const service = new CCommandService(new Catalog(), ctx, {

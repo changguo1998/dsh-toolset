@@ -1,9 +1,8 @@
 /**
- * c-flow 任务清单用例: 三段机械拼装、记号取值、逐字同文本与保持位刷新。
+ * c-flow 任务清单用例: 只拼当前任务、记号取值、逐字同文本与保持位刷新。
  *
- * 覆盖: `buildChecklist` 的三段（当前节点 + 执行规划条目 + 未完成节点列表）与 `○` / `△` /
- *   `✗` / `□` / `▶` 记号, 同树同文本; `refreshChecklist` 写 `memorize("c-flow", 清单)`、
- *   无树写空串撤销、写入失败只告警不抛。
+ * 覆盖: `buildChecklist` 只写当前节点与执行规划条目（不下发完整任务树）, 同树同文本;
+ *   `refreshChecklist` 写 `memorize("c-flow", 清单)`、无树写空串撤销、写入失败只告警不抛。
  */
 
 import assert from "node:assert/strict";
@@ -83,20 +82,16 @@ function sampleTree(): {
   };
 }
 
-test("三段拼装: 当前节点 + 执行规划编号 + 未完成节点列表", () => {
+test("只拼当前任务: 当前节点 + 执行规划编号", () => {
   const text = buildChecklist(sampleTree());
   const lines = text.split("\n");
-  assert.equal(lines[0], "任务清单（根 root，模式 free）");
+  assert.equal(lines[0], "当前任务（根 root，模式 free）");
   assert.equal(lines[1], "当前节点 root（阶段 plan）: 把流程包实现完");
   assert.equal(lines[2], "执行规划:");
   assert.equal(lines[3], "  1. 读完三份文档");
   assert.equal(lines[4], "  2. 实现推进与验收");
-  assert.equal(lines[5], "未完成节点:");
-  assert.equal(lines[6], "  ▶ ○ root 把流程包实现完");
-  assert.equal(lines[7], "  △ root/a1 实现存续层");
-  assert.equal(lines[8], "  ✗ root/a2 实现工具面");
-  assert.equal(lines[9], "  □ root/a3 真机联调");
-  assert.equal(lines.length, 10);
+  assert.equal(lines.length, 5);
+  assert.ok(!text.includes("未完成节点"));
 });
 
 test("同一棵树逐字同文本（不依赖时间与计数器）", () => {
@@ -113,16 +108,16 @@ test("记号取值: ○ 未验收 / △ 打回中 / ✗ 失败 / □ 阻塞 / �
   assert.equal(statusMark({ ...CHILD, status: "done" }), "✓");
 });
 
-test("当前节点前移后清单换节点与记号", () => {
+test("当前节点前移后清单只换当前任务", () => {
   const tree = sampleTree();
   const moved: FlowMeta = { ...tree.meta, currentNodeId: "root/a1" };
   const text = buildChecklist({ meta: moved, nodes: tree.nodes });
   assert.equal(text.split("\n")[1], "当前节点 root/a1: 实现存续层");
-  assert.ok(text.includes("  ▶ △ root/a1 实现存续层"));
-  assert.ok(!text.includes("▶ ○ root"));
+  assert.ok(text.includes("  1. 写 store.ts"));
+  assert.ok(!text.includes("把流程包实现完"));
 });
 
-test("无执行规划时写「无」, 全部通过时写「无（全部已通过）」", () => {
+test("无执行规划时写「无」, 全部通过时仍只写当前任务", () => {
   const emptyPlan: FlowNode = { ...ROOT, plan: [] };
   const done: FlowNode = { ...emptyPlan, status: "done" };
   const text = buildChecklist({
@@ -130,7 +125,8 @@ test("无执行规划时写「无」, 全部通过时写「无（全部已通过
     nodes: [done],
   });
   assert.ok(text.includes("执行规划: 无"));
-  assert.ok(text.includes("未完成节点: 无（全部已通过）"));
+  assert.ok(!text.includes("未完成节点"));
+  assert.equal(text.split("\n").length, 3);
 });
 
 test("无阶段归属时当前节点行不写阶段", () => {

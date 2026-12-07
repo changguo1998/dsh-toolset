@@ -55,6 +55,8 @@ export interface CommandInput {
   readonly path: readonly string[];
   /** 归约后的具名参数。 */
   readonly params: CommandParams;
+  /** 目标会话 id（c-command 透传；没有时退回「最近一次认到的会话」）。 */
+  readonly sessionId?: string | undefined;
 }
 
 /** 命令声明里本包用到的字段（与 `c-command` 的 `CommandSpec` 兼容的自持类型）。 */
@@ -191,19 +193,21 @@ function wantsJson(params: CommandParams): boolean {
 /** 统一收口: 取会话、跑动作、按 `--json` 决定回执文本; 异常转错误回执。 */
 async function runWithSession(
   api: FlowCommandApi,
-  params: CommandParams,
+  input: CommandInput,
   action: (sessionId: string) => Promise<{
     readonly text: string;
     readonly json: unknown;
   }>,
 ): Promise<FlowCommandResult> {
-  const sessionId = api.currentSessionId();
+  const sessionId = input.sessionId ?? api.currentSessionId();
   if (sessionId === undefined) return { kind: "error", text: NO_SESSION_TEXT };
   try {
     const outcome = await action(sessionId);
     return {
       kind: "success",
-      text: wantsJson(params) ? JSON.stringify(outcome.json) : outcome.text,
+      text: wantsJson(input.params)
+        ? JSON.stringify(outcome.json)
+        : outcome.text,
     };
   } catch (error) {
     return { kind: "error", text: `c-flow: ${String(error)}` };
@@ -233,7 +237,7 @@ export function buildCommandSpecs(
             JSON_PARAM,
           ],
           execute: (input) =>
-            runWithSession(api, input.params, async (sessionId) => {
+            runWithSession(api, input, async (sessionId) => {
               const nodeId = input.params[ROLLBACK_PARAM];
               if (typeof nodeId !== "string" || nodeId.length === 0) {
                 throw new TypeError(`flow rollback 需要节点 id`);
@@ -260,7 +264,7 @@ export function buildCommandSpecs(
         JSON_PARAM,
       ],
       execute: (input) =>
-        runWithSession(api, input.params, async (sessionId) => {
+        runWithSession(api, input, async (sessionId) => {
           const mode = input.params["mode"];
           if (typeof mode !== "string" || mode.length === 0) {
             throw new TypeError(`switch 需要模式名`);
@@ -277,7 +281,7 @@ export function buildCommandSpecs(
       description: "只读任务树与推进状态",
       params: [JSON_PARAM],
       execute: (input) =>
-        runWithSession(api, input.params, async (sessionId) => {
+        runWithSession(api, input, async (sessionId) => {
           const status = await api.status(sessionId);
           return { text: taskText(status), json: status };
         }),
@@ -287,7 +291,7 @@ export function buildCommandSpecs(
       description: "只读当前节点目标",
       params: [JSON_PARAM],
       execute: (input) =>
-        runWithSession(api, input.params, async (sessionId) => {
+        runWithSession(api, input, async (sessionId) => {
           const status = await api.status(sessionId);
           return {
             text: goalText(status),
@@ -304,7 +308,7 @@ export function buildCommandSpecs(
       description: "只读当前节点循环状态（推进是否在跑、重试计数、暂停状态）",
       params: [JSON_PARAM],
       execute: (input) =>
-        runWithSession(api, input.params, async (sessionId) => {
+        runWithSession(api, input, async (sessionId) => {
           const status = await api.status(sessionId);
           return { text: loopViewText(status), json: status.loop };
         }),

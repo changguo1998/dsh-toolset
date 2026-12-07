@@ -35,17 +35,11 @@ export function statusMark(node: FlowNode): string {
   }
 }
 
-/** 当前节点在清单里标 `▶`。 */
-function nodeLine(node: FlowNode, currentId: string): string {
-  const marker = node.id === currentId ? "▶ " : "";
-  return `  ${marker}${statusMark(node)} ${node.id} ${node.goal}`;
-}
-
 /**
- * 拼装清单（三段）。
+ * 拼装清单：只保留「当前任务」的描述（当前节点目标与执行规划）。
  *
- * 顺序口径: 当前节点在前、未完成节点在后, 便于 c-memory 超长截断时先丢尾部标题
- * （批次 4 决策 24）。拼装只依赖树与节点状态, 不依赖时间与计数器。
+ * 口径（用户 2026-12-07）：保持位只放当步要做的事, 不下发完整任务树; 整棵树的进度由
+ * `cFlow.status` 提供。拼装只依赖树与当前节点, 不依赖时间与计数器。
  */
 export function buildChecklist(tree: FlowTree): string {
   const { meta, nodes } = tree;
@@ -53,7 +47,7 @@ export function buildChecklist(tree: FlowTree): string {
   const current =
     ordered.find((node) => node.id === meta.currentNodeId) ?? ordered[0];
   const lines: string[] = [];
-  lines.push(`任务清单（根 ${meta.rootId}，模式 ${modeLabel(tree)}）`);
+  lines.push(`当前任务（根 ${meta.rootId}，模式 ${modeLabel(tree)}）`);
   if (current === undefined) {
     lines.push("当前节点: 无（树为空）");
   } else {
@@ -68,13 +62,6 @@ export function buildChecklist(tree: FlowTree): string {
         lines.push(`  ${index + 1}. ${item}`);
       });
     }
-  }
-  const pending = ordered.filter((node) => node.status !== "done");
-  if (pending.length === 0) {
-    lines.push("未完成节点: 无（全部已通过）");
-  } else {
-    lines.push("未完成节点:");
-    for (const node of pending) lines.push(nodeLine(node, meta.currentNodeId));
   }
   return lines.join("\n");
 }
