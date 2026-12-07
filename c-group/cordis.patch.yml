@@ -1,0 +1,7 @@
+# c-group 插件的 dsh bundle 声明。
+# dsh 宿主按 package.json 的 dsh.bundle.patch 加载本文件，把本包装进进程内。
+# 实现态: 条目不带 config 键; 要改等待上限时在 profile 用户 patch 里按 id 追加
+# `config: { instructTimeoutMs: <毫秒> }`（缺省 60000, 见本包 README 配置键一节）。
+- insert:
+    - id: c-group
+      name: '@dsh-toolset/c-group'

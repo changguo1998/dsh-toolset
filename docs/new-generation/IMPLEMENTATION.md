@@ -44,7 +44,7 @@
 | 1    | 底座甲     | c-sync / c-boundary / c-cascade / c-command / c-path / c-parse | 宿主与外部依赖(Redis / tree-sitter); c-command→c-parse(同层)                                                                                       |
 | 2    | 底座乙     | c-memory / c-tool / c-spawn                                    | c-memory→c-path; c-tool→c-boundary + c-memory(调用期); c-spawn→c-sync + herdr                                                                      |
 | 3    | 组合与执行 | c-channel / c-guide / c-constrain / c-push / c-run             | c-channel→c-sync; c-guide→c-cascade + c-memory; c-constrain→c-boundary; c-push→c-sync + c-cascade; c-run→c-parse + c-boundary + c-path             |
-| 4    | 流程       | c-flow                                                         | c-push + c-cascade + c-guide + c-run + c-memory + c-boundary; 宿主 subagents / workflowEngine                                                |
+| 4    | 流程       | c-flow                                                         | c-push + c-cascade + c-guide + c-run + c-memory + c-boundary; 宿主 subagents / workflowEngine                                                      |
 | 5    | 固定模式   | c-flow-plan / c-flow-pipeline8                                 | c-flow                                                                                                                                             |
 | 6    | 工具面     | c-file / c-group                                               | c-file→c-parse; c-group→c-sync + c-channel + c-spawn                                                                                               |
 | 7    | 业务级     | preference-analysis(骨架) / TUI                                | preference-analysis→c-cascade + c-memory + 宿主 subagent; TUI→c-sync + c-memory + c-channel + c-guide + c-command + c-boundary + c-flow + 宿主事件 |
@@ -434,18 +434,19 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
    - 种类(可选): symbols / sections / outline; 缺省按内容选择。
    - 返回: 结构树; outline 由 c-file 在符号树与节树上组合, 不要求 c-parse 新增种类。
 7. `c_file_search`: 搜索代码或文档位置。
-   - 路径(可选): 搜索根; 缺省当前工作目录。
-   - 匹配模式: 语法模式或 YAML 规则。
+   - 路径(可选): 搜索根; 缺省取会话项目目录(cPath.projectCwd), 取不到回退进程工作目录。
+   - 匹配模式: 字面量或正则; 以 `symbols:` / `sections:` 前缀时改为结构检索(等同于给 `kind`)。
+   - 种类(可选): text / symbols / sections; 缺省按匹配模式判断。
    - 语言(可选): 指定语言; 缺省自动识别。
    - 条数(可选): 命中上限。
-   - 返回: 命中位置。
+   - 返回: 命中位置(结构化: path 与起止行列; 文本渲染成 path:起行-止行)。
 8. `c_file_refs`: 查询引用位置。
-   - 目标种类(可选): 符号 / 文档 / 锚点; 缺省符号。
+   - 目标种类(可选): 符号 / 文档 / 锚点; 缺省符号; 本期只支持符号, 文档与锚点回 unsupported-target。
    - 符号名(可选): 目标种类为符号时必填。
-   - 文档路径与锚点(可选): 目标种类为文档 / 锚点时填。
+   - 文档路径与锚点(可选): 目标种类为文档 / 锚点时填; 本期不接受, 待参数口径定稿后补。
    - 路径(可选): 限定文件或目录。
    - 传递闭包(可选): 是否取传递闭包。
-   - 返回: 入边与传递闭包。
+   - 返回: 入边(按文件分组); 传递闭包按固定层数上限展开。
 9. `c_flow_run`: 运行流程。
    - 动作: 必填, 取 new / continue / pause。
    - 返回: 根节点与推进状态; new 只建自由根(`PACKAGES.md` 的“new 单独建根”即此), 固定模式用 `c_flow_decompose` 的模式参数起根。
@@ -790,16 +791,16 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 服务: 无
   - 模型: `c_file_structure` 理解语义 / `c_file_search` 搜索语义 / `c_file_refs` 引用查询
   - 库: 无
-  - 宿主包装: `read` 读原文(补行锚点) / `edit` 改写(整批原子)
+  - 宿主包装: 无(本包只读, 不包装宿主 `read` / `edit`)
   - slash 命令: 无
 - 落地要点:
-  1. 三个模型工具: `c_file_structure`(符号树 / 节树 / 大纲)、`c_file_search`(语法模式或 YAML 规则找位置)、`c_file_refs`(入边与传递闭包), 都经 c-parse。
-  2. 读原文与改写沿用宿主原名 `read` / `edit`, 补行锚点与整批原子, 不新增工具名。
+  1. 三个只读模型工具: `c_file_structure`(符号树 / 节树 / 大纲)、`c_file_search`(字面量 / 正则文本检索, 或以 `symbols:` / `sections:` 前缀做结构检索)、`c_file_refs`(按符号取入边, 可选传递闭包; 文档 / 锚点目标本期回 `unsupported-target`), 都经 c-parse 现算, 不建索引。
+  2. 不包装宿主 `read` / `edit`: 包装的目的本是补行锚点与整批原子, 哈希锚定取消后包装没有理由(批次 6 定稿)。
   3. 语言与格式由内部按扩展名与内容识别, 不按语言或格式拆包。
   4. 不做文件级增删移动(归 bash)。
-- 依赖: c-parse; c-tool(工具登记)。
+- 依赖: c-parse; c-tool(工具登记); c-path(搜索缺省根取 `projectCwd`)。
 - 参考: 现状 `ast-tools` / `md-logic` / `code-map` / `fs-digest` / `hash-edit`。
-- 完成判据: 三类工具在 ts / md / py 上返回可用结果; `read` / `edit` 行为与宿主一致且多出锚点; 大批改动一次原子生效。
+- 完成判据: 三类工具在 ts / md / py 上返回可用结果; 位置口径结构化且文本渲染为 `path:起行-止行`; 搜索与引用按上限截断并置 `truncated`。
 
 ### 5.15 c-flow(流程控制)
 
@@ -872,6 +873,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   2. 组与连接: 建组、加成员、建主从或平等连接、发指令与等待回报、广播、结算查询、移除成员、关闭组, 全部收进单工具 `c_group` 的 action 分派。
   3. 回报确认: c-channel 只投递一条消息(类似 UDP), 本包在发指令后确认回复, 保证任务发布后有结果。
   4. 通信与拉起只经底座(c-sync / c-channel / c-spawn), 不另设模型面工具。
+  5. 落地定稿(批次 6): 组、成员、连接与指令记录只存进程内内存, 回执写明「本进程内有效」; 组内成员一律存会话 id, 入参的别名与 tab id 在入口解析(别名经 cSync.aliasList, 其余经 cChannel.lookup), 解析不到即报错; add-member 时校验在线; instruct 发出后轮询 cChannel.receive(该面不删消息、后台 5 秒拉取), 按 replyTo 或正文里的指令 id 匹配回报, 到等待上限(配置键 instructTimeoutMs, 缺省 60000 毫秒)即返回并写明超时; broadcast 逐成员投递并汇总成败; settle 按指令记录汇总回报条数与在线状态, close 只标记并保留记录。
 - 依赖: c-sync、c-channel、c-spawn; c-tool(工具登记)。
 - 参考: 现状 `agent-group`(组 / 成员 / 连接 / 结算)。
 - 完成判据: 建组并下发指令后能收到回报; 成员退出后结算可用; 广播到全组。
@@ -942,17 +944,17 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 
 ## 6. 横切约定
 
-| 编号 | 事项     | 约定                                                                                                                                                                                                                                                                                                                                   |
-| ---- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | 服务面   | 一律 `ctx.cXxx`, 方法名与 5.0 的接口清单对齐, 不造别名                                                                                                                                                                                                                                                                                 |
-| 2    | 模型面   | 14 个工具, 按包: c-memory 2(`c_memory` / `c_memory_retain`) / c-tool 1(`c_tool_query`) / c-spawn 1(`coagent`) / c-channel 1(`c_channel`) / c-file 3(`c_file_structure` / `c_file_search` / `c_file_refs`) / c-flow 3(`c_flow_run` / `c_flow_decompose` / `c_flow_status`) / c-group 1(`c_group`) / c-run 1(`c_run`) / TUI 1(`c_log`)   |
-| 3    | 命令面   | 带 slash 命令的包(c-sync / c-memory / c-guide / c-push / c-flow)在装配期经 `cCommand.register` 交声明与回调, 按 inject 等 c-command 就绪; 命令树见 5.0.3; `preference-analysis` 本分支暂缓, 不注册命令; 界面只做本地命令与转发宿主注册表                                                                                               |
-| 4    | 工具冻结 | 工具列表在首条消息前定死; 揭示只投递全文, 不增删工具                                                                                                                                                                                                                                                                                   |
+| 编号 | 事项     | 约定                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ---- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | 服务面   | 一律 `ctx.cXxx`, 方法名与 5.0 的接口清单对齐, 不造别名                                                                                                                                                                                                                                                                                                                                                              |
+| 2    | 模型面   | 14 个工具, 按包: c-memory 2(`c_memory` / `c_memory_retain`) / c-tool 1(`c_tool_query`) / c-spawn 1(`coagent`) / c-channel 1(`c_channel`) / c-file 3(`c_file_structure` / `c_file_search` / `c_file_refs`) / c-flow 3(`c_flow_run` / `c_flow_decompose` / `c_flow_status`) / c-group 1(`c_group`) / c-run 1(`c_run`) / TUI 1(`c_log`)                                                                                |
+| 3    | 命令面   | 带 slash 命令的包(c-sync / c-memory / c-guide / c-push / c-flow)在装配期经 `cCommand.register` 交声明与回调, 按 inject 等 c-command 就绪; 命令树见 5.0.3; `preference-analysis` 本分支暂缓, 不注册命令; 界面只做本地命令与转发宿主注册表                                                                                                                                                                            |
+| 4    | 工具冻结 | 工具列表在首条消息前定死; 揭示只投递全文, 不增删工具                                                                                                                                                                                                                                                                                                                                                                |
 | 5    | 存储     | Redis(c-sync) / SQLite(c-memory, 库路径经 cPath, 与旧 memory-base 的库分开) / c-flow 任务树、阶段记录与变更日志用 cMemory 的 S 级, 细分到每条一条(分类 `flow-meta` / `flow-node` / `flow-stage` / `flow-log`, 见 5.15 第 6 条) / 文件读写经 c-file 包装的宿主 `read` / `edit` / 进程内保持位(c-memory); c-run 的输出溢写是内部临时文件例外, c-path 建目录是唯一会话目录写盘入口; catalog 等可再生状态留各包自身内存 |
-| 6    | 宿主边界 | 只经 `ctx` 与宿主事件; 不直接读写宿主内部文件(c-path 复刻编码、c-run 输出溢写与 TUI 本地旁路日志是例外, 见第 5 条与 5.21)                                                                                                                                                                                                              |
-| 7    | 术语     | 文档与界面一律「验收」, 不用「审计」                                                                                                                                                                                                                                                                                                   |
-| 8    | 文档     | 每包 `README.md`; 重包加 `DESIGN.md`; 每批包另写 `PLAN.md` / `TASKS.md`(见 4.1 与 4.3; `preference-analysis` 骨架只写暂缓清单); 根 `docs/PACKAGES.md`、`README.md`、`README.zh.md`、`AGENTS.md` 在批次 0 改到 21, `STATUS.md` 由用户择时更新                                                                                           |
-| 9    | 接口契约 | 服务接口、工具 I/O、命令树以 5.0 为准; 跨包类型由提供方导出, 消费方只 `import type`; 契约改动回对应批次重验                                                                                                                                                                                                                            |
+| 6    | 宿主边界 | 只经 `ctx` 与宿主事件; 不直接读写宿主内部文件(c-path 复刻编码、c-run 输出溢写与 TUI 本地旁路日志是例外, 见第 5 条与 5.21)                                                                                                                                                                                                                                                                                           |
+| 7    | 术语     | 文档与界面一律「验收」, 不用「审计」                                                                                                                                                                                                                                                                                                                                                                                |
+| 8    | 文档     | 每包 `README.md`; 重包加 `DESIGN.md`; 每批包另写 `PLAN.md` / `TASKS.md`(见 4.1 与 4.3; `preference-analysis` 骨架只写暂缓清单); 根 `docs/PACKAGES.md`、`README.md`、`README.zh.md`、`AGENTS.md` 在批次 0 改到 21, `STATUS.md` 由用户择时更新                                                                                                                                                                        |
+| 9    | 接口契约 | 服务接口、工具 I/O、命令树以 5.0 为准; 跨包类型由提供方导出, 消费方只 `import type`; 契约改动回对应批次重验                                                                                                                                                                                                                                                                                                         |
 
 ## 7. 现状包对照(工作树内删除清单)
 

@@ -1,0 +1,9 @@
+# c-file 插件的 dsh bundle 声明。
+# dsh 宿主按 package.json 的 dsh.bundle.patch 加载本文件，把本包装进进程内。
+# 本包无服务面（不声明 provide），只登记三个只读查询工具：
+# c_file_structure / c_file_search / c_file_refs；`read` / `edit` 保持宿主原样。
+# 配置键经 profile 的 cordis.patch.yml 在本条目下 config 追加：
+# ignoreDirs / maxFiles / maxHits（缺省见 c-file/README.md）。
+- insert:
+    - id: c-file
+      name: '@dsh-toolset/c-file'

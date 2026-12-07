@@ -14,15 +14,16 @@
 
 新代（21 包）重建中，已通过的批次：
 
-| 编号 | 批次 | 提交范围 | 内容与验收 |
-| ---- | ---------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 0 | 工程骨架 | `724af742` | 工作树、删旧代 41 包、21 包清单与脚本、旧代文档归档 |
-| 1 | 底座甲 | `411a9a89` 至 `4e7e6148` | `c-parse` / `c-command` / `c-path` / `c-cascade` / `c-boundary` / `c-sync` 六包，379 项用例（批次 2 增补后 383 项） |
-| 2 | 底座乙 | `324b845a` 至 `c7c15592` | `c-memory` / `c-tool` / `c-spawn` 三包 257 项用例，另含 `c-path` 的 `projectCwd` 增补（回批次 1 重验） |
-| 3 | 组合与执行 | `c7706b7b` 至 `b7297d76` | `c-channel` / `c-guide` / `c-constrain` / `c-push` / `c-run` 五包 428 项用例；含 c-channel 去 c-memory 依赖与 c-run 增 c-path 依赖 |
-| 4 | 流程 | 2026-12-06 单次提交（见 `git log` 的 `feat(c-flow)`） | `c-flow` 一包 135 项用例；含 `c-push` 改心跳语义（67 项，回退批次 3 重验）与临时测试 profile `profiles/new-gen-batch4/` |
-| 5 | 固定模式 | 2026-12-07 单次提交（见 `git log` 的 `feat(c-flow-plan)`） | `c-flow-plan` / `c-flow-pipeline8` 两包各 12 例；含 `c-flow` 后序验收与阶段骨架（147 例，回退批次 4 重验） |
-
+| 编号 | 批次       | 提交范围                                                   | 内容与验收                                                                                                                         |
+| ---- | ---------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | 工程骨架   | `724af742`                                                 | 工作树、删旧代 41 包、21 包清单与脚本、旧代文档归档                                                                                |
+| 1    | 底座甲     | `411a9a89` 至 `4e7e6148`                                   | `c-parse` / `c-command` / `c-path` / `c-cascade` / `c-boundary` / `c-sync` 六包，379 项用例（批次 2 增补后 383 项）                |
+| 2    | 底座乙     | `324b845a` 至 `c7c15592`                                   | `c-memory` / `c-tool` / `c-spawn` 三包 257 项用例，另含 `c-path` 的 `projectCwd` 增补（回批次 1 重验）                             |
+| 3    | 组合与执行 | `c7706b7b` 至 `b7297d76`                                   | `c-channel` / `c-guide` / `c-constrain` / `c-push` / `c-run` 五包 428 项用例；含 c-channel 去 c-memory 依赖与 c-run 增 c-path 依赖 |
+| 4    | 流程       | 2026-12-06 单次提交（见 `git log` 的 `feat(c-flow)`）      | `c-flow` 一包 135 项用例；含 `c-push` 改心跳语义（67 项，回退批次 3 重验）与临时测试 profile `profiles/new-gen-batch4/`            |
+| 5    | 固定模式   | 2026-12-07 单次提交（见 `git log` 的 `feat(c-flow-plan)`） | `c-flow-plan` / `c-flow-pipeline8` 两包各 12 例；含 `c-flow` 后序验收与阶段骨架（147 例，回退批次 4 重验）                         |
+| 6    | 工具面     | 2026-12-07 单次提交（见 `git log` 的 `feat(c-file)`）      | `c-file` 43 例 / `c-group` 60 例；`c-file` 只读三工具（`read` / `edit` 包装按裁定取消），`c-group` 八动作与回报结算                |
+其余批次进度以 `docs/new-generation/IMPLEMENTATION.md` 第 4 节的批次表与各包 `PLAN.md` / `TASKS.md` 为准，各批次通过后在此登记。已关闭批次的追踪文档都在 `docs/archived/`（`2026-12-05-new-gen-batch0.md` 至 `batch3.md`、`2026-12-06-new-gen-batch4.md`、`2026-12-07-new-gen-batch5.md`、`2026-12-07-new-gen-batch6.md`）。
 其余批次进度以 `docs/new-generation/IMPLEMENTATION.md` 第 4 节的批次表与各包 `PLAN.md` / `TASKS.md` 为准，各批次通过后在此登记。四个已关闭批次的追踪文档都在 `docs/archived/`（`2026-12-05-new-gen-batch0.md` / `2026-12-05-new-gen-batch1.md` / `2026-12-05-new-gen-batch2.md` / `2026-12-05-new-gen-batch3.md`）。
 
 旧代（41 包）的完成索引已整体归档：`docs/archived/2026-12-05-backlog-old-gen-index.md`（含旧包名、旧计数与旧验收结论，只作历史对照，不再是现状来源）。旧代状态表归档见 `docs/archived/2026-12-05-status-old-gen-snapshot.md`；旧代复用审计归档见 `docs/archived/2026-12-05-architecture-reuse-old-gen-snapshot.md`。

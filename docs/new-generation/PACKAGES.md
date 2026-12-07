@@ -31,7 +31,7 @@
 | 11   | c-guide             | c-cascade + c-memory; c-command 登记                                                             | 3 组合与执行 |
 | 12   | c-constrain         | c-boundary                                                                                       | 3 组合与执行 |
 | 13   | c-push              | c-sync + c-cascade; c-command 登记                                                               | 3 组合与执行 |
-| 14   | c-file              | c-parse; c-tool 登记                                                                             | 6 工具面     |
+| 14   | c-file              | c-parse; c-tool 登记; c-path(搜索缺省根)                                                          | 6 工具面     |
 | 15   | c-flow              | c-push + c-guide + c-run + c-memory + c-boundary; c-tool / c-command 登记                        | 4 流程       |
 | 16   | c-flow-plan         | c-flow                                                                                           | 5 固定模式   |
 | 17   | c-flow-pipeline8    | c-flow                                                                                           | 5 固定模式   |
@@ -321,22 +321,19 @@
 ## 14. c-file(文件交互)
 
 - 功能边界
-  - 做什么: 文件语义的理解、搜索与引用查询; 读原文与改写由本包包装宿主 `read` / `edit` 承担。
+  - 做什么: 文件语义的理解、搜索与引用查询; 本包只读, 不做读写包装(读原文与改写由宿主 `read` / `edit` 承担)。
   - 不做什么: 不做文件级增删移动(归 bash), 不按语言拆包(语言由内部识别), 不按格式分包。
   - 和宿主的关系: 宿主只有按路径读写(`read` / `edit`)与文本检索(`grep` / `glob`), 没有语法层的结构理解与引用图, 这两项要自建。
 - 技术方案
   - 依赖: `cParse` 的语言识别、结构访问与调用点 / 引用点提取; 本包不重写解析。
-  - 包装层: 读原文与改写沿用宿主原名(`read` / `edit`), 补行锚点与整批原子, 不新增工具名。
+  - 只读: 不包装宿主 `read` / `edit`(哈希锚定已取消, 没有包装理由); 搜索与引用都经 `cParse` 现算, 不建索引。
 - 接口工具
   - 服务: 无
   - 模型:
     - `c_file_structure` 理解语义: 代码符号树 / md 节树 / 泛语言大纲
-    - `c_file_search` 搜索语义: 按语法模式或 YAML 规则找代码位置
-    - `c_file_refs` 引用查询: 给定符号 / 文档 / 锚点找引用位置(入边), 含传递闭包
+    - `c_file_search` 搜索语义: 按字面量 / 正则找文本位置, 或按结构前缀(`symbols:` / `sections:`)找结构位置
+    - `c_file_refs` 引用查询: 按符号找引用位置(入边), 可选传递闭包; 文档 / 锚点目标本期不支持
   - 库: 无
-  - 宿主包装:
-    - `read` 读原文(沿用宿主名, 补行锚点)
-    - `edit` 改写(沿用宿主名, 整批原子)
   - slash 命令: 无
 
 ## 15. c-flow(流程控制)
