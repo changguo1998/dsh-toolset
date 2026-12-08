@@ -1070,8 +1070,8 @@ export class App {
           cursor: inputLineBounds(text, this.#state.inputCursor)[edge],
         });
       },
-      // 面板有焦点时 Home / End：翻到最旧 / 最新（滚动量由渲染层夹到真实上限）
-      scrollToOldest: () => this.#frameLoop.scrollDialogue(10_000),
+      // 面板有焦点时 Home / End：翻到最旧 / 最新（口径由帧报表给出，不用夹逼近似）
+      scrollToOldest: () => this.#frameLoop.scrollDialogueToOldest(),
       scrollToBottom: () => this.dispatch({ type: "scroll-to-bottom" }),
       acceptCompletion: () => this.#acceptCompletion(),
       moveCompletion: (delta) => this.#moveCompletion(delta),
@@ -1796,6 +1796,10 @@ export class App {
     const now = this.#now();
     if (now - this.#lastInterruptAt > EXIT_CONFIRM_WINDOW_MS) {
       this.#lastInterruptAt = now;
+      // 旧代口径：首按先清空输入区（有内容时），并计入双击窗口；再按才退出
+      if (this.#state.inputText !== "") {
+        this.dispatch({ type: "input", text: "", cursor: 0 });
+      }
       this.dispatch({
         type: "notice",
         text: "再按一次 Ctrl+C 退出",

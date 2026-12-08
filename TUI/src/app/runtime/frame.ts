@@ -11,8 +11,12 @@ import {
   buildFrame,
   type FrameBuildOutput,
   type FrameScrollReport,
+  userRowJump,
+  WINDOW_GROW_STEP,
 } from "../layout.ts";
 import { createLineTable, positionAt } from "../layout/pipeline/rows.ts";
+import { MARKER_KEY } from "../layout/pipeline/rows.ts";
+import { sectionGroupCount, sectionsOf } from "../layout/pipeline/frame.ts";
 import type { AppState, StateAction } from "../state.ts";
 
 /** 回合区一页滚动的行数（会话区用帧回填的可视高的一半）。 */
@@ -40,8 +44,10 @@ export interface FrameLoop {
   scrollDialogue(delta: number): void;
   /** 回合区滚动：正 = 上滚看更早 */
   scrollActivity(delta: number): void;
-  /** 会话区翻页（PgUp / PgDn，半屏） */
+  /** 会话区翻页（PgUp / PgDn）：按用户块跳上/下一条输入；无目标时退回半屏 */
   pageDialogue(dir: 1 | -1): void;
+  /** 会话区翻到最旧（Home）：按本帧视口顶行号一次滚到 0 */
+  scrollDialogueToOldest(): void;
   /** 回合区翻页（PgUp / PgDn，固定行数） */
   pageActivity(dir: 1 | -1): void;
   dispose(): void;
@@ -131,6 +137,22 @@ export function createFrameLoop(options: FrameLoopOptions): FrameLoop {
     });
   };
 
+  /** 会话区定位到指定顶行号（与 `scrollDialogue` 同一套段键与距底偏移口径）。 */
+  const scrollDialogueTo = (target: number): void => {
+    const r = paneReport();
+    const max = Math.max(0, r.dialogueMaxScroll);
+    const at = Math.max(0, Math.min(target, max));
+    if (at >= max) {
+      options.dispatch({ type: "scroll-to-bottom" });
+      return;
+    }
+    options.dispatch({
+      type: "dialogue-scroll",
+      top: positionAt(createLineTable(r.dialogueCounts), r.dialogueKeys, at),
+      offset: Math.max(0, max - at),
+    });
+  };
+
   const scrollActivity = (delta: number): void => {
     if (delta === 0) return;
     const r = paneReport();
@@ -187,10 +209,71 @@ export function createFrameLoop(options: FrameLoopOptions): FrameLoop {
     },
     scrollDialogue,
     scrollActivity,
-    /** 会话区半屏翻页（PgUp / PgDn 的位移量；至少 1 行） */
+    /** 会话区翻页（PgUp / PgDn）：按用户块跳上/下一条输入；窗口内无目标先扩窗（旧代口径） */
     pageDialogue(dir: 1 | -1): void {
+      let r = paneReport();
+      const jump = (): number | undefined =>
+        userRowJump(
+          r.dialogueUserRows,
+          r.dialogueTopIdx,
+          r.dialogueViewportH,
+          r.dialogueTotal,
+          dir,
+        );
+      let target = jump();
+      for (
+        let guard = 0;
+        target === undefined && dir === 1 && guard < 4;
+        guard += 1
+      ) {
+        const state = options.getState();
+        if (state.windowGroups >= sectionGroupCount(sectionsOf(state))) break;
+        const before = r.dialogueTotal;
+        options.dispatch({
+          type: "window-grow",
+          groups: state.windowGroups + WINDOW_GROW_STEP,
+        });
+        r = paneReport();
+        if (r.dialogueTotal <= before) break;
+        target = jump();
+      }
+      if (target === undefined) {
+        // PgDn 无下一条 → 回到底部跟随最新
+        if (dir === -1) options.dispatch({ type: "scroll-to-bottom" });
+        return;
+      }
+      scrollDialogueTo(target);
+    },
+    /** 会话区翻到最旧已加载内容（Home）：已到最旧则再物化一批并把视口钉回原内容行（旧代口径） */
+    scrollDialogueToOldest(): void {
       const r = paneReport();
-      scrollDialogue(dir * Math.max(1, Math.floor(r.dialogueViewportH / 2)));
+      const firstContent = ((): number => {
+        const at = r.dialogueKeys.findIndex(
+          (k) =>
+            k !== "" &&
+            k !== MARKER_KEY &&
+            !/^(sep|step|blank|summary)@/.test(k),
+        );
+        return at >= 0 ? at : 0;
+      })();
+      if (r.dialogueTopIdx > firstContent) {
+        scrollDialogueTo(firstContent);
+        return;
+      }
+      const state = options.getState();
+      if (state.windowGroups >= sectionGroupCount(sectionsOf(state))) return;
+      const beforeTop = r.dialogueTopIdx;
+      const beforeTotal = r.dialogueTotal;
+      options.dispatch({
+        type: "window-grow",
+        groups: state.windowGroups + WINDOW_GROW_STEP,
+      });
+      const after = paneReport();
+      const target = Math.min(
+        after.dialogueMaxScroll,
+        beforeTop + Math.max(0, after.dialogueTotal - beforeTotal),
+      );
+      scrollDialogueTo(target);
     },
     /** 回合区翻页（PgUp / PgDn：固定行数，回合区没有稳定可视高回填） */
     pageActivity(dir: 1 | -1): void {
