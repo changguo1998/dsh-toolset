@@ -179,6 +179,9 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     ...(mergedConfig.notify?.enabled === undefined
       ? {}
       : { notifyEnabled: mergedConfig.notify.enabled }),
+    ...(mergedConfig.notify?.idleThresholdMs === undefined
+      ? {}
+      : { notifyIdleThresholdMs: mergedConfig.notify.idleThresholdMs }),
     // 合并后的 layout 段（patch 优先于包内文件）：状态列宽分母 / 回合区高与排列 / 底部两行高
     ...(mergedConfig.layout === undefined
       ? {}

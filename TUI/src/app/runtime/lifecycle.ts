@@ -98,6 +98,90 @@ export function createStatusTicker(options: StatusTickerOptions): StatusTicker {
   };
 }
 
+/** 终端过小判据阈值：宽 ≤ 该值或高 ≤ 该值视为过小（旧代同口径） */
+export const SMALL_TERMINAL_COLS = 16;
+export const SMALL_TERMINAL_ROWS = 9;
+/** 终端过小警告文案 */
+export const SMALL_TERMINAL_NOTICE =
+  "终端尺寸过小（宽 ≤ 16 或高 ≤ 9），显示可能不可用，请调大窗口";
+
+/** 终端尺寸是否过小（启动与 resize 共用判据；纯函数便于测试） */
+export function smallTerminal(size: { cols: number; rows: number }): boolean {
+  // 尺寸未知（0）按正常处理、不误报：渲染器侧另有 80×24 回落
+  if (size.cols <= 0 || size.rows <= 0) return false;
+  return size.cols <= SMALL_TERMINAL_COLS || size.rows <= SMALL_TERMINAL_ROWS;
+}
+
+/** 声音提醒依赖（旧代 P2#33 三档：任务结束一声 / 需交互一声 / 超阈值每秒催） */
+export interface BellOptions {
+  /** 响铃一次（`renderer.bell`） */
+  ring: () => void;
+  /** 是否启用（notify.enabled；缺省关闭） */
+  enabled?: boolean | undefined;
+  /** 需交互后多久开始催（ms；缺省 8000） */
+  idleThresholdMs?: number | undefined;
+  schedule?: ((fn: () => void, ms: number) => unknown) | undefined;
+  cancelSchedule?: ((handle: unknown) => void) | undefined;
+}
+
+/** 声音提醒控制器。 */
+export interface Bell {
+  /** 任务运行结束：只响一声 */
+  turnEnded(): void;
+  /** 需交互开始（审批 / 问答面板弹出）：立刻一声，超阈值后每秒催一次 */
+  beginInteractive(): void;
+  /** 停止催促（任意按键 / 面板关闭 / 收尾）；同一交互内不再重启 */
+  stopInteractive(): void;
+  dispose(): void;
+}
+
+export function createBell(options: BellOptions): Bell {
+  const enabled = options.enabled === true;
+  const idleMs = options.idleThresholdMs ?? 8000;
+  const schedule =
+    options.schedule ??
+    ((fn: () => void, ms: number): unknown => {
+      const handle = setInterval(fn, ms);
+      handle.unref?.();
+      return handle;
+    });
+  const cancelSchedule =
+    options.cancelSchedule ??
+    ((handle: unknown): void => clearInterval(handle as NodeJS.Timeout));
+  let repeat: unknown;
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  const ring = (): void => {
+    if (!enabled) return;
+    options.ring();
+  };
+  const stopInteractive = (): void => {
+    if (pending !== undefined) {
+      clearTimeout(pending);
+      pending = undefined;
+    }
+    if (repeat !== undefined) {
+      cancelSchedule(repeat);
+      repeat = undefined;
+    }
+  };
+  return {
+    turnEnded: ring,
+    beginInteractive(): void {
+      if (!enabled) return;
+      ring();
+      stopInteractive();
+      pending = setTimeout(() => {
+        pending = undefined;
+        if (!enabled) return;
+        repeat = schedule(() => ring(), 1000);
+      }, idleMs);
+      pending.unref?.();
+    },
+    stopInteractive,
+    dispose: stopInteractive,
+  };
+}
+
 /** 生命周期依赖：装配与清理各交给调用方（渲染器只在收尾时用）。 */
 export interface LifecycleOptions {
   renderer: Renderer;

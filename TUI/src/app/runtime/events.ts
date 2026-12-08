@@ -32,6 +32,10 @@ export interface EventPlanOptions {
   callIdFallback?: string | undefined;
   /** 审批超时时刻（`approval` 事件用；缺省不显示倒计时） */
   approvalDeadline?: number | undefined;
+  /** 回合结束钩子（声音提醒：一声） */
+  onTurnEnd?: (() => void) | undefined;
+  /** 需交互钩子（审批 / 问答弹出：响铃并按阈值催促） */
+  onInteraction?: (() => void) | undefined;
 }
 
 /** 内容类事件在作用域未知时的判据：`turn = 0` 的交付会开出 0/0 假节，直接丢弃。 */
@@ -68,6 +72,7 @@ export function planEvent(
       break;
     }
     case "turn-end": {
+      options.onTurnEnd?.();
       actions.push(
         event.reason === undefined
           ? { type: "turn-end" }
@@ -317,6 +322,7 @@ export function planEvent(
       break;
     }
     case "approval": {
+      options.onInteraction?.();
       actions.push({
         type: "approval",
         approval: { id: event.id, prompt: event.prompt },
@@ -340,6 +346,7 @@ export function planEvent(
     }
     case "question": {
       // 宿主 `user-questions/request` 归一化的提问（应答链在 `adapter/host-question.ts`）
+      options.onInteraction?.();
       actions.push({
         type: "question-open",
         id: event.id,
@@ -374,6 +381,10 @@ export interface EventBridgeOptions {
    */
   claimQueued?:
     ((target: "next-turn" | "next-step") => QueuedClaim) | undefined;
+  /** 回合结束钩子（声音提醒：任务运行结束只响一声） */
+  onTurnEnd?: (() => void) | undefined;
+  /** 需交互钩子（审批 / 问答面板弹出：响一声并按阈值开始催促） */
+  onInteraction?: (() => void) | undefined;
 }
 
 /** 事件是否触发排队认领（回合开始认领 followup、step 开始认领 steer）。 */
@@ -418,6 +429,12 @@ export function createEventBridge(options: EventBridgeOptions): EventBridge {
         assistantIndex,
         reasoningIndex,
         callIdFallback: `call-${callSeq++}`,
+        ...(options.onTurnEnd === undefined
+          ? {}
+          : { onTurnEnd: options.onTurnEnd }),
+        ...(options.onInteraction === undefined
+          ? {}
+          : { onInteraction: options.onInteraction }),
         ...(options.approvalTimeoutMs === undefined
           ? {}
           : { approvalDeadline: now() + options.approvalTimeoutMs }),

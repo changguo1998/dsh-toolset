@@ -187,9 +187,13 @@ import {
 } from "./runtime/list-panels.ts";
 import { handleKey } from "./runtime/keys.ts";
 import {
+  createBell,
   createLifecycle,
   createStatusTicker,
   formatClock,
+  smallTerminal,
+  SMALL_TERMINAL_NOTICE,
+  type Bell,
   type Lifecycle,
   type StatusTicker,
 } from "./runtime/lifecycle.ts";
@@ -337,6 +341,8 @@ export interface AppDependencies {
   initialState?: AppState | undefined;
   /** `tui.config.json` 的 layout 段（状态列宽分母 / 回合区高与排列 / 底部两行高） */
   layout?: TuiLayoutConfig | undefined;
+  /** 需交互后开始催促的阈值（ms；缺省 8000） */
+  notifyIdleThresholdMs?: number | undefined;
   /** `session.autoCleanEmpty`：启动与优雅退出时清理空会话（缺省关闭） */
   autoCleanEmpty?: boolean | undefined;
   /** 启动即恢复（`-c` / `--resume`）：首帧后补一次历史重放（既有消息与工具记录逐条上屏） */
@@ -400,6 +406,8 @@ export class App {
   #aliasCache: string | undefined;
   /** 别名读取单飞 */
   #aliasBusy = false;
+  /** 声音提醒（任务结束一声 / 需交互催促；`notify.enabled` 控制） */
+  readonly #bell: Bell;
   /** 运行期 stderr 桥（启动时装、收尾时还原） */
   #stderrBridge: StderrBridge | undefined;
   /** 列表面板保鲜定时停止函数（开新面板 / 收尾时停） */
@@ -550,11 +558,20 @@ export class App {
     this.#questionBridge = createQuestionBridge({
       emit: (event) => this.applyEvent(event),
     });
+    this.#bell = createBell({
+      ring: () => this.#renderer.bell?.(),
+      enabled: deps.notifyEnabled === true,
+      ...(deps.notifyIdleThresholdMs === undefined
+        ? {}
+        : { idleThresholdMs: deps.notifyIdleThresholdMs }),
+    });
     this.#bridge = createEventBridge({
       dispatch: (action) => this.dispatch(action),
       applyDelivery: (delivery) => this.#applyDelivery(delivery),
       now: this.#now,
       claimQueued: (target) => this.#claimQueued(target),
+      onTurnEnd: () => this.#bell.turnEnded(),
+      onInteraction: () => this.#bell.beginInteractive(),
       ...(deps.approvalTimeoutMs === undefined
         ? {}
         : { approvalTimeoutMs: deps.approvalTimeoutMs }),
@@ -1096,6 +1113,8 @@ export class App {
 
   /** 按键入口（renderer 与测试共用）。 */
   handleKey(key: KeyEvent): void {
+    // 任意按键即停「需交互催促」响铃（同一交互内不再重启；旧代口径）
+    this.#bell.stopInteractive();
     handleKey(key, {
       getState: () => this.#state,
       dispatch: (action) => this.dispatch(action),
@@ -2034,6 +2053,10 @@ export class App {
     if (this.#resumedAtLaunch) this.#replayResumedSession();
     // 启动空会话清理（`session.autoCleanEmpty`；后台跑，不阻塞首帧）
     if (this.#autoCleanEmpty) void this.#cleanEmptySessions("startup");
+    // 终端过小警告（旧代口径：宽 ≤ 16 或高 ≤ 9）
+    if (smallTerminal(this.#renderer.getSize())) {
+      this.#notice(SMALL_TERMINAL_NOTICE, "warn");
+    }
     // 运行期 stderr 桥：宿主/插件的裸写按行进回合区（旧代 stderr-bridge 同口径）
     this.#stderrBridge = installStderrBridge((line, tone) => {
       this.#notice(line, tone);
@@ -2097,6 +2120,7 @@ export class App {
     this.#unregisterCommands?.();
     this.#unregisterCommands = undefined;
     this.#frameLoop.dispose();
+    this.#bell.dispose();
     this.#approval.dispose();
     // 未答的提问一律按取消拒绝：绝不让宿主 ask_user_question 一直等
     this.#questionBridge.dispose();
