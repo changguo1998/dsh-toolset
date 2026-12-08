@@ -1,0 +1,66 @@
+# TUI 设计（新代）
+
+> 职责：TUI 包的分层、单向数据流、各层契约与已知边界（新代重写后重写本文件；旧代设计见 `main` 分支 `TUI/docs/DESIGN.md`）
+> 不负责：使用说明与命令表（见 `TUI/README.md`）、渲染与折行的逐条算法（渲染规格篇待补，见 `docs/BACKLOG.md`）
+> 过期条件：分层或数据流改动时随代码维护
+
+## 1. 分层与单向数据流
+
+```
+宿主事件 ──► adapter（归一化）──► runtime/events（事件 → action）──► state（纯 reducer）
+                                                                    │
+state ──► layout（纯排版）──► FrameRow[] ──► renderer（增量上屏）──► 终端
+   ▲                                        │
+   └──────────── 按键 ◄── renderer/input ◄───┘
+```
+
+| 编号 | 层     | 目录                                                      | 职责                                                                                                                     |
+| ---- | ------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 1    | 渲染   | `src/renderer/`                                           | 帧缓冲、变化行游程重写、ANSI 键解码、truecolor 主题、宽度实测、raw mode 与退出恢复；不感知宿主                           |
+| 2    | 排版   | `src/app/layout/`（含 `pipeline/`）与 `src/app/layout.ts` | 状态 → 带语义样式的行：内容走七段管线（分节 → 解析 → 分流 → 结构 → 测量 → 摊平 → 组装），面板与 chrome 走 Box 链；纯函数 |
+| 3    | 状态   | `src/app/state/`                                          | `AppState`（显示状态）、action 联合与纯 reducer；`buildFrame(state, size)` 的唯一输入                                    |
+| 4    | 适配   | `src/app/adapter/host-*.ts`                               | 宿主事件与服务的**结构类型封套**：事件归一化、`seq` 守卫、审批与问答应答链、命令登记、会话读写、模型与用量、`$` 落盘     |
+| 5    | 运行时 | `src/app/runtime/`                                        | 事件桥、绘制节律、按键分派、命令面、各面板编排、生命周期与探针                                                           |
+| 6    | 入口   | `src/main.ts`                                             | cordis 插件：`inject` 声明、参数解析、建会话、装配 App、订阅事件、卸载                                                   |
+
+分层纪律：排版层与渲染层是**纯函数 + 无宿主依赖**，可整体单测；一切宿主交互只出现在 `adapter/` 与 `main.ts`，两侧用本地结构类型对接，不 import 其他包的源码。
+
+## 2. 事件接入
+
+- 直接订阅宿主事件（不经 `c-cascade`）：`session/event` 内的 turn、step、tool、assistant、user、title、goal、todo、sandbox、approval-policy、model-selection、agent-preset、compaction 等；另有 `agent/assistant-stream`、`agent/status`、`goal/activation-changed`、`approval/request`、`user-questions/request`。
+- `session/event` 按 `seq` 守卫：`seq <= lastSeq` 丢弃、非当前活跃会话丢弃、间隙接受不补缺。
+- 审批面板以 `cBoundary` 观察者身份注册在 `approval` 时机，**只缓存历史上下文**；面板数据另从 `approval/request` 取；`cBoundary` 缺失时面板照常，只是少了历史上下文。
+- 正文块身份目前按「固定 index + 工具调用后 +1」派生，未采用宿主 `chunk.index`，故同 step 内「正文 → 工具 → 正文」的第二段正文另起块。
+
+## 3. 状态与绘制
+
+- `AppState` 是**显示状态**（缓冲行、光标、滚动、焦点、面板、状态行取值），用完即弃、不落盘；宿主日志与持久化是另一层，两者不混。
+- 绘制节律：`paint()` 标脏 + 同一 tick 合帧（microtask 冲刷），另有跨回合帧率上限；事件 burst 不逐事件重绘。
+- 滚动位置用「段键 + 段内行」表达，段键失效回落「距底偏移」，故底部新增、窗口 resize、向上扩窗都不移动锚定内容。
+
+## 4. 命令面
+
+- 21 条本地界面命令在 `runtime/local-commands.ts` 实现，并同时登记进 `cCommand`（单一目录来源，`/help` 与补全都读它）。
+- slash 行三段路由：本地目录 → 宿主命令表 → **fail-close**（未知命令只给提示，绝不把 slash 行当用户消息发给模型）。
+- 本地命令与宿主同名时保留宿主命令（`c-command` 侧告警 `host-name-conflict`）。
+- 补全候选来自 `cCommand.completions()` 投影；`@` 文件提及走宿主 `fileReferences`（60ms 去抖 + 在途取消），服务缺失即整特性关闭。
+
+## 5. 会话恢复与本地能力
+
+- 启动恢复：`--resume <id>` / `-c` 经 `agents.resume({ resumeSessionId })`；恢复后由 `runtime/session-replay.ts` 逐条重放历史（读口链：live 内存事件 → `readSurface` → `readSession`），`thinking` 不还原、纯空白丢弃。
+- 显示开关（主题、状态列显隐、下半区、符号统一）落 `<会话目录>/tui-state.json`，400ms 合并写，切换会话与 `dispose` 前 flush。
+- `>` 走 `steer`、`<` 走 `followup` 排队、`!` 打断并发送、`$` 本地 shell：`sh -c` 非交互、30 秒超时、单流 2 万字符截断、`guard.inspectCommand` 复查 fail-open；命令与输出写会话目录 `shell.log`（1 MiB 轮转为 `.1`），notice 给路径与行区间供模型按需读。
+
+## 6. 装配与降级
+
+- 入口 `inject = ["agents", "cmdlineArgs"]`；`agents.create` 与 `agents.resume` 前用 `withAgentFactory` 有界等宿主 `dsh-agent-loop` 注册工厂（仅对 `no agent factory` 重试 50ms × 至 3000ms）。
+- 装配失败直写 stderr：宿主 boot 期会把 `ctx.logger` 的 warn 收进 `startupLogs`，成功启动时不输出，只写 logger 等于故障不可见。
+- 所有宿主面一律 `ctx.get`（严格模式下读未 `inject` 的属性会抛错），缺面时降级告警一次。
+
+## 7. 已知边界
+
+1. 控制器 `src/app/index.ts` 约 1750 行，未按旧代那样拆回多个模块。
+2. 旧代适配层 11 件仍留在 `src/app/adapter/`（生产运行时不走，经 `dsh.ts` 的旧工厂与 6 个旧用例引用）。
+3. 状态列只接 Goal、Todo、Jobs、Agents、Task、Flow 六块；Pin、Daemon、Group 三块因新代无对应服务面整块省略。
+4. `c_log` 日志回读工具未实现（`$` 模式改为落文件供模型按需读）。
+5. 词条与取舍的由来见 `docs/archived/2026-12-07-new-gen-batch7.md`（批次 7 追踪文档）。
