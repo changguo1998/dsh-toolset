@@ -250,6 +250,9 @@ import {
 } from "./state.ts";
 import type { AppState, HistoryRow, NoticeLine, StateAction } from "./state.ts";
 
+/** 运行指示闪烁的时间驱动节拍（ms；旧代 `VIRT_TICK_MS`） */
+const VIRT_TICK_MS = 250;
+
 /** `cMemory` 三级库（G 全局 / P 项目 / S 会话）：`/memory` 面板一次性列三级。 */
 const MEMORY_LEVELS = ["G", "P", "S"] as const;
 
@@ -406,6 +409,8 @@ export class App {
   #aliasCache: string | undefined;
   /** 别名读取单飞 */
   #aliasBusy = false;
+  /** 运行指示闪烁定时器（250ms；`#start` 起、`#stop` 停） */
+  #virtTimer: ReturnType<typeof setInterval> | undefined;
   /** 声音提醒（任务结束一声 / 需交互催促；`notify.enabled` 控制） */
   readonly #bell: Bell;
   /** 运行期 stderr 桥（启动时装、收尾时还原） */
@@ -2057,10 +2062,32 @@ export class App {
     if (smallTerminal(this.#renderer.getSize())) {
       this.#notice(SMALL_TERMINAL_NOTICE, "warn");
     }
+    // 运行中闪烁时间驱动（250ms tick）：仅「运行中」或「有运行中子代理」时推进虚拟状态
+    this.#virtTimer = setInterval(() => this.#virtTick(), VIRT_TICK_MS);
+    this.#virtTimer.unref?.();
     // 运行期 stderr 桥：宿主/插件的裸写按行进回合区（旧代 stderr-bridge 同口径）
     this.#stderrBridge = installStderrBridge((line, tone) => {
       this.#notice(line, tone);
     });
+  }
+
+  /** 运行中闪烁一拍：相位或旋转相位变化才出帧（画面无变化不重绘） */
+  #virtTick(): void {
+    const state = this.#state;
+    const sessionId = state.activeSessionId ?? "";
+    const agentsRunning =
+      state.agentsBySession[sessionId]?.some((a) => a.status === "running") ===
+      true;
+    if (state.inputStatus !== "running" && !agentsRunning) return;
+    const beforeTokens = state.runVirt.tokens;
+    const beforeSend = state.runVirt.sendPhase;
+    this.dispatch({ type: "virt-tick", time: this.#now() });
+    if (
+      this.#state.runVirt.tokens !== beforeTokens ||
+      this.#state.runVirt.sendPhase !== beforeSend
+    ) {
+      this.#frameLoop.paint();
+    }
   }
 
   /**
@@ -2120,6 +2147,10 @@ export class App {
     this.#unregisterCommands?.();
     this.#unregisterCommands = undefined;
     this.#frameLoop.dispose();
+    if (this.#virtTimer !== undefined) {
+      clearInterval(this.#virtTimer);
+      this.#virtTimer = undefined;
+    }
     this.#bell.dispose();
     this.#approval.dispose();
     // 未答的提问一律按取消拒绝：绝不让宿主 ask_user_question 一直等
