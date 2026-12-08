@@ -1,0 +1,182 @@
+# TUI 旧代功能对齐（接取条目：`docs/BACKLOG.md`「TUI 旧代↔新代功能对照缺口：批次 A 命令面补齐」；「批次 B 面板族接线」；「批次 C 退出与日志链」；「批次 D 状态面与滚动档次」；「TUI 旧代↔新代行为差异待裁定」）
+
+状态：规划　　开启：2026-12-08　　关闭：（未关）
+本文件是本任务唯一的追踪文档与文档改动位置；计划外的文件不改。
+
+## 目标
+
+把旧代（`tmp/old-tui/TUI/src`）已有、新代（`TUI/src`）缺失或走样的功能按对照审计补齐，
+使同一窗口大小、同一 profile 配置下，新代行为与旧代一致；差异项一律先裁定再实现。
+审计明细见 `docs/implementation/2026-12-08-old-new-parity-audit.md`（下称「审计」）。
+
+完成判据：
+
+1. 审计表里 ✗ 项全部转为 ✓，或经用户裁定转为「不做」并登记 BACKLOG。
+2. △ 项全部按裁定对齐（审计 §6 五项必须逐项定稿）。
+3. `pnpm run check` / `pnpm run build` / `pnpm run test` / `pnpm run check:docs` 全绿。
+4. 真机冒烟：`sh scripts/run-new-gen.sh` 起一次，逐条核对本文件「测试与证据」列的现场判据。
+
+## 调研 （来源：本仓既有文档 + 三路只读审计 + 实测）
+
+1. 审计三块功能面：命令面 45 条（✓ 15 / △ 9 / ✗ 21）、界面与交互 88 项（✓ 42 / △ 13 / ✗ 33）、
+   运行时与适配 34 项（✓ 15 / △ 9 / ✗ 10）。
+2. **旧适配器死副本**：`TUI/src/app/adapter/` 下 `dsh.ts`、`dsh-session.ts`、`dsh-panels.ts`、
+   `dsh-approval.ts`、`tool-bootstrap.ts`、`context.ts` 与旧代逐字节相同，运行时零引用
+   （调用方全在 `tests/`）。面板族与 `/config` 的数据面都只活在这套副本里。
+3. **界面层无改动**：`layout/` 26 件、`components/` 10 件、`state/` 15 件、`renderer/` 对旧代
+   非注释差异为 0；缺口集中在 `index.ts`、`main.ts`、`commands.ts`、新增 `runtime/*.ts`。
+4. **现成材料已具备**：`startupCleanableIds`（空会话判据）、`deleteSessionDir`（文件级删除 +
+   路径安全）、`DELETE_SESSION_FOR_EXIT` 契约（`adapter/types/adapter-contract.ts`）、
+   `resolveModelSpec`、`buildOsc52`、`INIT_PROMPT`、宽度探针 API（`layout/markdown.ts`、
+   `layout/width-symbols.ts`）、jobs/skills/tools/search/council 等读面（死副本内）。
+5. **宿主面知识**：`docs/host/DSH-CTX-API.md` 记录 `sessionQuery.listSessions`、`agents.create/resume`、
+   `sessionTitle.rename`、`jobs`、`subagents`、`fileReferences`、`user-questions/request` 等已具备；
+   `tools.register`（模型面工具）与 `clock-base`（定时器统一面）在新代未使用。
+
+## 决策 （选项 → 选定 → 理由；决策项用数字、选项用 abcd，选定项写明字母）
+
+| 编号 | 决策项                                                       | 选项                                                                                                    | 选定                                                                               |
+| ---- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| 1    | 旧适配器死副本（约 5.5k 行）如何处置                         | a 删除，读面按需搬到 `adapter/host-*.ts`；b 保留作参考，只在文件头标「未接线」；c 恢复为主数据面        | a：读面在阶段 0 搬迁完成后删除，删除清单先请用户过目                               |
+| 2    | 面板族数据面的落地形态                                       | a 新建 `adapter/host-panels.ts` 集中搬迁；b 按面板拆多个 `host-<域>.ts`；c 直接改用宿主服务面（若已有） | a：面板读面同源同形状，集中一处共享形状守卫；宿主侧无现成面板服务面                |
+| 3    | 交付节奏                                                     | a 按 A→B→C→D 串行，每批一次提交；b 每批内再拆小批；c 全部做完一次提交                                   | a：每批可独立验收与回滚，批内任务有先后依赖                                        |
+| 4    | `Tab` 空输入语义                                             | a 回到旧代裁定（不循环，Tab 只接补全）；b 保留新代三区循环                                              | a：旧代 2026-10-14 用户裁定取消 Tab 焦点循环                                       |
+| 5    | `Esc` 语义                                                   | a 回到旧代（只退焦点 / 收面板，不清输入）；b 保留清空输入                                               | a：清空会丢已写正文，旧代空输入 Esc 只退焦点                                       |
+| 6    | `Ctrl+C` 双击窗口与 `Ctrl+D` 确认                            | a 全按旧代（750ms + 确认面板）；b 保留 1500ms 但仍加确认面板；c 保留现状                                | a：确认面板是防误触主手段，窗口回到 750ms 与旧代一致                               |
+| 7    | 回合区 `PgUp`/`PgDn` 单位                                    | a 回到按 Step 跳（等级错开）；b 保留固定 10 行                                                          | a：会话区整 Turn、回合区整 Step 是旧代的层级错开                                   |
+| 8    | Pin / Daemon / Group 三块与标题栏 flow/daemon/team 开关      | a 本仓补服务面；b 登记不做（无服务面时整块省略已属旧代口径）；c 只补标题栏开关                          | b：本仓无 `pin-note` / `background-daemon` / `agentGroup` 服务面，补面等于新增插件 |
+| 9    | 模型面工具 `tui_local_log` / `notice_history` 是否纳入本任务 | a 纳入（`tools.register` 接线 + 数据面）；b 拆为独立任务另行接取                                        | b：需新的宿主 `tools` 接线与两套数据面，主题不同，拆开便于独立验收                 |
+
+依赖：决策 4–7 对应审计 §6 五项，未定稿前不动对应代码（任务 22 单独承载）。
+决策 1、2 决定阶段 1 的形态；决策 8、9 决定阶段 5 的取舍。
+
+2026-12-08 用户裁定「按推荐方案」：决策 1–7 取 a，决策 8、9 取 b。
+
+## 规划 （任务拆分 + 计划改动文件清单 + 明确不做的部分）
+
+### 阶段划分
+
+| 编号 | 阶段                 | 内容                                                                                                                                                                                         | 依赖      | 产出                          |
+| ---- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ----------------------------- |
+| 0    | 地基                 | 决策定稿；死副本处置；面板读面搬迁骨架                                                                                                                                                       | 决策 1、2 | 目录与接口就位，测试全绿      |
+| 1    | 命令面补齐（批 A）   | 别名、带参直切、`copy`、`init`、`symbol-unify`、`detect-char-width`                                                                                                                          | 阶段 0    | 45 条命令全部可达             |
+| 2    | 面板族（批 B）       | `/jobs` `/skills` `/tools` `/workflows` `/search` `/group` `/contract` `/council`；列表 Enter 三动作                                                                                         | 阶段 0    | 审计 §2 第 11、14–18 项归 ✓   |
+| 3    | 退出与日志链（批 C） | 退出确认面板、`/cleanquit`、`/restart` 与交接文件、空会话清理（启动 + 退出）、stderr 桥、notice 前缀、声音提醒、小终端警告                                                                   | 阶段 0    | 审计 §2.4 第 62–78 项归 ✓     |
+| 4    | 滚动与状态面（批 D） | 回合区按 Step 跳与 Home、会话区近顶扩窗、Ctrl+↑↓ 半屏、Backspace 回退模式、virt-tick、cache 判定、宽度自校正与诊断开关                                                                       | 决策 7、8 | 审计 §2.3、§2.4 相关项归 ✓    |
+| 5    | 事件面与回填（补遗） | 事件子集补全（`inbox-claim` / `rule-injection` / `subagent-activity` / `ui-flags` / `workflow` / `command` / `hook` / `retry` / `compaction-prune`）、切换与 `/new` 后状态回填、定时器统一面 | 阶段 1–4  | 审计 §3 第 4、8、9、31 项归 ✓ |
+
+### 计划改动文件清单
+
+1. `TUI/src/app/commands.ts`、`TUI/src/app/runtime/local-commands.ts`、`TUI/src/app/runtime/slash.ts`
+2. `TUI/src/app/index.ts`、`TUI/src/main.ts`
+3. `TUI/src/app/runtime/keys.ts`、`runtime/frame.ts`、`runtime/lifecycle.ts`、`runtime/events.ts`
+4. `TUI/src/app/runtime/list-panels.ts`、`runtime/history-panel.ts`、`runtime/status-column.ts`、`runtime/probes.ts`
+5. `TUI/src/app/adapter/host-panels.ts`（新建，面板读面搬迁目标）、`host-jobs.ts`、`host-lists.ts`、`host-session.ts`
+6. `TUI/src/app/adapter/exit-guards.ts`（新建，交接文件 / 退出码 / 双击窗口常量）
+7. `TUI/src/app/adapter/stderr-bridge.ts`（新建）、`TUI/src/app/adapter/notice-format.ts`（新建）
+8. `TUI/src/app/state/actions.ts`、`state/reducer-*.ts`（面板态、退出态、状态面 producer 需要的 action）
+9. `TUI/tests/*.test.ts`（按任务新增/改写）、`TUI/README.md`、`TUI/docs/DESIGN.md`
+10. `docs/BACKLOG.md`、本追踪文档
+
+不在清单内的文件一律不改；确需改动先问用户。
+
+### 拆解
+
+任务验收命令均可在仓库根目录（`.worktree/new-gen`）直接执行；`T` 前缀命令指新增用例文件。
+
+#### 阶段 0 地基
+
+| 编号 | 任务                   | 做法                                                                                                                                                | 涉及文件                 | 验收命令                                                                     |
+| ---- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------- |
+| 1    | 决策定稿               | 与用户逐项确认决策 1–9，回填本文件「决策」列                                                                                                        | 本文件                   | `grep -c '待定' docs/implementation/2026-12-08-tui-parity-restore.md` 输出 0 |
+| 2    | 死副本处置（按决策 1） | a：把 `dsh-panels.ts` 等读面搬到 `host-*.ts` 后删副本；b：仅加头注释；c：反向接线                                                                   | `adapter/*.ts`、`tests/` | `pnpm -C TUI run check && pnpm -C TUI run test`                              |
+| 3    | 面板读面搬迁骨架       | 新建 `adapter/host-panels.ts`，逐个导出 `listJobs/listSkills/listTools/listWorkflows/listSearch/listGroup/listContract/listCouncil` 形守卫 + 归一化 | `adapter/host-panels.ts` | `TUI/tests/host-panels.test.ts` 全绿                                         |
+
+#### 阶段 1 命令面（批 A）
+
+| 编号 | 任务                | 做法                                                                                                                                           | 涉及文件                                                             | 验收命令                                                             |
+| ---- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 4    | 别名补齐            | `LOCAL_COMMANDS` 增 `cls`→clear、`exit`→quit、`clean`→cleanquit、`thinking`→effort；`/help` 表同步                                             | `commands.ts`                                                        | `TUI/tests/app-commands.test.ts`（含新用例「别名路由到同一处理器」） |
+| 5    | 带参直切            | `model <provider>/<model>[:effort]`、`provider <id>`、`effort <level>` 用 `resolveModelSpec` 解析后走 `Agent.model.select`；非法参数只给 usage | `local-commands.ts`、`index.ts`、`adapter/host-model.ts`             | `TUI/tests/app-model-param.test.ts`（新增）                          |
+| 6    | `copy`              | `buildOsc52` 输出到 renderer，无正文时提示                                                                                                     | `local-commands.ts`、`index.ts`                                      | `TUI/tests/app-copy.test.ts`（新增，断言 base64 与 `\x1b]52;c;`）    |
+| 7    | `init`              | 缺 `AGENTS.md` 时把 `INIT_PROMPT` 作为一轮消息发出；已有则提示跳过                                                                             | `local-commands.ts`                                                  | `TUI/tests/app-init.test.ts`（新增）                                 |
+| 8    | `symbol-unify`      | `/symbol-unify [on\|off]` → `symbol-unify` action；无参切换                                                                                    | `local-commands.ts`、`state/actions.ts`                              | `TUI/tests/app-symbol-unify.test.ts`（新增）                         |
+| 9    | `detect-char-width` | 调宽度探针重测 → 覆盖表更新 → notice 汇报实测条数                                                                                              | `local-commands.ts`、`layout/markdown.ts`、`layout/width-symbols.ts` | `TUI/tests/app-width-reprobe.test.ts`（新增）                        |
+
+#### 阶段 2 面板族（批 B）
+
+| 编号 | 任务                                                                | 做法                                                                                                    | 涉及文件                                                                     | 验收命令                                      |
+| ---- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------- |
+| 10   | `/jobs` 面板                                                        | 命令入口 + `jobs-panel-open` action + 键位（↑↓/PgUp/PgDn/Enter 取消/Esc）+ 渲染（`top-region.ts` 已有） | `local-commands.ts`、`runtime/keys.ts`、`state/reducer-panel.ts`、`index.ts` | `TUI/tests/app-jobs-panel.test.ts`（新增）    |
+| 11   | `/skills` `/tools` 面板                                             | 复用共享列表面板族，读 `host-panels`                                                                    | `local-commands.ts`、`runtime/list-panels.ts`                                | `TUI/tests/app-list-panels.test.ts`（扩用例） |
+| 12   | `/workflows` `/search` `/council` `/group` `/contract` `/loop` 面板 | 同上；`loop` 与既有 c-flow 只读回执二选一按决策                                                         | 同上                                                                         | 同上                                          |
+| 13   | 列表 Enter 三动作                                                   | 详情（skills/tools/task/loop）、guard 策略快照、agents 中断子代理                                       | `runtime/list-panels.ts`、`adapter/host-panels.ts`、`index.ts`               | `TUI/tests/app-list-enter.test.ts`（新增）    |
+
+#### 阶段 3 退出与日志链（批 C）
+
+| 编号 | 任务                  | 做法                                                                         | 涉及文件                                                                    | 验收命令                                     |
+| ---- | --------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------- |
+| 14   | 退出确认面板          | 合成问答面板（取消/退出/清理并退出/[重启]）；`Ctrl+D` 与双击 `Ctrl+C` 改走它 | `adapter/exit-guards.ts`、`runtime/keys.ts`、`index.ts`、`state/actions.ts` | `TUI/tests/app-exit-confirm.test.ts`（新增） |
+| 15   | `/cleanquit`          | 面板二次确认 → 删本会话 → 收尾退出；删除发生在句柄释放后、渲染器关闭前       | `local-commands.ts`、`index.ts`、`adapter/host-session.ts`                  | `TUI/tests/app-cleanquit.test.ts`（新增）    |
+| 16   | `/restart` 与交接文件 | 读 `DSH_TUI_RESTART_FILE` → 写会话 id（0600）→ 置退出码 75 → 跳过清理        | `adapter/exit-guards.ts`、`local-commands.ts`、`main.ts`                    | `TUI/tests/app-restart.test.ts`（新增）      |
+| 17   | 空会话清理接线        | 启动后台跑一次并 notice 汇报；优雅退出前跑一次并等完成（超时兜底）           | `runtime/lifecycle.ts`、`index.ts`、`main.ts`                               | `TUI/tests/app-clean-empty.test.ts`（新增）  |
+| 18   | stderr 桥与噪声过滤   | 运行期 `process.stderr.write` 按行进回合区，含噪声行过滤与 tone 分级         | `adapter/stderr-bridge.ts`、`main.ts`                                       | `TUI/tests/stderr-bridge.test.ts`（新增）    |
+| 19   | notice 前缀           | `notice-format.ts` 时间与来源前缀，接到所有 notice 出口                      | `adapter/notice-format.ts`、`runtime/frame.ts`、`index.ts`                  | `TUI/tests/notice-format.test.ts`（新增）    |
+| 20   | 声音提醒              | 回合结束一声、需交互响铃、超阈值每秒催、按键停铃、小终端警告                 | `runtime/lifecycle.ts`、`runtime/keys.ts`、`renderer/index.ts`              | `TUI/tests/bell.test.ts`（新增）             |
+
+#### 阶段 4 滚动与状态面（批 D）
+
+| 编号 | 任务                   | 做法                                                                                                                        | 涉及文件                                                                | 验收命令                                                         |
+| ---- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| 21   | 滚动档次对齐           | 回合区按 Step 跳 + Home 到顶、会话区近顶扩窗、`Ctrl+↑/↓` 半屏（按决策 7）                                                   | `runtime/frame.ts`、`runtime/keys.ts`                                   | `TUI/tests/runtime-keys.test.ts`、`TUI/tests/app-scroll.test.ts` |
+| 22   | 行为差异对齐           | 决策 4–7 落地：`Tab` / `Esc` / 双击窗口 / `Ctrl+D` / 翻页单位                                                               | `runtime/keys.ts`、`adapter/exit-guards.ts`、`index.ts`                 | 同任务 14、21 用例                                               |
+| 23   | 状态面 producer        | 缓存命中率判定与 `virt-tick` 闪烁；Pin / Daemon / Group 三块与标题栏 flow / daemon / team 开关按决策 8 不做（登记 BACKLOG） | `runtime/probes.ts`、`state/reducer-*.ts`、`main.ts`                    | `TUI/tests/status-producers.test.ts`（新增）                     |
+| 24   | 宽度自校正             | 首帧预探测 + 帧前 CPR 实测 + 覆盖表落盘 + `TUI_WIDTH_PROBE` / `TUI_WIDTH_DUMP`                                              | `runtime/lifecycle.ts`、`layout/markdown.ts`、`layout/width-symbols.ts` | `TUI/tests/width-probe.test.ts`（新增）                          |
+| 25   | Backspace 回退输入模式 | 光标在 0 时 Backspace 把模式退回 `steer`                                                                                    | `runtime/keys.ts`                                                       | `TUI/tests/runtime-keys.test.ts`（扩用例）                       |
+
+#### 阶段 5 事件面与回填（补遗）
+
+| 编号 | 任务                                              | 做法                                                                                                                                                                | 涉及文件                                                           | 验收命令                                        |
+| ---- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------- |
+| 26   | 事件子集补全                                      | 归一化缺失事件（`inbox-claim` / `rule-injection` / `subagent-activity` / `ui-flags` / `workflow` / `command` / `hook` / `retry` / `compaction-prune`），含 seq 守卫 | `adapter/host-events.ts`、`adapter/types/*.ts`、`state/actions.ts` | `TUI/tests/host-events.test.ts`（扩用例）       |
+| 27   | 状态回填                                          | 切换与 `/new` 后回填 model / mode / goal / todo / policy                                                                                                            | `index.ts`、`adapter/host-history.ts`、`runtime/session-state.ts`  | `TUI/tests/app-session-state.test.ts`（扩用例） |
+| 28   | 定时器统一面                                      | 若决策要求：接 `clock-base` 或统一 stop 出口；否则登记不做                                                                                                          | `runtime/lifecycle.ts`、`runtime/session-state.ts`                 | `pnpm -C TUI run test`                          |
+| 29   | 模型面工具（决策 9 拆出：本任务不做，此行为留档） | `tools.register` 接 `tui_local_log` / `notice_history` 与读面，另开任务                                                                                             | `main.ts`、`adapter/local-log.ts`、`adapter/notice-history.ts`     | —（拆出，随新任务验收）                         |
+
+### 明确不做
+
+1. 不改 `layout/`、`components/`、`state/`、`renderer/` 的实现算法（对旧代非注释差异须保持 0；
+   仅允许在其中加 action 或接线点，且逐行说明）。
+2. 不新增用户可见的界面元素或文案；一切以旧代为准。
+3. 不复刻旧代已下线的能力（`/init` 之外的启动宏、`agentPresetCatalog` 渲染）。
+4. 不在本任务内改 `STATUS.md`、`ROADMAP.md`（由用户择时更新）。
+5. 不做 Pin / Daemon / Group 三块与标题栏 flow / daemon / team 开关（决策 8：本仓无对应服务面，
+   已登记 BACKLOG 另行处理）。
+6. 不做模型面工具 `tui_local_log` / `notice_history`（决策 9：拆独立任务，已登记 BACKLOG）。
+
+## 阶段与项目验收命令
+
+| 编号 | 验收               | 命令                                                                                                                            |
+| ---- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | 类型检查（每阶段） | `pnpm -C TUI run check`                                                                                                         |
+| 2    | 包测试（每阶段）   | `pnpm -C TUI run test`                                                                                                          |
+| 3    | 构建（每阶段末）   | `pnpm -C TUI run build`                                                                                                         |
+| 4    | 全树门禁（批次末） | `pnpm run check && pnpm run build && pnpm run test && pnpm run check:docs`                                                      |
+| 5    | 真机冒烟（批次末） | `sh scripts/run-new-gen.sh`：命令别名可用、面板可开可关、`/exit` 与 `/cleanquit` 行为正确、状态行有 git 段、状态列宽 = `cols/5` |
+| 6    | 审计复检（关闭前） | 对照 `docs/implementation/2026-12-08-old-new-parity-audit.md` 逐行确认 ✗ 已转 ✓ 或已登记不做                                    |
+
+## 实现记录
+
+（未开始；按时间追加）
+
+## 偏差
+
+（未开始）
+
+## 测试与证据
+
+（未开始）
+
+## 收尾
+
+（未开始）
