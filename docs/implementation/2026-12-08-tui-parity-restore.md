@@ -235,11 +235,13 @@
    主操作已接运行时；`/workflows` `/loop` `/group` `/contract` `/council` 未接——它们分别依赖
    `workflow` 事件归一化、`metricLoop`、`agentGroup`、goal-contract 与 `subagents.startActivation`，
    前四项属阶段 5 的事件面，后两项需服务面（本仓无 `agentGroup`）→ 已在 BACKLOG 登记。
-2. **阶段 3 余项**：stderr 桥与噪声过滤、notice 时间来源前缀**已完成**（见实现记录第 6 条）；
-   仍缺声音提醒与按键停铃、终端过小警告、退出清理的「上屏提示 + 等待完成」形态
-   （现为 stderr 提示，未渲染到回合区）。
-3. **阶段 4 余项未做**：缓存命中率判定、`virt-tick` 运行指示闪烁、宽度自校正接线
-   （首帧预探测 + 帧前 CPR + 符号列表落盘 + `TUI_WIDTH_PROBE`/`TUI_WIDTH_DUMP` 诊断开关）。
+2. **阶段 3 余项**：stderr 桥与噪声过滤、notice 时间来源前缀、声音提醒与按键停铃、终端过小
+   警告**已完成**（见实现记录第 6、7 条）；仍缺退出清理的「上屏提示 + 等待完成」形态
+   （现为 stderr 提示，未渲染到回合区，也未做 5s 超时兜底）。
+3. **阶段 4 余项**：`virt-tick` 运行指示闪烁**已完成**（实现记录第 8 条）；仍缺缓存命中率判定
+   （缺宿主缓存统计事件面）与宽度自校正接线（首帧预探测 + 帧前 CPR 批测 + 符号列表落盘 +
+   `TUI_WIDTH_PROBE`/`TUI_WIDTH_DUMP` 诊断开关；`setWidthOverrides` / `takePendingWidthProbes`
+   等 API 已在 `layout/markdown.ts`，缺的是 App 侧调度与 profile 目录来源）。
 4. **阶段 5 全部未开始**：事件子集补全（`inbox-claim` / `rule-injection` / `subagent-activity` /
    `ui-flags` / `workflow` / `command` / `hook` / `retry` / `compaction-prune`）、
    切换与 `/new` 后 goal/todo/mode/policy 回填、定时器统一面。
