@@ -111,7 +111,8 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
   const warnOnce = createWarner(warn);
 
   const agents = readService<AgentsFace>(ctx, "agents");
-  if (typeof agents?.create !== "function") {
+  const createAgent = agents?.create;
+  if (agents === undefined || typeof createAgent !== "function") {
     throw new Error("ctx.agents.create 不可用（缺 dsh-agent-loop）");
   }
 
@@ -150,11 +151,13 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     }
   }
   if (handle === undefined) {
-    handle = await agents.create({
-      sessionId: `tui-${randomSessionSuffix()}`,
-      meta: { cwd },
-      agentOptions,
-    });
+    handle = await withAgentFactory(() =>
+      createAgent.call(agents, {
+        sessionId: `tui-${randomSessionSuffix()}`,
+        meta: { cwd },
+        agentOptions,
+      }),
+    );
   }
 
   const agent = (handle as { agent?: unknown } | undefined)?.agent;
@@ -268,6 +271,33 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
   return { app, dispose };
 }
 
+/** agent 工厂由宿主 `dsh-agent-loop` 激活时注册；TUI 激活可能早于它，故按 50ms 轮询等一小段。 */
+const AGENT_FACTORY_WAIT_MS = 3000;
+const AGENT_FACTORY_POLL_MS = 50;
+
+/**
+ * 等宿主 agent 工厂就绪后再建/恢复会话。
+ *
+ * 宿主 `agents.create` 在工厂未注册时抛 `no agent factory registered`，而插件与
+ * `dsh-agent-loop` 的激活顺序不受本包控制；只对该错误做有界重试，其它错误原样抛出。
+ */
+async function withAgentFactory<T>(run: () => Promise<T>): Promise<T> {
+  const deadline = Date.now() + AGENT_FACTORY_WAIT_MS;
+  for (;;) {
+    try {
+      return await run();
+    } catch (error) {
+      const message = String(error);
+      if (!message.includes("no agent factory") || Date.now() >= deadline) {
+        throw error;
+      }
+      await new Promise((resolve) =>
+        setTimeout(resolve, AGENT_FACTORY_POLL_MS),
+      );
+    }
+  }
+}
+
 /** 尝试恢复会话；失败按告警降级（返回 undefined 交由调用方新建）。 */
 async function resumeSession(
   agents: AgentsFace,
@@ -275,7 +305,8 @@ async function resumeSession(
   agentOptions: Record<string, unknown>,
   warnOnce: (key: string, message: string) => void,
 ): Promise<unknown> {
-  if (typeof agents.resume !== "function") {
+  const resume = agents.resume;
+  if (typeof resume !== "function") {
     warnOnce(
       "resume-unavailable",
       "宿主未暴露 agents.resume（无会话持久化），改为新建会话",
@@ -283,7 +314,9 @@ async function resumeSession(
     return undefined;
   }
   try {
-    return await agents.resume({ resumeSessionId: sessionId, agentOptions });
+    return await withAgentFactory(() =>
+      resume.call(agents, { resumeSessionId: sessionId, agentOptions }),
+    );
   } catch (error) {
     warnOnce(
       `resume-failed:${sessionId}`,
@@ -347,6 +380,10 @@ export async function apply(
       warn("ctx 无 effect：TUI 卸载钩子未登记（宿主停用时需自行调用 dispose）");
     }
   } catch (error) {
+    // 宿主 boot 期把 logger 的 warn 收进 startupLogs，成功启动时不输出，故这里直写 stderr
+    process.stderr.write(
+      `[tui] warn: 装配失败，TUI 未启动：${String(error)}\n`,
+    );
     warn(`装配失败，TUI 未启动：${String(error)}`);
   }
 }

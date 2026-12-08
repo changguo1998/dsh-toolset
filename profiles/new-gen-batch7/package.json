@@ -1,0 +1,56 @@
+{
+  "name": "dsh-profile-new-gen-batch7",
+  "private": true,
+  "description": "新代批次 7 的临时冒烟 profile：21 个包（TUI + 20 个插件）全部挂载，用于实机冒烟验收",
+  "dependencies": {
+    "@dsh-toolset/c-parse": "link:../../c-parse",
+    "@dsh-toolset/c-command": "link:../../c-command",
+    "@dsh-toolset/c-path": "link:../../c-path",
+    "@dsh-toolset/c-cascade": "link:../../c-cascade",
+    "@dsh-toolset/c-boundary": "link:../../c-boundary",
+    "@dsh-toolset/c-sync": "link:../../c-sync",
+    "@dsh-toolset/c-tool": "link:../../c-tool",
+    "@dsh-toolset/c-memory": "link:../../c-memory",
+    "@dsh-toolset/c-spawn": "link:../../c-spawn",
+    "@dsh-toolset/c-constrain": "link:../../c-constrain",
+    "@dsh-toolset/c-run": "link:../../c-run",
+    "@dsh-toolset/c-channel": "link:../../c-channel",
+    "@dsh-toolset/c-guide": "link:../../c-guide",
+    "@dsh-toolset/c-push": "link:../../c-push",
+    "@dsh-toolset/c-flow": "link:../../c-flow",
+    "@dsh-toolset/c-flow-plan": "link:../../c-flow-plan",
+    "@dsh-toolset/c-flow-pipeline8": "link:../../c-flow-pipeline8",
+    "@dsh-toolset/c-file": "link:../../c-file",
+    "@dsh-toolset/c-group": "link:../../c-group",
+    "@dsh-toolset/preference-analysis": "link:../../preference-analysis",
+    "@dsh-toolset/tui": "link:../../TUI"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@dsh-toolset/c-parse",
+        "@dsh-toolset/c-command",
+        "@dsh-toolset/c-path",
+        "@dsh-toolset/c-cascade",
+        "@dsh-toolset/c-boundary",
+        "@dsh-toolset/c-sync",
+        "@dsh-toolset/c-tool",
+        "@dsh-toolset/c-memory",
+        "@dsh-toolset/c-spawn",
+        "@dsh-toolset/c-constrain",
+        "@dsh-toolset/c-run",
+        "@dsh-toolset/c-channel",
+        "@dsh-toolset/c-guide",
+        "@dsh-toolset/c-push",
+        "@dsh-toolset/c-flow",
+        "@dsh-toolset/c-flow-plan",
+        "@dsh-toolset/c-flow-pipeline8",
+        "@dsh-toolset/c-file",
+        "@dsh-toolset/c-group",
+        "@dsh-toolset/preference-analysis",
+        "@dsh-toolset/tui"
+      ]
+    }
+  }
+}

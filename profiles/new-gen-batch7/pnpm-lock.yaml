@@ -1,0 +1,73 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@dsh-toolset/c-boundary':
+        specifier: link:../../c-boundary
+        version: link:../../c-boundary
+      '@dsh-toolset/c-cascade':
+        specifier: link:../../c-cascade
+        version: link:../../c-cascade
+      '@dsh-toolset/c-channel':
+        specifier: link:../../c-channel
+        version: link:../../c-channel
+      '@dsh-toolset/c-command':
+        specifier: link:../../c-command
+        version: link:../../c-command
+      '@dsh-toolset/c-constrain':
+        specifier: link:../../c-constrain
+        version: link:../../c-constrain
+      '@dsh-toolset/c-file':
+        specifier: link:../../c-file
+        version: link:../../c-file
+      '@dsh-toolset/c-flow':
+        specifier: link:../../c-flow
+        version: link:../../c-flow
+      '@dsh-toolset/c-flow-pipeline8':
+        specifier: link:../../c-flow-pipeline8
+        version: link:../../c-flow-pipeline8
+      '@dsh-toolset/c-flow-plan':
+        specifier: link:../../c-flow-plan
+        version: link:../../c-flow-plan
+      '@dsh-toolset/c-group':
+        specifier: link:../../c-group
+        version: link:../../c-group
+      '@dsh-toolset/c-guide':
+        specifier: link:../../c-guide
+        version: link:../../c-guide
+      '@dsh-toolset/c-memory':
+        specifier: link:../../c-memory
+        version: link:../../c-memory
+      '@dsh-toolset/c-parse':
+        specifier: link:../../c-parse
+        version: link:../../c-parse
+      '@dsh-toolset/c-path':
+        specifier: link:../../c-path
+        version: link:../../c-path
+      '@dsh-toolset/c-push':
+        specifier: link:../../c-push
+        version: link:../../c-push
+      '@dsh-toolset/c-run':
+        specifier: link:../../c-run
+        version: link:../../c-run
+      '@dsh-toolset/c-spawn':
+        specifier: link:../../c-spawn
+        version: link:../../c-spawn
+      '@dsh-toolset/c-sync':
+        specifier: link:../../c-sync
+        version: link:../../c-sync
+      '@dsh-toolset/c-tool':
+        specifier: link:../../c-tool
+        version: link:../../c-tool
+      '@dsh-toolset/preference-analysis':
+        specifier: link:../../preference-analysis
+        version: link:../../preference-analysis
+      '@dsh-toolset/tui':
+        specifier: link:../../TUI
+        version: link:../../TUI

@@ -31,7 +31,7 @@
 | 11   | c-guide             | c-cascade + c-memory; c-command 登记                                                             | 3 组合与执行 |
 | 12   | c-constrain         | c-boundary                                                                                       | 3 组合与执行 |
 | 13   | c-push              | c-sync + c-cascade; c-command 登记                                                               | 3 组合与执行 |
-| 14   | c-file              | c-parse; c-tool 登记; c-path(搜索缺省根)                                                          | 6 工具面     |
+| 14   | c-file              | c-parse; c-tool 登记; c-path(搜索缺省根)                                                         | 6 工具面     |
 | 15   | c-flow              | c-push + c-guide + c-run + c-memory + c-boundary; c-tool / c-command 登记                        | 4 流程       |
 | 16   | c-flow-plan         | c-flow                                                                                           | 5 固定模式   |
 | 17   | c-flow-pipeline8    | c-flow                                                                                           | 5 固定模式   |
@@ -463,26 +463,25 @@
 
 - 功能边界
   - 做什么: 终端界面, 作为 Web / 命令行之外的第三种交互方式 — 状态显示(含 cache 命中段)、会话与回合内容的渲染、标题与用量统计、输入与提示、面板交互、命令入口、主题与显示开关、会话状态恢复。
-  - 不做什么: 不复制服务面能力(状态、记忆、消息均消费底层); 服务数据面只读, 仅注册标题 provider、登记 `c_log` 工具与 cBoundary 观察者, 其余不进服务写路径; 单活跃会话, 不做多会话并行; 不对外提供服务面。
+  - 不做什么: 不复制服务面能力(状态、记忆、消息均消费底层); 服务数据面只读, 仅登记 cBoundary 观察者与命令, 其余不进服务写路径; 不改宿主标题 provider 配置; 单活跃会话, 不做多会话并行; 不对外提供服务面。
   - 和宿主的关系: 复用宿主会话、agent 驱动与审批链, 宿主没有终端界面与渲染层, 这块要自建。
 - 技术方案
   - 形态: 自研渲染层, 不依赖第三方运行时; 单一渲染路径, 按布局装配后输出。
   - 事件接入: 直接订阅宿主会话 / 回合 / 工具 / 审批 / `agent/pre-step` 事件, 落成界面内容; 审批面板以观察者身份向 cBoundary 注册, 只缓存其会话历史上下文, 面板仍由审批应答者触发。
-  - cache 段: 按请求前上下文快照与返回的 usage 估算 / 显示命中率, 状态行着色。
-  - 标题: 注册宿主标题 provider, 参考窗口取最近一次 `git commit` 之后的人类消息; 无提交回退全量; 启用前停用官方 `session-title-all-prompts-llm`(宿主只允许一个标题 provider)。
-  - 用量统计: 折叠会话日志产出 token 分桶, `stats` / `usage` / `context` 读宿主统计与 token 计量。
-  - 命令面: 界面自身的命令本地处理, 其余转发宿主命令注册表。
-  - 状态恢复: 模型、策略与显示开关按「宿主日志 → 本包快照 → 宿主默认」恢复。
-  - 额外能力: 只读回读两种来源(本地输出旁路日志 / 宿主 notice 历史原文), 供模型回读。
+  - cache 段: 取 `assistant/message` 的 `usage`, 上下文 = `input + cacheRead`、命中率 = `cacheRead / (input + cacheRead)`, 分母 0 给 `n/a`; 窗口上限取 `llm.resolveModelInfo` 并按 `provider/model` 缓存。
+  - 标题: 不改宿主标题 provider 配置, 用 `sessionTitle.rename(live Session, title)` 写路径与 `session/title` 事件链路刷新, `/rename` 为唯一入口。
+  - 用量统计: `/stats` 双口径(最近一次调用与本会话累计), 取自 `usage` 事件求和, 上下文 = `input + cacheRead`。
+  - 命令面: 界面自身的命令本地处理并登记进 `cCommand`, 其余转发宿主命令注册表; 宿主侧未命中即 fail-close, 不把 slash 行当用户消息发给模型。
+  - 状态恢复: 模型按「宿主日志 `model/selection` → `Agent.model.current()` 兜底」恢复; 显示开关落会话目录 `tui-state.json`(400ms 合并写)。
+  - 额外能力: `$` 模式在本地执行 shell 命令并把命令与输出写入会话目录 `shell.log`(1 MiB 轮转为 `.1`), notice 给出路径与行区间, 模型按需读; 启动恢复会话时逐条重放历史消息与工具批。
 - 接口工具
   - 服务: 无
-  - 模型: `c_log` 读日志: 按选项取 shell(TUI 本地输出旁路日志)或 notice(宿主 notice 历史原文)
+  - 模型: 无(`c_log` 日志回读工具未实现, 缺口已登记 `docs/BACKLOG.md`)
   - 库: 无
   - 宿主包装: 无
-  - slash 命令(本地处理, 不注册宿主):
-    - `help` / `clearscreen` / `cls` / `quit` / `exit` / `restart`: 帮助、清屏、退出、重启
-    - `theme` / `symbol-unify` / `verbose` / `collapse` / `detect-char-width`: 主题与显示开关
-    - `model` / `provider` / `effort` / `thinking` / `policy` / `permission`: 模型与权限
-    - `new` / `fork` / `session` / `continue` / `rename` / `cleanquit` / `copy` / `settings` / `config` / `init`: 会话管理与配置
-    - `stats` / `usage` / `context`: 用量统计
-    - `jobs` / `skills` / `tools` / `agents` / `workflows` / `council`: 各面板
+  - slash 命令(本地处理, 不注册宿主): 已落地 21 条
+    - `help` / `quit` / `clear` / `stats` / `rename`: 帮助、退出、清缓冲、用量、会话标题
+    - `theme` / `collapse` / `verbose`: 主题与显示开关
+    - `model` / `provider` / `effort` / `policy` / `permission`: 模型与权限
+    - `session` / `new` / `continue`: 会话管理与恢复
+    - `task` / `guard` / `agents` / `memory` / `files`: 各面板(数据面见 IMPLEMENTATION 5.21 第 10 条)

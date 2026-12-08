@@ -55,17 +55,17 @@
 
 批次按层划分: 同一批的包只依赖已建成批次或同批已冻结的接口, 因此可以并行实现。批次 0 只做骨架, 批次 1–7 每批对应一层, 批次 8 做全量收尾。
 
-| 编号 | 批次       | 包含包                                                         | 依赖批次 | 并行单元 | 批次验收                                                                                                                                     |
-| ---- | ---------- | -------------------------------------------------------------- | -------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | 骨架       | 工作树、清空 41 包、21 包清单、脚本与文档                      | 无       | 主线     | 21 包清单与脚本一致; `sh -n scripts/*.sh` 与旧包名检索通过; `install.sh --help` 冒烟通过; `check:docs` 通过                                  |
-| 1    | 底座甲     | c-sync / c-boundary / c-cascade / c-command / c-path / c-parse | 0        | 6        | 六包 check / build / test; 清空 `dist` 后按拓扑序构建通过; c-path 与宿主路径对照一致; 命令路由与补全可用; c-sync 两进程互通; c-boundary 短路 |
-| 2    | 底座乙     | c-memory / c-tool / c-spawn                                    | 1        | 3        | 四级记忆读写正确; 工具冻结与揭示成立; 常驻会话可拉起与退出                                                                                   |
-| 3    | 组合与执行 | c-channel / c-guide / c-constrain / c-push / c-run             | 1–2      | 5        | 两进程收发消息; 注入规则命中并去重; 静态拦截生效; 自动推进可开可停; 脚本执行、语法检查与 bash 直调拦截成立                                   |
-| 4    | 流程       | c-flow                                                         | 1–3      | 1        | 建树 → 推进 → 验收 → 回滚全链路走通; command 后端经 `cRun.exec` 且审批传 `never`                                                             |
-| 5    | 固定模式   | c-flow-plan / c-flow-pipeline8                                 | 4        | 2        | 两模式可按参数起根; `switch` 后按新模式推进                                                                                                  |
-| 6    | 工具面     | c-file / c-group                                               | 1–3      | 2        | 三个文件工具返回结构 / 位置 / 引用; 编组与回报结算成立                                                                                       |
-| 7    | 业务级     | TUI / preference-analysis(骨架)                                | 1–4      | 1        | TUI 7a 最小闭环、7b 命令 / 面板、7c cache / 标题 / 用量依次通过; preference-analysis 骨架 check / build / test 通过                          |
-| 8    | 收尾       | 无新包                                                         | 1–7      | 主线     | 全量 check / build / test、`test-install.sh`、e2e、`check:docs` 通过; 旧包名无残留                                                           |
+| 编号 | 批次       | 包含包                                                         | 依赖批次 | 并行单元 | 批次验收                                                                                                                                                                                  |
+| ---- | ---------- | -------------------------------------------------------------- | -------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | 骨架       | 工作树、清空 41 包、21 包清单、脚本与文档                      | 无       | 主线     | 21 包清单与脚本一致; `sh -n scripts/*.sh` 与旧包名检索通过; `install.sh --help` 冒烟通过; `check:docs` 通过                                                                               |
+| 1    | 底座甲     | c-sync / c-boundary / c-cascade / c-command / c-path / c-parse | 0        | 6        | 六包 check / build / test; 清空 `dist` 后按拓扑序构建通过; c-path 与宿主路径对照一致; 命令路由与补全可用; c-sync 两进程互通; c-boundary 短路                                              |
+| 2    | 底座乙     | c-memory / c-tool / c-spawn                                    | 1        | 3        | 四级记忆读写正确; 工具冻结与揭示成立; 常驻会话可拉起与退出                                                                                                                                |
+| 3    | 组合与执行 | c-channel / c-guide / c-constrain / c-push / c-run             | 1–2      | 5        | 两进程收发消息; 注入规则命中并去重; 静态拦截生效; 自动推进可开可停; 脚本执行、语法检查与 bash 直调拦截成立                                                                                |
+| 4    | 流程       | c-flow                                                         | 1–3      | 1        | 建树 → 推进 → 验收 → 回滚全链路走通; command 后端经 `cRun.exec` 且审批传 `never`                                                                                                          |
+| 5    | 固定模式   | c-flow-plan / c-flow-pipeline8                                 | 4        | 2        | 两模式可按参数起根; `switch` 后按新模式推进                                                                                                                                               |
+| 6    | 工具面     | c-file / c-group                                               | 1–3      | 2        | 三个文件工具返回结构 / 位置 / 引用; 编组与回报结算成立                                                                                                                                    |
+| 7    | 业务级     | TUI / preference-analysis(骨架)                                | 1–4      | 1        | TUI 7a 最小闭环、7b 命令 / 面板、7c cache / 标题 / 用量依次通过; preference-analysis 骨架 check / build / test 通过（已通过 2026-12-07，见 `docs/archived/2026-12-07-new-gen-batch7.md`） |
+| 8    | 收尾       | 无新包                                                         | 1–7      | 主线     | 全量 check / build / test、`test-install.sh`、e2e、`check:docs` 通过; 旧包名无残留                                                                                                        |
 
 批次 0 无包目录, 根 `check` / `build` / `test` 从批次 1 起跑; 批次 0 的验收按上表第 0 行执行。批次 7 的 TUI 分 7a / 7b / 7c 三段: 7a 输入 / 流式渲染 / 工具区 / 审批面板 / 状态行, 7b 命令 / 面板 / 主题, 7c cache 段 / 标题 / 用量统计; 段间串行, 仍属同一批次。`preference-analysis` 在批次 7 只由主线建最小骨架与最小用例, 不派子代理、不注册命令与工具; 功能标 deferred, 批次 8 的 21 包 check / build / test 仍包含它。
 
@@ -921,26 +921,26 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 
 - 接口:
   - 服务: 无
-  - 模型: `c_log` 读日志(shell / notice)
+  - 模型: 无(原定 `c_log` 日志回读工具未实现, 见落地要点第 9 条, 缺口已登记到 `docs/BACKLOG.md`)
   - 库: 无
   - 宿主包装: 无
-  - slash 命令(本地处理, 不注册宿主): `help` / `clearscreen` / `cls` / `quit` / `exit` / `restart`; `theme` / `symbol-unify` / `verbose` / `collapse` / `detect-char-width`; `model` / `provider` / `effort` / `thinking` / `policy` / `permission`; `new` / `fork` / `session` / `continue` / `rename` / `cleanquit` / `copy` / `settings` / `config` / `init`; `stats` / `usage` / `context`; `jobs` / `skills` / `tools` / `agents` / `workflows` / `council`
+  - slash 命令(本地处理, 不注册宿主): 已落地 21 条 —— `help` / `quit` / `theme` / `clear` / `collapse` / `verbose` / `model` / `provider` / `effort` / `policy` / `permission` / `session` / `new` / `continue` / `task` / `guard` / `agents` / `memory` / `files` / `stats` / `rename`; 原清单里的 `clearscreen` / `cls` / `exit` / `restart` / `symbol-unify` / `detect-char-width` / `thinking` / `fork` / `cleanquit` / `copy` / `settings` / `config` / `init` / `usage` / `context` / `jobs` / `skills` / `tools` / `workflows` / `council` 本代未接(数据面或宿主能力缺失, 见落地要点第 7 条)
 - 落地要点:
-  1. 位置与命名: 目录 `TUI`, 包名 `@dsh-toolset/tui`, bin 仍为 `tui`; 批次 0 删掉现状 TUI 后, 这个目录就是唯一界面包。
+  1. 位置与命名: 目录 `TUI`, 包名 `@dsh-toolset/tui`; 不声明 `bin`(决策 3b), 用户经 `dsh --profile <p>` 起界面, 自有参数经 `ctx.get("cmdlineArgs")` 解析。
   2. 自研渲染层: 不依赖第三方运行时, 单一渲染路径, 按布局装配后输出。
-  3. 事件接入: 直接订阅宿主会话 / 回合 / 工具 / 审批 / `agent/pre-step` 事件, 落成界面内容; 审批面板以观察者身份向 cBoundary 注册, 只缓存其会话历史上下文; 面板仍由审批应答者触发, 用缓存显示工具名与参数, 不另建工具参数表; 单活跃会话, 不做多会话并行。
-  4. cache 段: 按请求前上下文快照与返回的 usage 估算 / 显示命中率, 状态行着色。
-  5. 标题: 注册宿主标题 provider, 参考窗口取最近一次 `git commit` 之后的人类消息; 无提交回退全量; 启用前停用官方 `session-title-all-prompts-llm`(宿主只允许一个标题 provider)。
-  6. 用量统计: 折叠会话日志产出 token 分桶, `stats` / `usage` / `context` 读宿主统计与 token 计量。
-  7. 命令面: 界面自身命令本地处理, 其余转发宿主命令注册表; 本地命令 36 条, 清单见 `21>TUI>接口工具>slash 命令`, 不含 `clean` 别名。
-  8. 状态恢复: 模型、策略与显示开关按「宿主日志 → 本包快照 → 宿主默认」三级恢复。
-  9. 只读回读: `c_log` 按选项取本地输出旁路日志或宿主 notice 历史原文; 工具经 cTool 登记。
-  10. 服务数据面只读(状态、记忆、消息、判别列表与上下文); 仅注册标题 provider、登记 `c_log` 工具、注册 cBoundary 观察者, 其余不进服务写路径。
-  11. 复用边界: 排版 / 布局等未改模块与对应测试从 `main` 原样复制; 适配层、命令、状态与新事件接入按新架构重写。
-  12. 交付分段: 7a 输入 / 流式渲染 / 工具区 / 审批面板 / 状态行; 7b 命令 / 面板 / 主题; 7c cache 段 / 标题 / 用量统计; 7a 是批次 7 的最小闭环, 7b / 7c 依次验收。
-- 依赖: c-sync / c-memory / c-channel / c-guide / c-command / c-flow 的只读面 + c-boundary(观察者注册、判别列表与上下文) + c-tool(工具登记) + 宿主事件。
-- 参考: 现状 `TUI`(渲染层、布局、命令表、面板); 从 `main` 复制未改模块与测试, 不在工作树里保留旧包副本。
-- 完成判据: 7a 在临时 profile 完成最小交互(输入、流式渲染、工具区、审批面板、状态行); 7b 命令与面板可用; 7c cache 段、标题与用量统计可用; 重启后恢复会话。
+  3. 事件接入: 直接订阅宿主事件, 本代实际接入 `session/event` 内的 `turn/begin`、`turn/end`、`step/start`、`step/end`、`tool/call`、`tool/result`、`assistant/message`、`user/message`、`session/title`、`goal/change`、`goal/activation-changed`、`todo/write`、`sandbox/mode`、`approval/policy`、`model/selection`、`agent-preset/selected`、`compaction/start`、`compaction/end`, 另有 `agent/assistant-stream`、`agent/status`、`approval/request`、`user-questions/request`; `session/event` 带 `seq` 守卫。审批面板以观察者身份向 `cBoundary` 注册在 `approval` 时机并只缓存历史上下文(`adapter/host-approval.ts:83`), 面板数据另从 `approval/request` 取; 单活跃会话。
+  4. cache 段: 取 `assistant/message` 的 `usage`, 口径 `ctx = input + cacheRead`、`cache% = cacheRead / (input + cacheRead)`, 分母 0 给 `n/a`; 窗口上限取 `llm.resolveModelInfo` 并按 `provider/model` 缓存。原定的「请求前上下文快照估算」未采用。
+  5. 标题: 未注册宿主标题 provider, 改用宿主 `sessionTitle.rename(live Session, title)` 写路径与 `session/title` 事件链路刷新, 官方 `session-title-all-prompts-llm` 保持启用; `/rename` 是唯一入口。
+  6. 用量统计: `/stats` 双口径(最近一次调用与本会话累计), 取自 `usage` 事件求和, 上下文 = `input + cacheRead`; 原定的「折叠会话日志产出 token 分桶」未采用。
+  7. 命令面: 21 条界面命令本地处理并同时登记进 `cCommand`; 其余 slash 行交宿主命令表, 宿主侧未命中即 fail-close 提示未知命令, 不再把该行当用户消息发给模型。未接的 20 条见「接口」小节。
+  8. 状态恢复: 模型按「宿主日志 `model/selection` → `Agent.model.current()` 兜底」恢复; 显示开关(主题、状态列显隐、下半区、符号统一)落 `<会话目录>/tui-state.json`, 400ms 合并写, 切换会话与 `dispose` 前 flush。
+  9. 只读回读: `c_log` 工具与本地旁路日志未实现(见「接口」小节的模型一行); `$` 模式改为把命令与输出写会话目录 `shell.log`(1 MiB 轮转 `.1`), notice 给路径与行区间供模型按需读。
+  10. 服务数据面只读: 已接 `cFlow`(任务树与阶段)、`cBoundary` / `cConstrain` / `cGuide`(守卫面板与观察者)、`cMemory`(记忆面板)、`cSync`(会话别名)、`cCommand`(命令登记与补全)、宿主 `jobs`、`subagents`、`llm`、`agentDefaultModel`、`approval`、`permissionPresets`、`sessionQuery`、`sessions`、`sessionTitle`、`fileReferences`; 仅登记 cBoundary 观察者与命令, 其余只读。
+  11. 复用边界: 排版与渲染层连同状态层共 110 件 / 30936 行从 `main` 原样复制(`renderer/`、`app/layout/` 含 `pipeline/`、`layout.ts`、`app/components/`、`app/state/`); 适配层与控制器按新架构重写, 现为 `adapter/host-*.ts` 与 `runtime/*`。
+  12. 交付分段: 7a 输入 / 流式渲染 / 工具区 / 审批面板 / 状态行(提交 `48992096`); 7b 命令 / 面板 / 主题(提交 `0cf63ed3`); 7c cache 段 / 标题 / 用量统计加会话恢复、历史重放与 `$` 模式(提交 `1df2dccb`)。
+- 依赖: 宿主 `agents` / `commands` / `cmdlineArgs` / `llm` / `agentDefaultModel` / `approval` / `permissionPresets` / `sessionQuery` / `sessions` / `sessionTitle` / `user-questions` / `fileReferences` / `jobs` / `subagents` / `guard` 事件与服务; 本仓 `cCommand`(命令登记与补全)、`cFlow`(任务树)、`cBoundary` / `cConstrain` / `cGuide`(守卫与观察者)、`cMemory`(记忆面板)、`cSync`(会话别名)。
+- 参考: `main` 分支旧代 `TUI`(渲染层、布局、命令表、面板); 排版、渲染、组件与状态层从 `main` 复制, 适配层与控制器重写。
+- 完成判据: 7a 在临时 profile 完成最小交互(输入、流式渲染、工具区、审批面板、状态行); 7b 命令与面板可用; 7c cache 段、标题与用量统计可用; 重启后恢复会话。本代验收结论: 四条机械判据(check / build / test 1294 例 / check:docs 0 错 0 警)全过; 临时 profile `profiles/new-gen-batch7/` 的 PTY 冒烟证明首帧可用(标题栏、会话区、回合区、状态行、输入区、提示行齐备, 状态行每秒刷新)。同时发现两项未达: 一是 20 个插件包在真实宿主里装配不全(缺 `inject` 声明, `c-tool` 抛错、五个包 pending、`c-command` 登记冲突), 二是 `c_log` 工具与本地旁路日志未实现; 两项都已登记 `docs/BACKLOG.md`, 不阻塞本批 TUI 判据。
 
 ## 6. 横切约定
 

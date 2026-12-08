@@ -119,3 +119,52 @@ test("apply：缺 agents.create 时只告警，不抛错", async () => {
 test("apply：ctx 不合法时只告警", async () => {
   await apply(null);
 });
+
+test("agents 工厂未就绪：有界重试后装配成功", async () => {
+  const agent = createFakeAgent("session-retry");
+  let calls = 0;
+  const ctx = {
+    get: (name: string) =>
+      name === "agents"
+        ? {
+            create: () => {
+              calls += 1;
+              return calls <= 2
+                ? Promise.reject(
+                    new Error(
+                      "no agent factory registered (load an agent-loop plugin)",
+                    ),
+                  )
+                : Promise.resolve({ agent });
+            },
+          }
+        : undefined,
+    on: () => () => {},
+    effect: () => {},
+    logger: () => ({ warn: () => {} }),
+  };
+  const assembly = await assemble({ ctx, renderer: createFakeRenderer() });
+  assert.equal(calls, 3);
+  assert.equal(assembly.app.state.activeSessionId, "session-retry");
+  assembly.dispose({ exit: false });
+});
+
+test("apply：装配失败时直写 stderr（宿主 boot 期不输出 logger 的 warn）", async () => {
+  const chunks: string[] = [];
+  const original = process.stderr.write.bind(process.stderr);
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    chunks.push(String(chunk));
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    await apply({
+      get: () => undefined,
+      on: () => () => {},
+      effect: () => {},
+      logger: () => ({ warn: () => {} }),
+    });
+  } finally {
+    process.stderr.write = original;
+  }
+  assert.ok(chunks.some((chunk) => chunk.includes("[tui] warn: 装配失败")));
+});
