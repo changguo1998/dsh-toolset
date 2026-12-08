@@ -20,6 +20,12 @@ import type { CFileConfig } from "./types.ts";
 export const name = "c-file";
 
 /**
+ * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）: 三个工具登记进 `cTool`,
+ * 解析面取自 `cParse`、路径面取自 `cPath`; 三者都是本包工具的必需前提, 故声明式等待。
+ */
+export const inject = ["cTool", "cParse", "cPath"];
+
+/**
  * 挂载：归一配置后登记三个模型工具。
  *
  * @param ctx 插件上下文（服务面按 `ctx.get` 取）。

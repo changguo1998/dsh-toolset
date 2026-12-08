@@ -11,6 +11,7 @@ function fakeCtx(
   options: { readonly host?: boolean; readonly provide?: boolean } = {},
 ): {
   ctx: Record<string, unknown>;
+  services: Map<string, unknown>;
   captured: HostCommandDefinition[];
   disposals: () => number;
 } {
@@ -28,16 +29,25 @@ function fakeCtx(
     };
   }
   if (options.host !== false) {
-    ctx["commands"] = {
+    // 宿主服务只挂在 services 表里（经 ctx.get 取）: cordis 的 ctx 不会把未 inject 的
+    // 服务暴露成裸属性, 假 ctx 也照此模拟。
+    services.set("commands", {
       register(definition: HostCommandDefinition) {
         captured.push(definition);
         return () => {
           disposals += 1;
         };
       },
-    };
+    });
   }
-  return { ctx, captured, disposals: () => disposals };
+  return { ctx, services, captured, disposals: () => disposals };
+}
+
+/** 等本包的宿主命令登记跑完: 登记排到下一轮宏任务, 让宿主的命令插件先登记（见 c-command/src/host.ts）。 */
+function settle(): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
+  });
 }
 
 /** 假解析器：按空白切词（仅测试注入，产品代码不回退到自带分词）。 */
@@ -132,14 +142,15 @@ test("apply 经 provide 挂服务面；无 provide 时退回属性挂载", () =>
 });
 
 test("全链：登记 → 词法 → 三级匹配 → 派发，回执与回调入参都到位", async () => {
-  const { ctx, captured } = fakeCtx();
-  ctx["cParse"] = fakeParser();
+  const { ctx, services, captured } = fakeCtx();
+  services.set("cParse", fakeParser());
   apply(ctx);
   const service = (ctx["get"] as (name: string) => unknown)(
     "cCommand",
   ) as CCommand;
   const seen: RouteInput[] = [];
   const dispose = service.register(threeLevelSpec((input) => seen.push(input)));
+  await settle();
 
   assert.equal(captured.length, 1);
   const definition = captured[0];
@@ -177,6 +188,7 @@ test("无 cParse 时回错误回执并只告警一次（不回退简单分词）
     "cCommand",
   ) as CCommand;
   service.register(threeLevelSpec(() => {}));
+  await settle();
   const handler = captured[0]?.handler;
   const { result, lines } = await captureStderr(async () => {
     const first = await handler?.({ rawInput: " search deep kw" });
@@ -196,8 +208,8 @@ test("无 cParse 时回错误回执并只告警一次（不回退简单分词）
 });
 
 test("注入假解析器后管道与截断提示附在回执文案上", async () => {
-  const { ctx, captured } = fakeCtx();
-  ctx["cParse"] = {
+  const { ctx, services, captured } = fakeCtx();
+  services.set("cParse", {
     structure(input: { text: string }) {
       const words = input.text.trim().split(/\s+/);
       return Promise.resolve({
@@ -214,12 +226,13 @@ test("注入假解析器后管道与截断提示附在回执文案上", async ()
         truncated: true,
       });
     },
-  };
+  });
   apply(ctx);
   const service = (ctx["get"] as (name: string) => unknown)(
     "cCommand",
   ) as CCommand;
   service.register(threeLevelSpec(() => {}));
+  await settle();
   const receipt = await captured[0]?.handler({ rawInput: " search deep kw" });
   assert.equal(receipt?.kind, "success");
   assert.match(
@@ -229,14 +242,15 @@ test("注入假解析器后管道与截断提示附在回执文案上", async ()
 });
 
 test("未知子命令回错误回执，不调执行回调", async () => {
-  const { ctx, captured } = fakeCtx();
-  ctx["cParse"] = fakeParser();
+  const { ctx, services, captured } = fakeCtx();
+  services.set("cParse", fakeParser());
   apply(ctx);
   const service = (ctx["get"] as (name: string) => unknown)(
     "cCommand",
   ) as CCommand;
   let executed = 0;
   service.register(threeLevelSpec(() => (executed += 2)));
+  await settle();
   // 无执行回调的中间节点：词段不匹配任何子命令时按「需要子命令」拒绝。
   const middleReceipt = await captured[0]?.handler({ rawInput: " bogus" });
   assert.match(
@@ -263,6 +277,7 @@ test("未知子命令回错误回执，不调执行回调", async () => {
       },
     ],
   });
+  await settle();
   const rootReceipt = await captured[1]?.handler({ rawInput: " bogus" });
   assert.match(
     rootReceipt?.kind === "error" ? rootReceipt.text : "",
@@ -278,6 +293,7 @@ test("注销：宿主 disposer 调用一次、二次注销不抛错、目录清�
     "cCommand",
   ) as CCommand;
   const dispose = service.register(threeLevelSpec(() => {}));
+  await settle();
   assert.equal(captured.length, 1);
   dispose();
   dispose();
@@ -285,13 +301,27 @@ test("注销：宿主 disposer 调用一次、二次注销不抛错、目录清�
   assert.deepEqual(service.completions(), []);
 });
 
-test("同名命令重复登记在注册期被拒，宿主只登记一次", () => {
+test("登记前就注销: 排队的登记丢弃, 宿主命令表不动", async () => {
+  const { ctx, captured, disposals } = fakeCtx();
+  apply(ctx);
+  const service = (ctx["get"] as (name: string) => unknown)(
+    "cCommand",
+  ) as CCommand;
+  const dispose = service.register(threeLevelSpec(() => {}));
+  dispose();
+  await settle();
+  assert.equal(captured.length, 0);
+  assert.equal(disposals(), 0);
+});
+
+test("同名命令重复登记在注册期被拒，宿主只登记一次", async () => {
   const { ctx, captured } = fakeCtx();
   apply(ctx);
   const service = (ctx["get"] as (name: string) => unknown)(
     "cCommand",
   ) as CCommand;
   service.register(threeLevelSpec(() => {}));
+  await settle();
   assert.throws(
     () => service.register(threeLevelSpec(() => {})),
     /命令已登记：memory/,
@@ -343,20 +373,22 @@ test("真实 c-parse 联调：structure 返回词段后路由一条三级命令"
   ) as CCommand;
   let executed = 0;
   service.register(threeLevelSpec(() => (executed += 1)));
+  await settle();
   const receipt = await captured[0]?.handler({ rawInput: " search deep kw" });
   assert.equal(receipt?.kind, "success");
   assert.equal(executed, 1);
 });
 
 test("回调入参带会话 id：宿主 agent 上有 session.id 时透传", async () => {
-  const { ctx, captured } = fakeCtx();
-  ctx["cParse"] = fakeParser();
+  const { ctx, services, captured } = fakeCtx();
+  services.set("cParse", fakeParser());
   apply(ctx);
   const service = (ctx["get"] as (name: string) => unknown)(
     "cCommand",
   ) as CCommand;
   const seen: RouteInput[] = [];
   service.register(threeLevelSpec((input) => seen.push(input)));
+  await settle();
   await captured[0]?.handler({
     rawInput: " search deep kw",
     agent: { session: { id: "s-1" } },
@@ -365,14 +397,15 @@ test("回调入参带会话 id：宿主 agent 上有 session.id 时透传", asyn
 });
 
 test("回调入参不带会话 id：宿主 agent 缺 session 时省略该字段", async () => {
-  const { ctx, captured } = fakeCtx();
-  ctx["cParse"] = fakeParser();
+  const { ctx, services, captured } = fakeCtx();
+  services.set("cParse", fakeParser());
   apply(ctx);
   const service = (ctx["get"] as (name: string) => unknown)(
     "cCommand",
   ) as CCommand;
   const seen: RouteInput[] = [];
   service.register(threeLevelSpec((input) => seen.push(input)));
+  await settle();
   await captured[0]?.handler({ rawInput: " search deep kw", agent: {} });
   assert.equal("sessionId" in (seen[0] ?? {}), false);
 });

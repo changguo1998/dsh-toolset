@@ -101,20 +101,22 @@ export const name = "c-flow";
 /** 服务面挂载声明：其他包经 `ctx.get("cFlow")` 取用。 */
 export const provide = ["cFlow"];
 
-/** 依赖声明: 八个面都按需读取, 缺面只告警、不阻断装配（PLAN 第 7.13 节）。 */
-export const inject = {
-  required: [],
-  optional: [
-    "cPush",
-    "cCascade",
-    "cGuide",
-    "cRun",
-    "cMemory",
-    "cBoundary",
-    "cTool",
-    "cCommand",
-  ],
-};
+/**
+ * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）: 任务树存 `cMemory`、执行取
+ * `cRun`、推进取 `cPush`、提示投递取 `cGuide`、回合通知取 `cCascade`、阶段门禁取 `cBoundary`,
+ * 工具与命令分别经 `cTool` / `cCommand` 登记。宿主 `subagents` / `workflowEngine` 是可选面,
+ * 不进 `inject`（缺面按 fail-closed, 见 IMPLEMENTATION §3）。
+ */
+export const inject = [
+  "cMemory",
+  "cRun",
+  "cPush",
+  "cGuide",
+  "cCascade",
+  "cBoundary",
+  "cTool",
+  "cCommand",
+];
 
 /** 内置自由模式名（自由分解, 无阶段声明; `c_flow_run new` 起根用它）。 */
 export const FREE_MODE = "free";

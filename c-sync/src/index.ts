@@ -48,6 +48,12 @@ export const name = "c-sync";
 /** 服务面挂载声明：其他包经 `ctx.get("cSync")` 取用。 */
 export const provide = ["cSync"];
 
+/**
+ * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）: `lived-sessions` 命令经
+ * `cCommand` 登记; 缺它时只能降级成「只留目录」, 故声明式等它就绪。
+ */
+export const inject = ["cCommand"];
+
 /** 告警出口：优先宿主 logger, 否则写 stderr。 */
 function pickWarn(ctx: Record<string, unknown>): (message: string) => void {
   const loggerFactory = ctx["logger"];

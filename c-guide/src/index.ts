@@ -49,6 +49,13 @@ export const name = "c-guide";
 /** 服务面挂载声明: 其他包经 `ctx.get("cGuide")` 取用。 */
 export const provide = ["cGuide"];
 
+/**
+ * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）: 投递两条路一条要 `agents`
+ * （一次性投递）一条要 `cMemory`（保持位投递）, 规则来源是 `cCascade` 的回合通知,
+ * `guide` 命令经 `cCommand` 登记; 四者都缺不得, 故声明式等待而不是装配期降级。
+ */
+export const inject = ["agents", "cCascade", "cMemory", "cCommand"];
+
 /** 装配上下文里能用的宿主能力面(`ctx` 的结构化视图)。 */
 interface PluginContextLike {
   provide?: (name: string, value: unknown) => unknown;

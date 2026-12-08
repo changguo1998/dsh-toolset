@@ -46,6 +46,8 @@ export interface HostCommandDefinition {
 /** 宿主命令服务面（`ctx.commands` 的最小面）。 */
 export interface HostCommands {
   register(definition: HostCommandDefinition): () => void;
+  /** 读已登记清单（宿主 `list(agent)`; 省略 scope 为全局视图）。 */
+  list?(scope?: unknown): readonly { readonly name?: unknown }[] | undefined;
 }
 
 /** 告警出口实现：同一事由只写一行 stderr。 */
@@ -121,21 +123,27 @@ export function buildDefinition(
   };
 }
 
-/** 从 ctx 取宿主命令服务面：优先 `ctx.get("commands")`，退回属性 `ctx.commands`。 */
+/**
+ * 从 ctx 取宿主命令服务面: 宿主 ctx 一律只走 `ctx.get("commands")`。
+ *
+ * cordis 严格模式下读未 inject 的属性会抛 `cannot get property ... without inject`,
+ * 故只在 ctx 根本没有 `get` 的极简 ctx（用例 / 非 cordis 宿主）上才读属性。
+ */
 export function resolveHostCommands(ctx: unknown): HostCommands | undefined {
   if (ctx === null || typeof ctx !== "object") return undefined;
   const record = ctx as Record<string, unknown>;
   const get = record["get"];
-  if (typeof get === "function") {
-    try {
-      const service = get.call(ctx, "commands");
-      if (isHostCommands(service)) return service;
-    } catch {
-      // 取服务失败按缺失处理，回退到属性读取。
-    }
+  if (typeof get !== "function") {
+    const direct = record["commands"];
+    return isHostCommands(direct) ? direct : undefined;
   }
-  const direct = record["commands"];
-  return isHostCommands(direct) ? direct : undefined;
+  try {
+    const service = (get as (name: string) => unknown).call(ctx, "commands");
+    if (isHostCommands(service)) return service;
+  } catch {
+    /* 取不到即缺失, 不回退读裸属性（严格模式读裸属性会抛） */
+  }
+  return undefined;
 }
 
 function isHostCommands(value: unknown): value is HostCommands {
@@ -143,7 +151,119 @@ function isHostCommands(value: unknown): value is HostCommands {
   return typeof (value as Record<string, unknown>)["register"] === "function";
 }
 
-/** 登记一条命令；登记抛错或返回值不是函数时告警一次并回退（返回空注销函数）。 */
+/** 读宿主已登记命令名（清单读不到时回 `undefined`，表示无从查重）。 */
+function hostCommandNames(
+  commands: HostCommands,
+): ReadonlySet<string> | undefined {
+  const list = commands.list;
+  if (typeof list !== "function") return undefined;
+  try {
+    // 宿主 `list(agent)` 省略 agent 即全局视图; 本包的登记都落在全局层。
+    const listed = list.call(commands, undefined);
+    if (!Array.isArray(listed)) return undefined;
+    const names = new Set<string>();
+    for (const item of listed) {
+      const name = (item as { name?: unknown } | null)?.name;
+      if (typeof name === "string" && name.length > 0) names.add(name);
+    }
+    return names;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 一条排队等宿主命令表就绪后再登记的命令。
+ *
+ * 为什么排队: 宿主的命令插件（`command-goal` / `permission-presets` 等）与本包的消费方
+ * 同时等 `commands` 就绪, 谁先登记谁占名; 宿主插件撞名会整条不激活（fiber 报错）。
+ * 故本包的登记排到下一轮宏任务, 让宿主的命令插件先登记完, 同名时按「保留宿主命令」让位。
+ */
+interface PendingRegistration {
+  readonly commands: HostCommands;
+  readonly spec: NormalizedCommand;
+  readonly handler: (
+    invocation: HostCommandInvocation,
+  ) => Promise<CommandResult>;
+  readonly diagnostics: Diagnostics;
+  /** 已排到下一轮宏任务（丢弃时不登记）。 */
+  cancelled: boolean;
+  /** 登记成功后的宿主注销句柄。 */
+  dispose: (() => void) | undefined;
+  /** 宿主清单已占用该名（无需注销）。 */
+  conflicted: boolean;
+}
+
+/** 每个宿主命令服务面一条排队（按 `commands` 对象分桶, 不同 ctx 互不干扰）。 */
+interface RegistrationQueue {
+  readonly pending: PendingRegistration[];
+  /** 是否已排下一轮宏任务。 */
+  scheduled: boolean;
+}
+
+/** 排队表: 宿主命令服务面 → 它的待登记项。 */
+const queues = new WeakMap<object, RegistrationQueue>();
+
+/** 宿主命令服务面的排队（首次登记时建）。 */
+function queueOf(commands: HostCommands): RegistrationQueue {
+  const existing = queues.get(commands);
+  if (existing !== undefined) return existing;
+  const created: RegistrationQueue = { pending: [], scheduled: false };
+  queues.set(commands, created);
+  return created;
+}
+
+/** 跑一轮排队登记：先查宿主清单, 同名让位; 其余登记进宿主命令表。 */
+function flush(queue: RegistrationQueue): void {
+  queue.scheduled = false;
+  for (const item of queue.pending.splice(0)) {
+    if (item.cancelled) continue;
+    const name = item.spec.name;
+    const conflict = (): void => {
+      item.conflicted = true;
+      item.diagnostics.warnOnce(
+        `host-name-conflict:${name}`,
+        `命令 ${name} 已由宿主登记, 保留宿主命令（本包同名声明只留在目录里, 不覆盖也不抛错）`,
+      );
+    };
+    if (hostCommandNames(item.commands)?.has(name) === true) {
+      conflict();
+      continue;
+    }
+    try {
+      const returned = item.commands.register(
+        buildDefinition(item.spec, item.handler),
+      );
+      if (typeof returned === "function") item.dispose = returned;
+      else
+        item.diagnostics.warnOnce(
+          "host-register-invalid",
+          `ctx.commands.register 未返回注销函数：${name}`,
+        );
+    } catch (error) {
+      const message = String(error instanceof Error ? error.message : error);
+      // 清单查不到（宿主没给 list）时只能按报错识别冲突, 口径与查重一致: 保留宿主命令。
+      if (/already registered/.test(message)) conflict();
+      else
+        item.diagnostics.warnOnce(
+          "host-register-failed",
+          `登记 ${name} 失败，只留本包目录：${message}`,
+        );
+    }
+  }
+}
+
+/** 把一项排到下一轮宏任务。 */
+function enqueue(queue: RegistrationQueue, item: PendingRegistration): void {
+  queue.pending.push(item);
+  if (queue.scheduled) return;
+  queue.scheduled = true;
+  setImmediate(() => {
+    flush(queue);
+  });
+}
+
+/** 登记一条命令：排到宿主命令插件之后, 同名时保留宿主命令; 返回幂等注销函数。 */
 export function attachCommand(options: {
   readonly spec: NormalizedCommand;
   readonly commands: HostCommands;
@@ -152,36 +272,43 @@ export function attachCommand(options: {
     invocation: HostCommandInvocation,
   ) => Promise<CommandResult>;
 }): () => void {
-  const { spec, commands, diagnostics, handler } = options;
-  let dispose: (() => void) | undefined;
-  try {
-    const returned = commands.register(buildDefinition(spec, handler));
-    if (typeof returned === "function") dispose = returned;
-    else
-      diagnostics.warnOnce(
-        "host-register-invalid",
-        `ctx.commands.register 未返回注销函数：${spec.name}`,
-      );
-  } catch (error) {
-    diagnostics.warnOnce(
-      "host-register-failed",
-      `登记 ${spec.name} 失败，只留本包目录：${String(error instanceof Error ? error.message : error)}`,
-    );
-  }
+  const item: PendingRegistration = {
+    commands: options.commands,
+    spec: options.spec,
+    handler: options.handler,
+    diagnostics: options.diagnostics,
+    cancelled: false,
+    dispose: undefined,
+    conflicted: false,
+  };
+  enqueue(queueOf(options.commands), item);
+
   let disposed = false;
   return () => {
     if (disposed) return;
     disposed = true;
-    if (dispose === undefined) return;
+    item.cancelled = true;
+    if (item.dispose === undefined) return;
     try {
-      dispose();
+      item.dispose();
     } catch (error) {
-      diagnostics.warnOnce(
+      options.diagnostics.warnOnce(
         "host-dispose-failed",
-        `注销 ${spec.name} 失败：${String(error instanceof Error ? error.message : error)}`,
+        `注销 ${options.spec.name} 失败：${String(error instanceof Error ? error.message : error)}`,
       );
     }
   };
+}
+
+/** 等本包的宿主登记跑完（用例与需要确定时序的调用方用）。 */
+export function flushHostRegistrations(commands: HostCommands): Promise<void> {
+  const queue = queues.get(commands);
+  if (queue === undefined || !queue.scheduled) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    setImmediate(() => {
+      resolve();
+    });
+  });
 }
 
 /**

@@ -27,13 +27,14 @@
 
 其余批次进度以 `docs/new-generation/IMPLEMENTATION.md` 第 4 节的批次表与各包 `PLAN.md` / `TASKS.md` 为准，各批次通过后在此登记。已关闭批次的追踪文档都在 `docs/archived/`（`2026-12-05-new-gen-batch0.md` 至 `batch3.md`、`2026-12-06-new-gen-batch4.md`、`2026-12-07-new-gen-batch5.md`、`2026-12-07-new-gen-batch6.md`、`2026-12-07-new-gen-batch7.md`）。
 
+批次之外的修复：**插件包真实宿主装配缺口**（2026-12-08 完成）：21 包按 cordis 的 `inject` 硬依赖语义补齐声明，`c-tool` 去掉裸属性回退，`c-command` 登记同名命令前查重；路径 `profiles/new-gen-batch7/` 冒烟里未激活条目由 6 条降为 1 条（仅宿主 `hmr` 的文件监听上限），pending 由 5 条降为 0，`without inject` 由 4 条降为 0。记录见 `docs/implementation/2026-12-08-plugin-assembly-fix.md`。
+
 旧代（41 包）的完成索引已整体归档：`docs/archived/2026-12-05-backlog-old-gen-index.md`（含旧包名、旧计数与旧验收结论，只作历史对照，不再是现状来源）。旧代状态表归档见 `docs/archived/2026-12-05-status-old-gen-snapshot.md`；旧代复用审计归档见 `docs/archived/2026-12-05-architecture-reuse-old-gen-snapshot.md`。
 
 ## 2. 未完成项
 
 > 顺序依据：**修复类置顶 → 依赖链 → 工作量升序**（2026-11-03 用户裁定重排并重新编号, 取代 2026-10-18 的「修复类优先 → 依赖深度升序 → 工作量升序」; 组内先看前置关系, 有前置项排在各自前置之后, 再按工作量升序）；同工时任「缺陷优先于行为改动 → 高优先级优先 → 保持原相对顺序」。前置关系另写在各条行内；模块级条目在跨层引用时写明文件路径（如 `<包名>/docs/BACKLOG.md`）。优先级：P0 > P1 > P2 > P3。
 
-- **新代实现: 插件包在真实宿主里的装配缺口（缺 `inject` 声明）**（登记 2026-12-07）：批次 7 的临时 profile `profiles/new-gen-batch7/` 实机冒烟暴露——`c-tool` 激活抛 `cannot get property "tools" without inject`，`c-guide` 取不到 `agents` 与 `commands`，`c-memory` / `c-file` 因 `cTool` 不可用而未登记工具，`c-constrain` 的 `cBoundary` 判别面不可用，`c-spawn` / `c-run` / `c-channel` / `c-flow` / `c-group` 一直 pending，`c-command` 报 `command "permission" is already registered`；各包单元测试用自己的假 ctx 所以未暴露 → 期望: 逐包核对访问宿主服务处，按 cordis 严格模式补 `inject`（或改走可降级的 `ctx.get`），并给每包加一条「真实宿主最小装配」冒烟判据（可复用 `profiles/new-gen-batch7/`），使 21 包在同一 profile 里全部 activate → P0 → 来源: 2026-12-07 冒烟日志（`tmp/b7-pty1.log` / `tmp/b7-pty2-probe.log` 已清理，结论记在 `docs/archived/2026-12-07-new-gen-batch7.md`）。
 - **TUI: `c_log` 日志回读工具与本地旁路日志未实现**（登记 2026-12-07）：`IMPLEMENTATION.md` 5.21 原定模型面工具 `c_log`（按选项取 `shell` 本地输出旁路日志或 `notice` 宿主 notice 历史原文）本代未登记，`$` 模式改为把输出写会话目录 `shell.log` 供模型按需读 → 期望: 定取舍——要么补 `c_log` 工具并接 `cTool` 登记（需先解决上一条 `inject` 缺口），要么把 5.21 的 `c_log` 一项正式撤掉 → P2 → 来源: 批次 7 的 7c 段收尾记录（`docs/archived/2026-12-07-new-gen-batch7.md`）。
 - **TUI: 状态列 Pin / Daemon / Group 三块缺数据面**（登记 2026-12-07）：新代 21 包无 `pin-note` 与 `background-daemon`，`c-group` 只有 `c_group` 模型工具、无只读服务面，故状态列九块只接了 Goal / Todo / Jobs / Agents / Task / Flow 六块，三块整块省略 → 期望: 定取向——要么给 `c-group` 补只读服务面并评估是否新建 pin / daemon 能力，要么把旧代 DESIGN 的九块口径收窄为六块并回写文档 → P2 → 来源: 批次 7 的 7b-5 段（同文件）。
 - **TUI: 控制器 `src/app/index.ts` 体积与旧代工厂链路清理**（登记 2026-12-07）：控制器已 1751 行（旧代靠 `runtime/*` 拆分），另有旧代适配层 11 件（`adapter/{approval-tool-calls,context,contracts,perf,search-aggregate,session-ui-state,tool-bootstrap,dsh-events,dsh-session,dsh-panels,dsh-approval}.ts`）生产运行时不走但仍被 `adapter/dsh.ts` 的 `createRealDshAdapter` 与 6 个旧用例引用 → 期望: 把控制器按职责拆回若干模块，并拆掉 `dsh.ts` 的旧工厂与随之无引用的 11 件，同时删掉对应用例 → P2 → 来源: 批次 7 的 7b-6 / 7c 收尾边界（同文件）。

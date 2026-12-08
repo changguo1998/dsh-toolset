@@ -43,10 +43,8 @@ function makeHost(
 
 test("bundle 声明: 条目名与依赖声明, 无服务面", () => {
   assert.equal(name, "c-group");
-  assert.deepEqual(inject, {
-    required: [],
-    optional: ["cSync", "cChannel", "cSpawn", "cTool"],
-  });
+  // cordis `inject` 只接受服务名数组（全部就绪才激活）, 不再有 required / optional 分栏。
+  assert.deepEqual(inject, ["cSync", "cChannel", "cSpawn", "cTool"]);
 });
 
 test("畸形 ctx: 只告警, 不抛, 回可用的卸载函数", () => {

@@ -36,6 +36,13 @@ export const name = "c-command";
 /** 服务面挂载声明：其他包经 `ctx.get("cCommand")` 取用。 */
 export const provide = ["cCommand"];
 
+/**
+ * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）: 本包是宿主命令表的桥,
+ * `commands` 未就绪时下游登记只能降级; 词法单一归属 `cParse`, 缺它则每次派发都回解析错误,
+ * 故两者都声明式等待。
+ */
+export const inject = ["commands", "cParse"];
+
 export type {
   CCommand,
   CommandResult,

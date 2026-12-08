@@ -51,7 +51,8 @@ async function disposeAll(
 test("bundle 声明: 条目名、服务面与依赖声明", () => {
   assert.equal(name, "c-channel");
   assert.deepEqual(provide, ["cChannel"]);
-  assert.deepEqual(inject, { required: ["cSync"], optional: ["cTool"] });
+  // cordis `inject` 只接受服务名数组（全部就绪才激活）, 不再有 required / optional 分栏。
+  assert.deepEqual(inject, ["cSync", "cTool"]);
 });
 
 test("畸形 ctx: 只告警, 不抛错", () => {

@@ -67,6 +67,13 @@ export const name = "c-memory";
 /** 服务面挂载声明：其他包经 `ctx.get("cMemory")` 取用。 */
 export const provide = ["cMemory"];
 
+/**
+ * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）: 两个模型工具经 `cTool` 登记,
+ * `memory` 命令经 `cCommand` 登记, 路径面取自 `cPath`（会话库目录）。`cMemory` 本服务不反向
+ * 进入 `c-tool` 的 `inject`（c-tool 只在调用期取保持位）, 故不成环。
+ */
+export const inject = ["cTool", "cCommand", "cPath"];
+
 /** 检索条数的配置缺省值。 */
 export const DEFAULT_SEARCH_LIMIT = 20;
 

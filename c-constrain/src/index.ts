@@ -25,6 +25,13 @@ export const name = "c-constrain";
 /** 服务面挂载声明: 其他包经 `ctx.get("cConstrain")` 取用。 */
 export const provide = ["cConstrain"];
 
+/**
+ * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）: 静态约束只有挂在 `cBoundary`
+ * 判别链上才生效; 判别面缺失时 `register` 一律 fail-closed, 故声明式等它就绪而不是
+ * 装配期降级出一张永不生效的规则表。
+ */
+export const inject = ["cBoundary"];
+
 export type {
   BoundaryFaceLike,
   BoundaryRegistrationLike,

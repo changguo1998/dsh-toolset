@@ -27,18 +27,19 @@ interface World {
 /** 起一个装好本包的假世界。 */
 function setup(
   config?: GuideConfig,
-  options: { readonly noCascade?: boolean } = {},
+  options: { readonly noCascade?: boolean; readonly noDelivery?: boolean } = {},
 ): World {
   const cascade = new FakeCascade();
   const memory = new FakeMemory();
   const command = new FakeCommand();
   const agents = new FakeAgents();
-  const services: Record<string, unknown> = {
-    cMemory: memory,
-    cCommand: command,
-    agents,
-  };
+  const services: Record<string, unknown> = { cCommand: command };
   if (options.noCascade !== true) services["cCascade"] = cascade;
+  // noDelivery: 两条投递面（agents / cMemory）都缺, 只有命令面可用。
+  if (options.noDelivery !== true) {
+    services["cMemory"] = memory;
+    services["agents"] = agents;
+  }
   const ctx = new FakeCtx(services);
   const dispose = apply(ctx, config);
   const guide = ctx.get<CGuide>("cGuide");
@@ -337,6 +338,25 @@ test("取不到文本载荷时告警一次且不投递", () => {
   const text = capture.text();
   assert.ok(text.includes("取不到文本载荷"));
   assert.equal(text.split("取不到文本载荷").length - 1, 1);
+  world.dispose();
+});
+
+test("agents 与 cMemory 都缺面: 两条投递面各告警一次, 服务面与登记面照常", () => {
+  const capture = captureStderr();
+  let world: World | undefined;
+  try {
+    world = setup({ rules: [rule()] }, { noDelivery: true });
+    world.guide.register(rule({ id: "svc" }));
+  } finally {
+    capture.restore();
+  }
+  assert.ok(world !== undefined);
+  assert.equal(world.guide.list().length, 2);
+  const text = capture.text();
+  assert.ok(text.includes("一次性投递不可用"));
+  assert.ok(text.includes("保持位投递不可用"));
+  assert.equal(text.split("一次性投递不可用").length - 1, 1);
+  assert.equal(text.split("保持位投递不可用").length - 1, 1);
   world.dispose();
 });
 

@@ -37,11 +37,12 @@ export const name = "c-run";
 /** 服务面挂载声明: 其他包经 `ctx.get("cRun")` 取用。 */
 export const provide = ["cRun"];
 
-/** 依赖声明: 四个面都按需读取, 缺面只告警、不阻断装配。 */
-export const inject = {
-  required: [],
-  optional: ["cParse", "cBoundary", "cTool", "cPath"],
-};
+/**
+ * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）: 语法检查取 `cParse`、执行目录
+ * 与溢写取 `cPath`、bash 直调拦截挂 `cBoundary`、`c_run` 工具登记进 `cTool`; 四者都是本包
+ * 核心能力的前提, 故声明式等待而不是装配期靠缺面告警降级。
+ */
+export const inject = ["cParse", "cPath", "cBoundary", "cTool"];
 
 export type { ApprovalMode, CRunConfig, ResolvedCRunConfig } from "./config.ts";
 export type { RunLanguage } from "./languages.ts";

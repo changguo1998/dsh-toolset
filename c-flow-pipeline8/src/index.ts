@@ -12,6 +12,12 @@
 /** bundle 条目 id(与 cordis.patch.yml / profile 层一致)。 */
 export const name = "c-flow-pipeline8";
 
+/**
+ * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）: 固定模式只在 `cFlow` 的
+ * 模式表上登记, 缺面即无意义, 故声明式等它就绪。
+ */
+export const inject = ["cFlow"];
+
 /** 模式名(经 `c_flow_decompose` 的 `mode` 参数选定)。 */
 export const MODE_NAME = "pipeline8";
 

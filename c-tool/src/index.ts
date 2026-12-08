@@ -69,6 +69,13 @@ export const name = "c-tool";
 /** 服务面挂载声明: 其他包经 `ctx.get("cTool")` 取用。 */
 export const provide = ["cTool"];
 
+/**
+ * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）:
+ * `tools` 是宿主工具面（收编 / 影子注册的前提）, `cBoundary` 是未揭示门禁的持有方;
+ * 缺任一即整体不接管, 故声明式等待而不是靠重试。
+ */
+export const inject = ["tools", "cBoundary"];
+
 export type {
   CatalogEntry,
   CTool,

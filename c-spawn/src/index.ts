@@ -22,11 +22,11 @@ export const name = "c-spawn";
 /** 服务面挂载声明：其他包经 `ctx.get("cSpawn")` 取用。 */
 export const provide = ["cSpawn"];
 
-/** 依赖声明：cSync 必需（就绪判定与别名撤销）, cTool 可选（模型面登记）。 */
-export const inject = {
-  required: ["cSync"],
-  optional: ["cTool"],
-};
+/**
+ * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）: `cSync` 必需（就绪判定与别名
+ * 撤销）, `cTool` 必需（`coagent` 模型面登记）; 两者都在本层或更下层, 不会成环。
+ */
+export const inject = ["cSync", "cTool"];
 
 /** herdr 握手期注入的 workspace 变量（配置面没有该字段, 见 `PLAN.md` 偏差记录）。 */
 export const ENV_HERDR_WORKSPACE_ID = "HERDR_WORKSPACE_ID";
@@ -125,7 +125,9 @@ export function workspaceIdFromEnv(
  */
 export function apply(ctx: unknown, config?: CSpawnConfig): void {
   if (ctx === null || typeof ctx !== "object") {
-    process.stderr.write("[c-spawn] warn: ctx 无 provide, 服务面 cSpawn 未注册\n");
+    process.stderr.write(
+      "[c-spawn] warn: ctx 无 provide, 服务面 cSpawn 未注册\n",
+    );
     return;
   }
   const c = ctx as Record<string, unknown>;

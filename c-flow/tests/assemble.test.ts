@@ -13,23 +13,20 @@ import { apply, inject, name, provide } from "../src/index.ts";
 import type { CFlow } from "../src/types.ts";
 import { FakeHost, makeApp } from "./fake-host.ts";
 
-test("bundle 条目、服务面声明与八个可选面", () => {
+test("bundle 条目、服务面声明与八个必需面", () => {
   assert.equal(name, "c-flow");
   assert.deepEqual(provide, ["cFlow"]);
-  assert.deepEqual(inject.required, []);
-  assert.deepEqual(
-    [...inject.optional],
-    [
-      "cPush",
-      "cCascade",
-      "cGuide",
-      "cRun",
-      "cMemory",
-      "cBoundary",
-      "cTool",
-      "cCommand",
-    ],
-  );
+  // cordis `inject` 只接受「服务名数组」或「服务名 → 拦截配置」字典, 没有 required / optional 分栏。
+  assert.deepEqual(inject, [
+    "cMemory",
+    "cRun",
+    "cPush",
+    "cGuide",
+    "cCascade",
+    "cBoundary",
+    "cTool",
+    "cCommand",
+  ]);
 });
 
 test("服务面四个方法都在", () => {

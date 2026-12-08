@@ -33,6 +33,13 @@ function fakeHost(): {
   return { host, captured, disposals: () => disposals };
 }
 
+/** 等本包的宿主命令登记跑完（登记排到下一轮宏任务, 见 c-command/src/host.ts）。 */
+function settle(): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
 /** 捕获告警的实现。 */
 function captureDiagnostics(): {
   diagnostics: ReturnType<typeof createDiagnostics>;
@@ -116,7 +123,7 @@ test("宿主定义含 definitionId / name / description / input.hint / recordInp
   assert.equal("recordInput" in plain, false);
 });
 
-test("登记进假宿主命令表一次，注销调用宿主 disposer 一次且二次注销不抛错", () => {
+test("登记进假宿主命令表一次，注销调用宿主 disposer 一次且二次注销不抛错", async () => {
   const { host, captured, disposals } = fakeHost();
   const { diagnostics } = captureDiagnostics();
   const spec = normalizeCommandSpec({
@@ -125,6 +132,7 @@ test("登记进假宿主命令表一次，注销调用宿主 disposer 一次且�
     execute: handler,
   });
   const dispose = attachCommand({ spec, commands: host, diagnostics, handler });
+  await settle();
   assert.equal(captured.length, 1);
   assert.equal(captured[0]?.name, "lived-sessions");
   dispose();
@@ -132,7 +140,7 @@ test("登记进假宿主命令表一次，注销调用宿主 disposer 一次且�
   assert.equal(disposals(), 1);
 });
 
-test("登记抛错时告警一次且注销函数不抛错（只留本包目录）", () => {
+test("登记抛错时告警一次且注销函数不抛错（只留本包目录）", async () => {
   const { diagnostics, lines } = captureDiagnostics();
   const host: HostCommands = {
     register() {
@@ -145,6 +153,7 @@ test("登记抛错时告警一次且注销函数不抛错（只留本包目录�
     execute: handler,
   });
   const dispose = attachCommand({ spec, commands: host, diagnostics, handler });
+  await settle();
   dispose();
   assert.equal(lines.length, 1);
   assert.equal(
@@ -153,7 +162,7 @@ test("登记抛错时告警一次且注销函数不抛错（只留本包目录�
   );
 });
 
-test("register 未返回注销函数时告警一次", () => {
+test("register 未返回注销函数时告警一次", async () => {
   const { diagnostics, lines } = captureDiagnostics();
   const host = { register: () => undefined } as unknown as HostCommands;
   const spec = normalizeCommandSpec({
@@ -162,6 +171,7 @@ test("register 未返回注销函数时告警一次", () => {
     execute: handler,
   });
   const dispose = attachCommand({ spec, commands: host, diagnostics, handler });
+  await settle();
   dispose();
   assert.equal(lines.length, 1);
   assert.match(lines[0] ?? "", /host-register-invalid/);
@@ -180,7 +190,7 @@ test("ctx.commands 缺失时告警一次并回退，不抛错", () => {
   assert.match(lines[0] ?? "", /host-unavailable/);
 });
 
-test('宿主服务经 ctx.get("commands") 或属性 commands 都能取到', () => {
+test('宿主服务经 ctx.get("commands") 或属性 commands 都能取到', async () => {
   const { host, captured } = fakeHost();
   assert.equal(
     resolveHostCommands({
@@ -204,6 +214,7 @@ test('宿主服务经 ctx.get("commands") 或属性 commands 都能取到', () =
     diagnostics,
     handler,
   });
+  await settle();
   assert.equal(captured.length, 1);
   dispose();
 });
@@ -217,4 +228,52 @@ test("warnOnce 同一事由只告警一次，格式带前缀与事由", () => {
     "[c-command] warn: parse-unavailable: 命令解析不可用：x\n",
     "[c-command] warn: host-unavailable: ctx.commands 缺失\n",
   ]);
+});
+
+test("宿主已登记同名命令: 保留宿主命令, 不覆盖不抛, 只告警一次", async () => {
+  const { diagnostics, lines } = captureDiagnostics();
+  const { host, captured } = fakeHost();
+  // 宿主清单里已有 `permission`（官方 permission-presets 包登记的同名命令）。
+  const withList: HostCommands = {
+    ...host,
+    list: () => [{ name: "permission" }, { name: "compact" }],
+  };
+  const spec = normalizeCommandSpec({
+    name: "permission",
+    description: "权限预设面板",
+    execute: handler,
+  });
+  const dispose = attachCommand({
+    spec,
+    commands: withList,
+    diagnostics,
+    handler,
+  });
+  await settle();
+  assert.equal(captured.length, 0, "不得覆盖宿主命令");
+  assert.equal(lines.length, 1, lines.join(" | "));
+  assert.match(lines[0] ?? "", /保留宿主命令/);
+  assert.doesNotThrow(() => dispose());
+});
+
+test("清单读不到时按报错识别冲突: 同样保留宿主命令, 不记成一般登记失败", async () => {
+  const { diagnostics, lines } = captureDiagnostics();
+  const host: HostCommands = {
+    register() {
+      throw new Error('command "permission" is already registered');
+    },
+  };
+  const spec = normalizeCommandSpec({
+    name: "permission",
+    description: "权限预设面板",
+    execute: handler,
+  });
+  const dispose = attachCommand({ spec, commands: host, diagnostics, handler });
+  await settle();
+  assert.doesNotThrow(() => dispose());
+  assert.equal(lines.length, 1, lines.join(" | "));
+  assert.match(
+    lines[0] ?? "",
+    /host-name-conflict:permission: 命令 permission 已由宿主登记/,
+  );
 });

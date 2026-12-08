@@ -41,6 +41,13 @@ export const name = "c-push";
 /** 服务面挂载声明：其他包经 `ctx.get("cPush")` 取用。 */
 export const provide = ["cPush"];
 
+/**
+ * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）: 读钟与定时资源取 `cSync`,
+ * 回合边界取 `cCascade`, `push` 命令经 `cCommand` 登记。三者都就绪后装配期一次性接好,
+ * 不必再靠宿主 `ready` 事件补登记。
+ */
+export const inject = ["cSync", "cCascade", "cCommand"];
+
 /** 本包配置：只留判定超时一个调节点, 其余口径固定。 */
 export interface PushConfig {
   /** 单次判定回调超时（毫秒）, 缺省 5000（5.13 落地要点 6）。 */

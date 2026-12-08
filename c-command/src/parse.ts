@@ -133,21 +133,26 @@ export async function parseCommandLine(
   return Object.freeze({ segments, commands, truncated: truncated === true });
 }
 
-/** 从 ctx 取解析器：优先 `ctx.get("cParse")`，退回属性 `ctx.cParse`；每次现取不缓存句柄。 */
+/**
+ * 从 ctx 取解析器：宿主 ctx 只走 `ctx.get("cParse")`（每次现取不缓存句柄）。
+ *
+ * cordis 严格模式下读未 inject 的属性会抛, 故只在没有 `get` 的极简 ctx 上才读属性。
+ */
 export function resolveParser(ctx: unknown): CommandLineParser | undefined {
   if (ctx === null || typeof ctx !== "object") return undefined;
   const record = ctx as Record<string, unknown>;
   const get = record["get"];
-  if (typeof get === "function") {
-    try {
-      const service = get.call(ctx, "cParse");
-      if (isParser(service)) return service;
-    } catch {
-      // 取服务失败按缺失处理，回退到属性读取。
-    }
+  if (typeof get !== "function") {
+    const direct = record["cParse"];
+    return isParser(direct) ? direct : undefined;
   }
-  const direct = record["cParse"];
-  return isParser(direct) ? direct : undefined;
+  try {
+    const service = (get as (key: string) => unknown).call(ctx, "cParse");
+    if (isParser(service)) return service;
+  } catch {
+    /* 取不到即缺失, 不回退读裸属性 */
+  }
+  return undefined;
 }
 
 function isParser(value: unknown): value is CommandLineParser {

@@ -107,11 +107,11 @@ export {
 /** bundle 条目 id（与 cordis.patch.yml / profile 层一致）。 */
 export const name = "c-group";
 
-/** 依赖声明: 四个面都按需读取, 缺面只告警、不阻断装配（无服务面提供）。 */
-export const inject = {
-  required: [],
-  optional: ["cSync", "cChannel", "cSpawn", "cTool"],
-};
+/**
+ * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）: 广播与收件取 `cSync` /
+ * `cChannel`、拉起成员取 `cSpawn`、`c_group` 工具登记进 `cTool`（无服务面提供）。
+ */
+export const inject = ["cSync", "cChannel", "cSpawn", "cTool"];
 
 /**
  * 挂载: 归配置、装组服务面、登记 `c_group`, 撤销动作挂 `ctx.effect`, 返回幂等卸载函数。

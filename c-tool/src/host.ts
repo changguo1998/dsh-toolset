@@ -118,22 +118,30 @@ export function sessionIdOfAgent(agent: unknown): string | undefined {
   return typeof id === "string" && id.length > 0 ? id : undefined;
 }
 
-/** 取宿主工具服务: 先 `ctx.get("tools")` 再退回属性。 */
+/**
+ * 取宿主工具服务: 宿主 ctx 一律只走 `ctx.get("tools")`。
+ *
+ * cordis 严格模式下读未 inject 的属性会抛 `cannot get property ... without inject`,
+ * 故只在 ctx 根本没有 `get` 的极简 ctx（用例 / 非 cordis 宿主）上才读属性。
+ */
 export function resolveHostTools(ctx: unknown): HostToolsLike | undefined {
   if (ctx === null || typeof ctx !== "object") return undefined;
   const record = ctx as Record<string, unknown>;
-  const fromGet = (() => {
-    const getter = record["get"];
-    if (typeof getter !== "function") return undefined;
-    try {
-      return (getter as (name: string) => unknown).call(ctx, "tools");
-    } catch {
-      return undefined;
-    }
-  })();
-  const candidate = fromGet ?? record["tools"];
-  if (candidate === null || typeof candidate !== "object") return undefined;
-  return candidate as HostToolsLike;
+  const getter = record["get"];
+  if (typeof getter !== "function") return asToolsFace(record["tools"]);
+  try {
+    return asToolsFace(
+      (getter as (name: string) => unknown).call(ctx, "tools"),
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+/** 归一工具面: 不是对象即视为缺失。 */
+function asToolsFace(value: unknown): HostToolsLike | undefined {
+  if (value === null || typeof value !== "object") return undefined;
+  return value as HostToolsLike;
 }
 
 /** 取宿主代理注册表。 */
@@ -151,26 +159,13 @@ export function resolveHostAgents(ctx: unknown): HostAgentsLike | undefined {
   }
 }
 
-/** 从任意 ctx（插件 ctx 或 agent.ctx）取工具服务。 */
+/**
+ * 从任意 ctx（插件 ctx 或 agent.ctx）取工具服务。
+ *
+ * 与 `resolveHostTools` 同口径: 有 `get` 就只走 `get`, 不回退读裸属性。
+ */
 export function toolsFaceOf(ctx: unknown): HostToolsLike | undefined {
-  if (ctx === null || typeof ctx !== "object") return undefined;
-  const record = ctx as Record<string, unknown>;
-  const fromGet = (() => {
-    const getter = record["get"];
-    if (typeof getter !== "function") return undefined;
-    try {
-      const service = (getter as (name: string) => unknown).call(ctx, "tools");
-      if (service !== null && typeof service === "object")
-        return service as HostToolsLike;
-    } catch {
-      /* 退回属性读 */
-    }
-    return undefined;
-  })();
-  if (fromGet !== undefined) return fromGet;
-  const direct = record["tools"];
-  if (direct === null || typeof direct !== "object") return undefined;
-  return direct as HostToolsLike;
+  return resolveHostTools(ctx);
 }
 
 /** agent 是否为根代理（`scope: "root"` 时只接管这些）。 */

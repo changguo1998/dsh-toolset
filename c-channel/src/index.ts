@@ -72,11 +72,11 @@ export const name = "c-channel";
 /** 服务面挂载声明：其他包经 `ctx.get("cChannel")` 取用。 */
 export const provide = ["cChannel"];
 
-/** 依赖声明：cSync 必需（消息存它的 Redis）; cTool 可选（模型面登记）。 */
-export const inject = {
-  required: ["cSync"],
-  optional: ["cTool"],
-};
+/**
+ * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）: `cSync` 必需（消息存它的 Redis）,
+ * `cTool` 必需（`c_channel` 模型面登记）。
+ */
+export const inject = ["cSync", "cTool"];
 
 /**
  * 挂载: 归配置、装服务面、起后台拉取、登记 `c_channel`, 撤销动作挂 `ctx.effect`。

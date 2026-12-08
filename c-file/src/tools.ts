@@ -69,8 +69,10 @@ export function readService<T>(
       const service = getter.call(ctx, serviceName);
       if (service !== undefined && service !== null) return service as T;
     } catch {
-      /* 严格模式读取异常 → 尝试直接属性读 */
+      /* 严格模式读取异常 → 视为缺失 */
     }
+    // 有 get 的 ctx 一律只走 get: cordis 严格模式下读未 inject 的属性会抛。
+    return undefined;
   }
   try {
     const direct = record[serviceName];
