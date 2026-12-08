@@ -28,18 +28,18 @@ export interface InputEdit {
 }
 
 /**
- * 模式键（旧代口径）：光标在**整个输入的开头**时按 `<` / `!` / `$` 切模式并吞键——
- * `<` = followup（排队等下一回合）、`!` = interrupt（打断并发送）、`$` = shell（本地执行）；
- * 同符号幂等。
+ * 模式键（旧代口径）：光标在**整个输入的开头**时按 `/` / `<` / `!` / `$` 切模式并吞键——
+ * `/` = slash（提交时补前导 `/`，输入区不带）、`<` = followup（排队等下一回合）、
+ * `!` = interrupt（打断并发送）、`$` = shell（本地执行）；同符号幂等。
  *
  * 判据是「光标在开头」而非「输入为空」：已有内容时把光标移到最前也能切模式。
- * `/` 不在此列：它是普通输入字符（补全由输入内容驱动）。
  */
 export function modeKeyOf(
   cursor: number,
   key: KeyEvent,
 ): InputMode | undefined {
   if (key.ctrl || key.meta || cursor !== 0) return undefined;
+  if (key.name === "/") return "slash";
   if (key.name === "<") return "followup";
   if (key.name === "!") return "interrupt";
   if (key.name === "$") return "shell";
@@ -118,6 +118,21 @@ export interface KeyOptions {
   closeApproval: () => void;
   /** 退出请求（Ctrl+C 连按两次由调用方判定） */
   requestExit: () => void;
+  /** Ctrl+D：空闲且输入区为空时的退出请求（其余情况不应调用） */
+  exitOnCtrlD?: (() => void) | undefined;
+  /** Ctrl+J：输入区插入换行符（Enter 仍为发送） */
+  insertNewline?: (() => void) | undefined;
+  /** Ctrl+P / Ctrl+N：输入历史回溯（readline 惯例） */
+  inputHistory?: ((dir: "prev" | "next") => void) | undefined;
+  /** Home / End：面板有焦点时翻到最旧 / 最新（无焦点时归编辑键，走光标） */
+  scrollToOldest?: (() => void) | undefined;
+  scrollToBottom?: (() => void) | undefined;
+  /** Tab：输入区为空且无补全候选时按「会话区 → 回合区 → 状态列 → 无焦点」循环 */
+  cycleFocus?: (() => void) | undefined;
+  /** 无面板焦点时 ↑/↓：输入区按行上下移光标（-1 = 上一行） */
+  moveInputLine?: ((dir: 1 | -1) => void) | undefined;
+  /** 无面板焦点时 PgUp/PgDn：光标跳到本行行首 / 行尾 */
+  inputLineEdge?: ((edge: "start" | "end") => void) | undefined;
   /** Tab：接受补全候选（候选未打开时不动作；缺省 = 不接补全） */
   acceptCompletion?: (() => void) | undefined;
   /** ↑/↓：候选间移动（正 = 上移） */
@@ -178,6 +193,37 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
     options.requestExit();
     return;
   }
+  // Ctrl+D：空闲且输入区为空才请求退出（判据在 App 侧，避免误触丢会话）
+  if (key.ctrl && key.name === "d") {
+    options.exitOnCtrlD?.();
+    return;
+  }
+  // Ctrl+J：输入区插入换行（Enter 仍是发送）
+  if (key.ctrl && key.name === "j") {
+    options.insertNewline?.();
+    return;
+  }
+  // Ctrl+P / Ctrl+N：输入历史回溯（↑/↓ 专用于会话区与回合区滚动）
+  if (key.ctrl && (key.name === "p" || key.name === "n")) {
+    options.inputHistory?.(key.name === "p" ? "prev" : "next");
+    return;
+  }
+  // Ctrl+T：聚焦回合区（再次按由 App 侧收起）；Ctrl+E：聚焦会话区
+  if (key.ctrl && key.name === "t") {
+    options.focusPanel?.("activity");
+    return;
+  }
+  if (key.ctrl && key.name === "e") {
+    options.focusPanel?.("history");
+    return;
+  }
+  // Ctrl+↑ / Ctrl+↓：半屏滚动（裸 ↑/↓ 是一行）；按焦点面板分派
+  if (key.ctrl && (key.name === "up" || key.name === "down")) {
+    const dir = key.name === "up" ? 1 : -1;
+    if (state.focusedPanel === "activity") options.pageActivity(dir);
+    else options.pageDialogue(dir);
+    return;
+  }
   // Ctrl+S：状态列「一键一区域」两态——未聚焦则聚焦；已聚焦则收起（列宽归 0）+ 焦点回会话区。
   // 收起后的几何（状态列宽 0、右缘竖线不画、会话区吃满）由渲染层按 `statusColumnVisible` 负责。
   if (key.ctrl && key.name === "s") {
@@ -201,16 +247,35 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
     return;
   }
   if (key.name === "tab") {
-    // 补全候选打开时 Tab 接受焦点候选；候选未打开时 Tab 无全局语义（不提交、不切焦点）
+    // 补全候选打开时 Tab 接受焦点候选
     if (completionOpen(state) && options.acceptCompletion !== undefined) {
       options.acceptCompletion();
+      return;
+    }
+    // 输入区为空且无候选时 Tab 循环焦点（会话区 → 回合区 → 状态列 → 无焦点）
+    if (state.inputText === "" && options.cycleFocus !== undefined) {
+      options.cycleFocus();
     }
     return;
   }
+  // 面板有焦点时 Home / End 翻到最旧 / 最新；无焦点时留给编辑键（光标跳首尾）
+  if (
+    state.focusedPanel !== null &&
+    (key.name === "home" || key.name === "end")
+  ) {
+    if (key.name === "home") options.scrollToOldest?.();
+    else options.scrollToBottom?.();
+    return;
+  }
   if (key.name === "up") {
-    // 补全候选打开时 ↑/↓ 只在候选间移动（不滚动回合区）
+    // 补全候选打开时 ↑/↓ 只在候选间移动（不滚动面板）
     if (completionOpen(state) && options.moveCompletion !== undefined) {
       options.moveCompletion(-1);
+      return;
+    }
+    // 无面板焦点 = 正在编辑输入：↑/↓ 在输入区上下移一行（不翻页）
+    if (state.focusedPanel === null) {
+      options.moveInputLine?.(-1);
       return;
     }
     // 状态列聚焦时 ↑/↓ 滚状态列（偏移语义 = 距顶：上滚为负，与回合区的距底语义相反）
@@ -218,7 +283,8 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
       options.scrollStatus(-1);
       return;
     }
-    options.scrollActivity(1);
+    if (state.focusedPanel === "activity") options.scrollActivity(1);
+    else options.scrollDialogue(1);
     return;
   }
   if (key.name === "down") {
@@ -226,27 +292,43 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
       options.moveCompletion(1);
       return;
     }
+    if (state.focusedPanel === null) {
+      options.moveInputLine?.(1);
+      return;
+    }
     if (state.focusedPanel === "status" && options.scrollStatus !== undefined) {
       options.scrollStatus(1);
       return;
     }
-    options.scrollActivity(-1);
+    if (state.focusedPanel === "activity") options.scrollActivity(-1);
+    else options.scrollDialogue(-1);
     return;
   }
   if (key.name === "pageup") {
+    // 无面板焦点 = 编辑输入：PgUp 跳到本行行首
+    if (state.focusedPanel === null) {
+      options.inputLineEdge?.("start");
+      return;
+    }
     if (state.focusedPanel === "status" && options.pageStatus !== undefined) {
       options.pageStatus(1);
       return;
     }
-    options.pageDialogue(1);
+    if (state.focusedPanel === "activity") options.pageActivity(1);
+    else options.pageDialogue(1);
     return;
   }
   if (key.name === "pagedown") {
+    if (state.focusedPanel === null) {
+      options.inputLineEdge?.("end");
+      return;
+    }
     if (state.focusedPanel === "status" && options.pageStatus !== undefined) {
       options.pageStatus(-1);
       return;
     }
-    options.pageDialogue(-1);
+    if (state.focusedPanel === "activity") options.pageActivity(-1);
+    else options.pageDialogue(-1);
     return;
   }
   const edit = editInput(state.inputText, state.inputCursor, key);

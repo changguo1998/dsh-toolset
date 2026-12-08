@@ -170,9 +170,13 @@ dsh --profile <profile> -c                   # 启动即加载最近会话
   `ctx.get("permissionPresets")`；列表族与状态列另读 `cBoundary` / `cConstrain` / `cGuide` /
   `cMemory` / `cSync` / `jobs` / `subagents` / `sessions` / `sessionQuery`（缺面即整块省略或只提示）；
   `$` 模式复查读 `ctx.get("guard")`（缺面 fail-open 并告警一次）。
-- 键位：可打印字符、Backspace、Delete、←/→、Home/End、Enter 提交、↑/↓/PgUp/PgDn 滚动、
-  Tab 接受补全、Ctrl+L 全帧重绘、Ctrl+S 状态列两态、Esc 关审批 / 收起补全 / 清空输入、
-  Ctrl+C 连按两次退出；面板态按键整键被面板接管（不落入输入区）。
+- 键位：可打印字符、Backspace、Delete、←/→、Home/End；无区域焦点时 ↑/↓ 在输入区按行移光标、
+  PgUp/PgDn 跳本行行首行尾；`Tab` 在输入为空时按「会话区 → 回合区 → 状态列 → 无焦点」循环焦点
+  （有补全候选时改为接受候选），区域聚焦后 ↑/↓ 滚该区一行、PgUp/PgDn 整页、Home/End 翻到最旧与
+  最新；`Enter` 提交、`Ctrl+J` 输入区换行、`Ctrl+P`/`Ctrl+N` 输入历史、`Ctrl+E`/`Ctrl+T`/`Ctrl+S`
+  聚焦会话区/回合区/状态列（同区再按收起）、`Ctrl+↑`/`Ctrl+↓` 半屏、`Ctrl+L` 全帧重绘、
+  `Ctrl+D` 空闲且输入为空时退出、`Ctrl+C` 连按两次退出、`Esc` 关审批 / 收起补全 / 清空输入；
+  面板态按键整键被面板接管（不落入输入区）。
 - 提交：非 slash 输入按输入模式分流（`<` followup / `>` steer（默认） / `!` 打断并发送 /
   `$` 本地 shell）：
   空闲时作为一轮消息 `followup` 直发；运行中 `>` 走宿主 `steer`（next-step，step 边界认领）、

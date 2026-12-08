@@ -376,13 +376,24 @@ test("状态列聚焦时 ↑↓ / PgUp / PgDn 改滚状态列（偏移语义 = �
     ["status-column-scroll", "status-column-scroll"],
   );
 
-  // 未聚焦 → 按键落回原路由（回合区滚动 / 会话区翻页）
+  // 未聚焦 → ↑/↓ 落输入区按行移光标（无回调即无副作用），PgDn 同落输入区行尾
   state = initialState();
   actions.length = 0;
   calls.length = 0;
   handleKey(key("up"), options);
   handleKey(key("pagedown"), options);
-  assert.deepEqual(calls, ["activity:1", "page-dialogue:-1"]);
+  assert.deepEqual(calls, []);
+
+  // 会话区聚焦 → ↑/↓ 滚会话区、PgDn 会话区翻页
+  state = reduceState(initialState(), {
+    type: "focus-panel",
+    panel: "history",
+  });
+  actions.length = 0;
+  calls.length = 0;
+  handleKey(key("up"), options);
+  handleKey(key("pagedown"), options);
+  assert.deepEqual(calls, ["dialogue:1", "page-dialogue:-1"]);
 });
 
 test("刷新节拍：单飞（上一次未回不叠加）且值变化才落状态", async () => {

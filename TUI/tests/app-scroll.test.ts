@@ -33,6 +33,8 @@ test("PgUp 上滚后位置锚定到段键，PgDn 回到跟随最新", async () =
   const { app, press, flush } = createTestApp({ size: { cols: 80, rows: 16 } });
   fillDialogue(app);
   await flush();
+  // 翻页键只在区域聚焦时生效（无焦点时 ↑/↓ 与 PgUp/PgDn 归编辑键）
+  press("tab");
   press("pageup");
   await flush();
   assert.notEqual(app.state.dialogueTop, null);

@@ -191,8 +191,20 @@ import {
   type StatusPanelHost,
 } from "./runtime/status-panel.ts";
 import { dispatchSlashLine, isSlashLine } from "./runtime/slash.ts";
-import { initialState, isCompacting, reduceState } from "./state.ts";
-import type { AppState, HistoryRow, NoticeLine, StateAction } from "./state.ts";
+import {
+  initialState,
+  inputLineBounds,
+  inputLineMove,
+  isCompacting,
+  reduceState,
+} from "./state.ts";
+import type {
+  AppState,
+  HistoryRow,
+  NoticeLine,
+  PanelId,
+  StateAction,
+} from "./state.ts";
 
 /** `cMemory` 三级库（G 全局 / P 项目 / S 会话）：`/memory` 面板一次性列三级。 */
 const MEMORY_LEVELS = ["G", "P", "S"] as const;
@@ -1002,6 +1014,65 @@ export class App {
       answerApproval: (allow) => this.#answerApproval(allow),
       closeApproval: () => this.#closeApproval(),
       requestExit: () => this.#requestExit(),
+      // Ctrl+D：空闲且输入区为空才退出（判据在此，避免误触丢会话）
+      exitOnCtrlD: () => {
+        if (this.#state.inputText !== "" || this.#busy()) {
+          this.#notice("Ctrl+D 只在输入区为空且空闲时退出", "info");
+          return;
+        }
+        this.dispose({ exit: true });
+        this.#exit(0);
+      },
+      // Ctrl+J：光标处插入换行（Enter 仍是发送）
+      insertNewline: () => {
+        const text = this.#state.inputText;
+        const at = Math.max(0, Math.min(this.#state.inputCursor, text.length));
+        this.dispatch({
+          type: "input",
+          text: text.slice(0, at) + "\n" + text.slice(at),
+          cursor: at + 1,
+        });
+      },
+      // Ctrl+P / Ctrl+N：输入历史回溯
+      inputHistory: (dir) =>
+        this.dispatch({
+          type: "input-history",
+          action: dir === "prev" ? "prev" : "next",
+        }),
+      // Tab 循环焦点：会话区 → 回合区 → 状态列 → 无焦点（reducer 对同区再按即收起）
+      cycleFocus: () => {
+        const current = this.#state.focusedPanel;
+        const next: PanelId =
+          current === null
+            ? "history"
+            : current === "history"
+              ? "activity"
+              : current === "activity"
+                ? "status"
+                : "status";
+        this.dispatch({ type: "focus-panel", panel: next });
+      },
+      // 无面板焦点时 ↑/↓：输入区按行上下移光标（尽量落在同一显示列）
+      moveInputLine: (dir) => {
+        const text = this.#state.inputText;
+        this.dispatch({
+          type: "input",
+          text,
+          cursor: inputLineMove(text, this.#state.inputCursor, dir),
+        });
+      },
+      // 无面板焦点时 PgUp / PgDn：光标跳到本行行首 / 行尾
+      inputLineEdge: (edge) => {
+        const text = this.#state.inputText;
+        this.dispatch({
+          type: "input",
+          text,
+          cursor: inputLineBounds(text, this.#state.inputCursor)[edge],
+        });
+      },
+      // 面板有焦点时 Home / End：翻到最旧 / 最新（滚动量由渲染层夹到真实上限）
+      scrollToOldest: () => this.#frameLoop.scrollDialogue(10_000),
+      scrollToBottom: () => this.dispatch({ type: "scroll-to-bottom" }),
       acceptCompletion: () => this.#acceptCompletion(),
       moveCompletion: (delta) => this.#moveCompletion(delta),
       closeCompletion: () => {
@@ -1301,13 +1372,23 @@ export class App {
       case "task": {
         const flow = asCFlow(this.#cFlow?.());
         if (flow?.status === undefined) throw new Error("cFlow 服务不可用");
-        const status = await Promise.resolve(
-          flow.status({
-            ...(this.#state.activeSessionId === null
-              ? {}
-              : { sessionId: this.#state.activeSessionId }),
-          }),
-        );
+        let status: unknown;
+        try {
+          status = await Promise.resolve(
+            flow.status({
+              ...(this.#state.activeSessionId === null
+                ? {}
+                : { sessionId: this.#state.activeSessionId }),
+            }),
+          );
+        } catch (error) {
+          // cFlow 对「本会话还没起过任务树」抛错：这是空态而不是服务故障
+          const message = String(
+            error instanceof Error ? error.message : error,
+          );
+          if (message.includes("还没有任务树")) return [];
+          throw error;
+        }
         return normalizeFlowRows(status);
       }
       case "guard": {

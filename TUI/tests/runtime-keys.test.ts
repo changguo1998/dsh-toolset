@@ -99,6 +99,13 @@ function harness(state: AppState = initialState()): {
     answerApproval: (allow) => calls.push(`approval:${allow}`),
     closeApproval: () => calls.push("approval-close"),
     requestExit: () => calls.push("exit"),
+    exitOnCtrlD: () => calls.push("exit-ctrl-d"),
+    insertNewline: () => calls.push("newline"),
+    inputHistory: (dir) => calls.push(`history:${dir}`),
+    scrollToOldest: () => calls.push("oldest"),
+    scrollToBottom: () => calls.push("bottom"),
+    cycleFocus: () => calls.push("cycle-focus"),
+    focusPanel: (panel) => calls.push(`focus:${panel}`),
   };
   return {
     get state() {
@@ -125,7 +132,72 @@ test("handleKey：字符写入输入区，Enter 提交，Esc 清空", () => {
   assert.equal(h.state.inputText, "");
 });
 
-test("handleKey：Ctrl+L 重绘、Ctrl+C 退出、↑↓ 与 PgUp/PgDn 滚动", () => {
+test("handleKey：光标在开头时 `/` `<` `!` `$` 切模式并吞键", () => {
+  for (const [symbol, mode] of [
+    ["/", "slash"],
+    ["<", "followup"],
+    ["!", "interrupt"],
+    ["$", "shell"],
+  ] as const) {
+    const h = harness();
+    handleKey(key(symbol), h.options);
+    assert.equal(h.state.inputMode, mode);
+    assert.equal(h.state.inputText, "");
+  }
+  // 光标不在开头时同符号按普通字符插入
+  const typing = harness();
+  handleKey(key("a"), typing.options);
+  handleKey(key("/"), typing.options);
+  assert.equal(typing.state.inputText, "a/");
+  assert.equal(typing.state.inputMode, "steer");
+});
+
+test("handleKey：Ctrl 组合键按旧代口径分派", () => {
+  const cases: readonly [KeyEvent, string][] = [
+    [key("d", { ctrl: true }), "exit-ctrl-d"],
+    [key("j", { ctrl: true }), "newline"],
+    [key("p", { ctrl: true }), "history:prev"],
+    [key("n", { ctrl: true }), "history:next"],
+    [key("t", { ctrl: true }), "focus:activity"],
+    [key("e", { ctrl: true }), "focus:history"],
+    [key("s", { ctrl: true }), "focus:status"],
+    [key("l", { ctrl: true }), "refresh"],
+    [key("c", { ctrl: true }), "exit"],
+    [key("up", { ctrl: true }), "page-dialogue:1"],
+    [key("down", { ctrl: true }), "page-dialogue:-1"],
+  ];
+  for (const [event, expected] of cases) {
+    const h = harness();
+    handleKey(event, h.options);
+    assert.deepEqual(
+      h.calls,
+      [expected],
+      `${event.ctrl ? "Ctrl+" : ""}${event.name}`,
+    );
+  }
+});
+
+test("handleKey：Tab 在输入区为空时循环焦点，Home/End 在有焦点时翻到最旧与最新", () => {
+  const empty = harness();
+  handleKey(key("tab"), empty.options);
+  assert.deepEqual(empty.calls, ["cycle-focus"]);
+
+  const focused = harness(
+    reduceState(initialState(), { type: "focus-panel", panel: "history" }),
+  );
+  handleKey(key("home"), focused.options);
+  handleKey(key("end"), focused.options);
+  assert.deepEqual(focused.calls, ["oldest", "bottom"]);
+
+  // 无面板焦点时 Home / End 归编辑键（光标跳首尾），不触发滚动
+  const editing = harness();
+  handleKey(key("a"), editing.options);
+  handleKey(key("home"), editing.options);
+  assert.equal(editing.state.inputCursor, 0);
+  assert.deepEqual(editing.calls, []);
+});
+
+test("handleKey：Ctrl+L 重绘、Ctrl+C 退出；无焦点时 ↑↓ 与 PgUp/PgDn 归编辑键", () => {
   const h = harness();
   handleKey(key("l", { ctrl: true }), h.options);
   handleKey(key("c", { ctrl: true }), h.options);
@@ -133,14 +205,31 @@ test("handleKey：Ctrl+L 重绘、Ctrl+C 退出、↑↓ 与 PgUp/PgDn 滚动", 
   handleKey(key("down"), h.options);
   handleKey(key("pageup"), h.options);
   handleKey(key("pagedown"), h.options);
-  assert.deepEqual(h.calls, [
-    "refresh",
-    "exit",
-    "activity:1",
-    "activity:-1",
+  // 无面板焦点时 ↑/↓ 是输入区按行移光标、PgUp/PgDn 是行首行尾，都不翻页
+  assert.deepEqual(h.calls, ["refresh", "exit"]);
+});
+
+test("handleKey：区域聚焦后 ↑↓ 滚该区、PgUp/PgDn 整页", () => {
+  const history = harness(
+    reduceState(initialState(), { type: "focus-panel", panel: "history" }),
+  );
+  handleKey(key("up"), history.options);
+  handleKey(key("down"), history.options);
+  handleKey(key("pageup"), history.options);
+  handleKey(key("pagedown"), history.options);
+  assert.deepEqual(history.calls, [
+    "dialogue:1",
+    "dialogue:-1",
     "page-dialogue:1",
     "page-dialogue:-1",
   ]);
+
+  const activity = harness(
+    reduceState(initialState(), { type: "focus-panel", panel: "activity" }),
+  );
+  handleKey(key("up"), activity.options);
+  handleKey(key("pageup"), activity.options);
+  assert.deepEqual(activity.calls, ["activity:1", "page-activity:1"]);
 });
 
 test("handleKey：审批面板键位（y/n、Enter 按焦点、Esc 取消、←→、Tab）", () => {

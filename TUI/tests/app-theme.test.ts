@@ -105,7 +105,8 @@ test("/theme 无参：dark → light 互切，调 setTheme 并强制整帧重绘
     "切主题后应有整帧重绘（帧缓存失效）",
   );
   assert.equal(app.state.inputText, "", "命令执行后输入区清空");
-  assert.equal(app.state.inputHistory.at(-1)?.text, "/theme");
+  // slash 模式的输入历史记提示符口径文本（不含前导 `/`，与旧代一致）
+  assert.equal(app.state.inputHistory.at(-1)?.text, "theme");
   void flush();
   app.dispose({ exit: false });
 });

@@ -54,13 +54,16 @@ function fakeCCommand(): { read: () => unknown } {
 test("命令补全：`/` 打开候选，Tab 接受并补尾随空格", () => {
   const { app, press } = createTestApp();
   typeLine(press, "/");
+  assert.equal(app.state.inputMode, "slash", "`/` 只切模式，不写入输入区");
+  assert.equal(app.state.inputText, "");
   const completion = app.state.completion;
   assert.equal(completion?.kind, "command");
   const first =
     completion?.kind === "command" ? completion.items[0]?.name : undefined;
   assert.ok(first !== undefined, "有默认候选");
   press("tab");
-  assert.equal(app.state.inputText, `/${first} `);
+  // slash 模式下输入区不带前导 `/`（提交时才补），故接受候选也只写命令名
+  assert.equal(app.state.inputText, `${first} `);
   assert.equal(app.state.inputCursor, app.state.inputText.length);
   // 写入后输入已不是命令 token → 候选自动收起
   assert.equal(app.state.completion, null);
@@ -89,7 +92,7 @@ test("命令补全：Esc 只收起候选，不丢输入", () => {
   assert.equal(app.state.completion?.kind, "command");
   press("escape");
   assert.equal(app.state.completion, null);
-  assert.equal(app.state.inputText, "/th", "输入保留");
+  assert.equal(app.state.inputText, "th", "输入保留（slash 模式不含前导 /）");
   app.dispose({ exit: false });
 });
 
