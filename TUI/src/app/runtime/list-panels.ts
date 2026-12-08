@@ -50,6 +50,8 @@ export interface ListPanelHost {
   available(command: ListPanelCommand): boolean;
   /** 拉数据；服务缺失 / 回执不成形抛错（调用方关面板并提示） */
   load(command: ListPanelCommand, query: string): Promise<CommandPanelRow[]>;
+  /** 面板内 `r` 手动重拉（旧代 `/agents` 口径；缺省 = 该键吞掉不动作） */
+  refresh?: (() => void) | undefined;
 }
 
 /** 关闭其它互斥面板的 action 序列（历史 / 模型选择 / 状态选项 / 任务）。 */
@@ -206,6 +208,10 @@ export function handleListPanelKey(key: KeyEvent, host: ListPanelHost): void {
       return;
     case "enter":
       enterListPanel(host);
+      return;
+    case "r":
+      // `r` 手动重拉（旧代 `/agents` 口径）；宿主未接该键则吞掉
+      host.refresh?.();
       return;
     case "escape":
       host.dispatch({ type: "command-panel-close" });

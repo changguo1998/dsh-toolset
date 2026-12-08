@@ -102,6 +102,7 @@ import type {
   QuestionAnswer,
 } from "./adapter/types/session-events.ts";
 import type {
+  CommandPanelKind,
   CommandPanelRow,
   HistoryMessage,
   SessionInfo,
@@ -346,6 +347,10 @@ export class App {
   readonly #sessionState: SessionStateSaver;
   /** 列表面板保鲜定时停止函数（开新面板 / 收尾时停） */
   #panelKeepalive: (() => void) | undefined;
+  /** 当前列表面板的命令与过滤词（面板内 `r` 手动重拉用；面板关闭即清空） */
+  #panelQuery:
+    | { command: ListPanelCommand; query: string; kind: CommandPanelKind }
+    | undefined;
   /** 列表面板保鲜间隔（ms；0 = 关闭） */
   readonly #panelRefreshMs: number;
   readonly #cFlow: (() => unknown) | undefined;
@@ -1209,11 +1214,13 @@ export class App {
         openListPanel(command, query, this.#listPanelHost());
         // 保鲜定时只在面板真的开着时起（同 kind 无过滤词的二次调用是「关闭」）
         const panel = this.#state.commandPanel;
-        if (
-          this.#panelRefreshMs > 0 &&
-          panel !== null &&
-          panel.kind === LIST_PANEL_KIND[command]
-        ) {
+        if (panel === null || panel.kind !== LIST_PANEL_KIND[command]) {
+          this.#panelQuery = undefined;
+          return;
+        }
+        // 记下当前命令与过滤词：面板内 `r` 手动重拉走同一份
+        this.#panelQuery = { command, query, kind: panel.kind };
+        if (this.#panelRefreshMs > 0) {
           this.#panelKeepalive = startPanelKeepalive(
             command,
             query,
@@ -1337,6 +1344,18 @@ export class App {
       pageRows: () => this.#panelPageRows(),
       available: (command) => this.#listServiceAvailable(command),
       load: (command, query) => this.#loadPanelRows(command, query),
+      refresh: () => {
+        const current = this.#panelQuery;
+        if (current === undefined) return;
+        const { command, query, kind } = current;
+        void this.#loadPanelRows(command, query).then(
+          (rows) => {
+            if (this.#state.commandPanel?.kind !== kind) return;
+            this.dispatch({ type: "command-panel-data", kind, rows });
+          },
+          () => undefined,
+        );
+      },
     };
   }
 

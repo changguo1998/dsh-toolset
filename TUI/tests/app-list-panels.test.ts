@@ -149,6 +149,24 @@ test("/task：打开拉取任务树、移动、翻页、主操作详情", async 
   app.dispose({ exit: false });
 });
 
+test("面板内 `r` 按同一命令与过滤词手动重拉", async () => {
+  let calls = 0;
+  const counting = (): unknown => ({
+    status: async () => {
+      calls += 1;
+      return (cFlow() as { status: () => Promise<unknown> }).status();
+    },
+  });
+  const { app, press, flush } = createTestApp({ cFlow: counting });
+  await runCommand(press, flush, "/task");
+  assert.equal(calls, 1, "打开时拉一次");
+  press("r");
+  await settle();
+  assert.equal(calls, 2, "`r` 手动重拉一次");
+  assert.equal(app.state.commandPanel?.kind, "task", "面板不关");
+  app.dispose({ exit: false });
+});
+
 test("/task：数据源未挂载时只 warn，不开空面板", async () => {
   const { app, press, flush, contentText } = createTestApp();
   await runCommand(press, flush, "/task");
