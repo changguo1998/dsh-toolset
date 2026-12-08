@@ -22,7 +22,7 @@ pnpm run test:tui     # TUI 单包测试（开发迭代常用，避免全包并�
 pnpm run check:docs   # 文档与注释标准检查（改动文档后跑；--strict 警告也算失败）
 ```
 
-修改后至少跑 `pnpm run check`；逻辑改动跑 `pnpm run test`。命令全量（`test:tui` 过滤、单包子包命令、`demo` / `smoke`）、新机器一键安装与构建部署见 `docs/DEVELOPMENT.md`。
+修改后至少跑 `pnpm run check`；逻辑改动跑 `pnpm run test`。命令全量（单包子包命令、`smoke`、人工验收入口 `scripts/run-new-gen.sh`）、新机器一键安装与构建部署见 `docs/DEVELOPMENT.md`。
 
 ## 格式化
 
@@ -31,7 +31,7 @@ pnpm run check:docs   # 文档与注释标准检查（改动文档后跑；--str
 
 ## 变更流程
 
-- 任何产物性变更（代码/配置）完成后必须执行 `pnpm run build` 重新构建，并由**人工确认变更效果**（如运行 `pnpm run demo` 或实际接入验证），人工确认通过后才允许后续提交（commit）。
+- 任何产物性变更（代码/配置）完成后必须执行 `pnpm run build` 重新构建，并由**人工确认变更效果**（如运行 `sh scripts/run-new-gen.sh` 起一次真宿主或实际接入验证），人工确认通过后才允许后续提交（commit）。
 
 ## 内容变更规范（简版）
 
@@ -53,7 +53,7 @@ pnpm run check:docs   # 文档与注释标准检查（改动文档后跑；--str
 - 文档索引以根 `README.md` 的 `Documentation` 一节为**唯一来源**，本文件不重复列清单；结构：`docs/`（项目级）→ `docs/host/`（宿主面知识，升宿主后必复核，不参与变更流程）→ `dev/`（开发期辅助工具与规范，不参与构建与发布）→ `<模块>/docs/`（模块自管）→ 各包 `README.md`（模块契约）→ 根 `archive/`（根级历史，仅作历史，不是现状来源）。
 - 包清单与各包一句话职责：`docs/PACKAGES.md`（含 TUI 目录要点与 `DESIGN.md` 轻重包口径）；各包详细用法 / 配置见其 `README.md`。
 - 缺陷与待办写对应层 `BACKLOG.md`（模块 → `<模块>/docs/BACKLOG.md`；跨包 → `docs/BACKLOG.md`）；新代状态表（`STATUS.md`）尚未重建，重建后由用户择时更新，勿自动改（旧代快照见 `docs/archived/2026-12-05-status-old-gen-snapshot.md`）。
-- 模块文档归模块自管；设计机制讨论沉淀在对应模块 `docs/DESIGN.md`（TUI 为 `TUI/docs/DESIGN.md`，渲染规格在 `TUI/docs/SPEC.md`）。
+- 模块文档归模块自管；设计机制讨论沉淀在对应模块 `docs/DESIGN.md`（TUI 目前只有 `TUI/README.md`，`TUI/docs/DESIGN.md` 与渲染规格待补，见 `docs/BACKLOG.md`）。
 - DSH 集成契约以各包 `cordis.patch.yml` + `package.json` 的 `dsh.bundle` 为准；宿主契约对照见 `docs/host/DSH-CTX-API.md`（只读参考，勿改动）。
 
 ## Git

@@ -9,13 +9,12 @@
     "test": "sh scripts/test-parallel.sh",
     "test:integration": "TEST_SCRIPT=test:integration sh scripts/test-parallel.sh",
     "test:e2e": "sh scripts/test-e2e.sh",
-    "test:e2e:tui": "TEST_SCRIPT=test:e2e sh scripts/test-parallel.sh TUI",
     "test:coverage": "node dev/coverage/collect.mjs && node dev/coverage/report.mjs",
     "check:docs": "node dev/standard/index.mjs",
     "check:docs:strict": "node dev/standard/index.mjs --strict",
-    "demo": "pnpm -C TUI run demo --",
-    "test:tui": "sh TUI/scripts/test.sh",
-    "test:smoke": "sh scripts/run-smoke.sh"
+    "test:tui": "pnpm -C TUI run test",
+    "test:smoke": "sh scripts/run-smoke.sh",
+    "run:new-gen": "sh scripts/run-new-gen.sh"
   },
   "devDependencies": {
     "@deepseek-ai/dsh": "0.2.2-rc.5"

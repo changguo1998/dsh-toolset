@@ -10,7 +10,6 @@
 
 ```sh
 pnpm run test:e2e          # 经 scripts/test-e2e.sh：无用例时给明示并退出 0
-pnpm run test:e2e:tui      # TUI 包内的 demo:build -- --smoke + smoke:pty（批次 7 后可用）
 ```
 
 `test:e2e` 不进 `pnpm run test`；包内用例面不变。

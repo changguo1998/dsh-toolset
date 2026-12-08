@@ -1,6 +1,6 @@
 # 开发与部署手册（agent 查用）
 
-> 职责：agent 开发查用——命令全量、`test:tui` 过滤、单包子包命令、新机器一键安装、agent 面组合口径、构建 → 部署到 profile 的完整流程
+> 职责：agent 开发查用——命令全量、单包子包命令、人工验收入口、新机器一键安装、agent 面组合口径、构建 → 部署到 profile 的完整流程
 > 不负责：每次会话必读的行为规范（语言 / 符号 / 术语 / 格式化 / 变更流程 / 内容变更规范）见根 `AGENTS.md`；包清单与职责见 `docs/PACKAGES.md`；面向人的快速开始与 profile 接入见根 `README.md`
 > 过期条件：命令或脚本接口变化时随仓库维护
 
@@ -12,8 +12,6 @@
 pnpm run check   # 全部子包类型检查（tsc --noEmit；与 test 同款并行调度）
 pnpm run build   # 全部子包编译到 dist/（并行；按 scripts/pkg-order.sh 的拓扑分波）
 pnpm run test    # 全部子包测试并行运行（scripts/test-parallel.sh：GNU parallel 为主、xargs 兜底，node --test）
-pnpm run demo    # TUI 构建并运行 mock demo（无 DSH 依赖）
-pnpm run demo -- --smoke   # TUI 冒烟检查（帧断言 SMOKE_PASS）
 pnpm run test:tui          # TUI 单包测试（开发迭代常用，避免全包并行）
 pnpm run check:docs        # 文档与注释标准检查（dev/standard/；改动文档后跑，--strict 警告也算失败）
 pnpm run test:e2e          # 真宿主端到端用例（scripts/test-e2e.sh；新代用例随批次补齐）
@@ -25,9 +23,9 @@ sh scripts/run-new-gen.sh  # 人工验收：临时 DSH_HOME + 临时 profile 里
 
 构建序不写死包名：`scripts/pkg-order.sh <包名...>` 读各包 `package.json` 的 `@dsh-toolset/*` 依赖做拓扑分波，`scripts/test-parallel.sh` 与 `scripts/install.sh` 共用同一份逻辑。
 
-`test:tui` 支持过滤：`-- <正则>` 按测试名跨文件过滤、`-- <文件>.test.ts` 只跑指定文件、两者可组合。实现为 `TUI/scripts/test.sh`——node `--test-name-pattern` 必须放在文件参数之前，而 `pnpm run x -- <arg>` 只追加到末尾，故由包装脚本把名字正则安插到正确位置。
+`test:tui` 直接转给 `pnpm -C TUI run test`，即 `node --test 'tests/*.test.ts'`；要按测试名过滤时，在 `TUI/` 目录下跑 `node --experimental-transform-types --test --test-name-pattern '<正则>' 'tests/*.test.ts'`。
 
-单个子包内直接运行各自的 `pnpm run check / build / test / demo`（TUI 另有 `pnpm run bench` 排版性能基准、`pnpm run smoke:pty` 真机冒烟）。
+单个子包内直接运行各自的 `pnpm run check / build / test`（新代 TUI 只有这三个脚本，旧代的 `demo` / `bench` / `smoke:pty` 未随新代重建）。
 
 ## 一键安装（新机器）
 
