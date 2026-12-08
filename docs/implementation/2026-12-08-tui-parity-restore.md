@@ -202,12 +202,29 @@
    - 用例：`tests/app-ctrl-c.test.ts` 重写为 6 例（含确认面板两条路径与 `Ctrl+D` 判据）、
      新增 `tests/app-exit-commands.test.ts` 3 例。
 
+5. **阶段 2（部分）· 面板族（任务 10–13 的第一批）**
+   - 新增 `adapter/host-panels.ts`：`jobs` / `skills` / `tools` / `web` 四个服务面的形状守卫与
+     行归一化（`normalizeJobRows` / `normalizeSkillRows` / `normalizeToolRows` /
+     `normalizeSearchRows`），以及读面 `readJobRows` / `killJob` / `readSkillRows` /
+     `readSkillDetail` / `readToolRows` / `readToolDetail` / `readSearchRows`；
+     服务缺失一律抛错（调用方 warn 且不开空面板）。
+   - 面板族扩到 9 个命令：`/task` `/guard` `/agents` `/memory` `/files` 之外新增
+     `/jobs`（Enter 取消任务）、`/skills`（Enter 取正文）、`/tools`（Enter 取参数 schema）、
+     `/search`（Enter 展示链接）；`CommandPanelKind` 增 `jobs`，面板标题与空态同步。
+   - `ListPanelHost` 增 `enter` / `currentCommand` 两个出口：Enter 主操作按命令分派（先关面板
+     再给提示，与旧代同序）；`App` 侧新增 `#enterListRow` 与 `jobs/skills/tools/web` 四个惰读面
+     （`main.ts` 接 `ctx.get`）。
+   - 用例：新增 `tests/app-panel-family.test.ts`（7 例：四个归一化 + 缺面 warn + jobs Enter 取消 +
+     skills/tools Enter 详情）。
+
 ## 偏差
 
 未完成项（截至本批提交，明细见审计文档）：
 
-1. **阶段 2 面板族（任务 10–13）未开始**：`/jobs`、`/skills`、`/tools`、`/workflows`、`/search`、
-   `/group`、`/contract`、`/council` 与列表 Enter 三动作仍在死副本里，未接运行时。
+1. **阶段 2 面板族（任务 10–13）部分完成**：`/jobs` `/skills` `/tools` `/search` 与列表 Enter
+   主操作已接运行时；`/workflows` `/loop` `/group` `/contract` `/council` 未接——它们分别依赖
+   `workflow` 事件归一化、`metricLoop`、`agentGroup`、goal-contract 与 `subagents.startActivation`，
+   前四项属阶段 5 的事件面，后两项需服务面（本仓无 `agentGroup`）→ 已在 BACKLOG 登记。
 2. **阶段 3 余项未做**：stderr 桥与噪声过滤、notice 时间来源前缀、声音提醒与按键停铃、
    终端过小警告、退出清理的「上屏提示 + 等待完成」形态（现为 stderr 提示，未渲染到回合区）。
 3. **阶段 4 余项未做**：缓存命中率判定、`virt-tick` 运行指示闪烁、宽度自校正接线

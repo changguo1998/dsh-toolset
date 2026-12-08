@@ -401,6 +401,14 @@ export function runLocalCommand(
       return runListPanel("memory", line, host);
     case "files":
       return runListPanel("files", line, host);
+    case "jobs":
+      return runListPanel("jobs", line, host);
+    case "skills":
+      return runListPanel("skills", line, host);
+    case "tools":
+      return runListPanel("tools", line, host);
+    case "search":
+      return runListPanel("search", line, host);
     case "copy":
       return runCopy(host);
     case "init":

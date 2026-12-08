@@ -90,6 +90,10 @@ dsh --profile <profile> -c                   # 启动即加载最近会话
 | 20   | `/agents [查询词]`                           | 编组面板（在线会话与别名）                                                            |
 | 21   | `/memory [查询词]`                           | 记忆面板（`cMemory` 三级条目）                                                        |
 | 22   | `/files [关键词]`                            | 文件查询面板（宿主 `fileReferences`；`Enter` 展示路径）                               |
+| 22a  | `/jobs`                                      | 后台任务面板（宿主 `jobs`；`Enter` 取消选中任务）                                     |
+| 22b  | `/skills [关键词]`                           | 技能目录面板（宿主技能服务；`Enter` 查看正文）                                        |
+| 22c  | `/tools [关键词]`                            | 工具目录面板（宿主工具服务；`Enter` 查看参数 schema）                                 |
+| 22d  | `/search <关键词>`                           | 网页搜索面板（宿主搜索服务；`Enter` 展示链接）                                        |
 | 23   | `/copy`                                      | 最后一条模型回复经 OSC52 写入系统剪贴板（编码前剥离 ANSI）                            |
 | 24   | `/init`                                      | 当前目录无 `AGENTS.md` 时注入初始化指令；已有则提示跳过                               |
 | 25   | `/symbol-unify [on\|off]`                    | 模型输出符号统一开关（无参切换）                                                      |

@@ -214,6 +214,10 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     // 状态列 Jobs / Agents 两块的数据面（缺面时该块整块省略）
     jobs: () => readService<unknown>(ctx, "jobs"),
     subagents: () => readService<unknown>(ctx, "subagents"),
+    // 面板族新增数据面：/skills、/tools、/search（缺面时对应命令只 warn，不开空面板）
+    skills: () => readService<unknown>(ctx, "skills"),
+    tools: () => readService<unknown>(ctx, "tools"),
+    web: () => readService<unknown>(ctx, "web"),
     // `$` 模式执行前复查面（security-guard；缺失时 fail-open 放行并告警一次）
     guard: () => readService<unknown>(ctx, "guard"),
     resumedAtLaunch,

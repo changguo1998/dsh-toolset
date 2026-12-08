@@ -48,6 +48,19 @@ import {
 } from "./adapter/host-command.ts";
 import { asFileReferences } from "./adapter/host-files.ts";
 import {
+  asJobs,
+  asSkills,
+  asTools,
+  asWeb,
+  killJob,
+  readJobRows,
+  readSearchRows,
+  readSkillDetail,
+  readSkillRows,
+  readToolDetail,
+  readToolRows,
+} from "./adapter/host-panels.ts";
+import {
   readModelCatalog,
   readModelReasoning,
   readAgentSelection,
@@ -325,6 +338,10 @@ export interface AppDependencies {
   resumedAtLaunch?: boolean | undefined;
   /** `guard` 服务惰读（`$` 模式执行前复查；缺失时 fail-open 放行并告警一次） */
   guard?: (() => unknown) | undefined;
+  /** 面板族新增数据面惰读：`/skills`、`/tools`、`/search`（`/jobs` 复用上面的状态列数据面） */
+  skills?: (() => unknown) | undefined;
+  tools?: (() => unknown) | undefined;
+  web?: (() => unknown) | undefined;
   /** `$` 模式本地执行器替身（测试注入；缺省真实 spawn） */
   shellRunner?: ShellRunner | undefined;
   /** `$` 模式落文件替身（测试注入；缺省写会话目录下的 `shell.log`） */
@@ -394,6 +411,11 @@ export class App {
   readonly #cConstrain: (() => unknown) | undefined;
   readonly #cSync: (() => unknown) | undefined;
   readonly #boundary: (() => unknown) | undefined;
+  /** 面板族新增数据面（jobs / skills / tools / web 搜索） */
+  readonly #jobs: (() => unknown) | undefined;
+  readonly #skills: (() => unknown) | undefined;
+  readonly #tools: (() => unknown) | undefined;
+  readonly #web: (() => unknown) | undefined;
   readonly #questionBridge: QuestionBridge;
   readonly #warnOnce: (key: string, message: string) => void;
   #state: AppState;
@@ -449,6 +471,10 @@ export class App {
     this.#cConstrain = deps.cConstrain;
     this.#cSync = deps.cSync;
     this.#boundary = deps.boundary;
+    this.#jobs = deps.jobs;
+    this.#skills = deps.skills;
+    this.#tools = deps.tools;
+    this.#web = deps.web;
     const warn =
       deps.warn ??
       ((message: string): void => {
@@ -1475,7 +1501,49 @@ export class App {
           () => undefined,
         );
       },
+      currentCommand: () => this.#panelQuery?.command,
+      enter: (command, row) => this.#enterListRow(command, row),
     };
+  }
+
+  /** 面板 Enter 主操作：/jobs 取消任务，/skills /tools 取详情，其余展示 payload（旧代三动作） */
+  #enterListRow(
+    command: ListPanelCommand,
+    row: { title: string; payload?: string | undefined },
+  ): void {
+    // 先关面板：提示被面板遮住就看不到（旧代同序）
+    this.dispatch({ type: "command-panel-close" });
+    if (command === "jobs") {
+      const id = row.payload ?? row.title;
+      void killJob(
+        asJobs(this.#jobs?.()),
+        id,
+        this.#state.activeSessionId ?? undefined,
+      ).then(
+        () => this.#notice(`已请求取消任务：${row.title}`, "info"),
+        (error: unknown) =>
+          this.#notice(
+            error instanceof Error ? error.message : String(error),
+            "warn",
+          ),
+      );
+      return;
+    }
+    if (command === "skills" || command === "tools") {
+      const name = row.payload ?? row.title;
+      const detail =
+        command === "skills"
+          ? readSkillDetail(asSkills(this.#skills?.()), name)
+          : Promise.resolve(readToolDetail(asTools(this.#tools?.()), name));
+      void detail.then(
+        (text) => {
+          this.#notice(text ?? `${name}（无详情）`, "info");
+        },
+        () => this.#notice(`${name}（详情读取失败）`, "warn"),
+      );
+      return;
+    }
+    this.#notice(row.payload ?? row.title, "info");
   }
 
   /** 列表命令的数据源是否已挂载（同步判断；缺面时命令只 warn，不开空面板）。 */
@@ -1498,6 +1566,14 @@ export class App {
         return asCMemory(this.#cMemory?.()) !== undefined;
       case "files":
         return asListFileReferences(this.#fileReferences?.()) !== undefined;
+      case "jobs":
+        return asJobs(this.#jobs?.()) !== undefined;
+      case "skills":
+        return asSkills(this.#skills?.()) !== undefined;
+      case "tools":
+        return asTools(this.#tools?.()) !== undefined;
+      case "search":
+        return asWeb(this.#web?.()) !== undefined;
     }
   }
 
@@ -1589,6 +1665,17 @@ export class App {
           this.#inflight.delete(controller);
         }
       }
+      case "jobs":
+        return readJobRows(
+          asJobs(this.#jobs?.()),
+          this.#state.activeSessionId ?? undefined,
+        );
+      case "skills":
+        return readSkillRows(asSkills(this.#skills?.()), query);
+      case "tools":
+        return readToolRows(asTools(this.#tools?.()), query);
+      case "search":
+        return readSearchRows(asWeb(this.#web?.()), query);
     }
   }
 

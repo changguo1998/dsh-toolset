@@ -18,7 +18,16 @@ import type { AppState } from "../state.ts";
 import type { StateAction } from "../state.ts";
 
 /** 本族接的列表命令。 */
-export type ListPanelCommand = "task" | "guard" | "agents" | "memory" | "files";
+export type ListPanelCommand =
+  | "task"
+  | "guard"
+  | "agents"
+  | "memory"
+  | "files"
+  | "jobs"
+  | "skills"
+  | "tools"
+  | "search";
 
 /** 命令 → 面板 kind（kind 的标题/空态文案由组件层固定）。 */
 export const LIST_PANEL_KIND: Record<ListPanelCommand, CommandPanelKind> = {
@@ -27,6 +36,10 @@ export const LIST_PANEL_KIND: Record<ListPanelCommand, CommandPanelKind> = {
   agents: "agents",
   memory: "search",
   files: "search",
+  jobs: "jobs",
+  skills: "skills",
+  tools: "tools",
+  search: "search",
 };
 
 /** 命令 → 提示文案里的服务名。 */
@@ -36,6 +49,10 @@ const SERVICE_LABEL: Record<ListPanelCommand, string> = {
   agents: "宿主 sessions / cSync",
   memory: "cMemory",
   files: "宿主 fileReferences",
+  jobs: "宿主 jobs",
+  skills: "宿主技能服务",
+  tools: "宿主工具服务",
+  search: "宿主搜索服务",
 };
 
 /** 面板宿主出口（App 注入；数据面读取全在 App 侧，本模块不摸服务）。 */
@@ -52,6 +69,11 @@ export interface ListPanelHost {
   load(command: ListPanelCommand, query: string): Promise<CommandPanelRow[]>;
   /** 面板内 `r` 手动重拉（旧代 `/agents` 口径；缺省 = 该键吞掉不动作） */
   refresh?: (() => void) | undefined;
+  /** Enter 的主操作（/jobs 取消任务、/skills /tools 取详情；缺省 = 展示 payload 文本） */
+  enter?:
+    ((command: ListPanelCommand, row: CommandPanelRow) => void) | undefined;
+  /** 当前面板对应的命令（Enter 需要知道是哪个命令；缺省 = 走「展示 payload」分支） */
+  currentCommand?: (() => ListPanelCommand | undefined) | undefined;
 }
 
 /** 关闭其它互斥面板的 action 序列（历史 / 模型选择 / 状态选项 / 任务）。 */
@@ -175,6 +197,11 @@ export function enterListPanel(host: ListPanelHost): void {
   if (row === undefined) return;
   if (row.blockedReason !== undefined) {
     host.notice(row.blockedReason, "warn");
+    return;
+  }
+  const command = host.currentCommand?.();
+  if (command !== undefined && host.enter !== undefined) {
+    host.enter(command, row);
     return;
   }
   host.dispatch({ type: "command-panel-close" });

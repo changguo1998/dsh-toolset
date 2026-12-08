@@ -302,6 +302,10 @@ export type SlashRoute =
   | "agents"
   | "memory"
   | "files"
+  | "jobs"
+  | "skills"
+  | "tools"
+  | "search"
   | "copy"
   | "init"
   | "symbol-unify"
@@ -420,6 +424,26 @@ export const LOCAL_COMMANDS: readonly {
     name: "files",
     route: "files",
     desc: "文件查询面板：/files [关键词]（宿主 fileReferences；Enter 展示路径）",
+  },
+  {
+    name: "jobs",
+    route: "jobs",
+    desc: "后台任务面板（宿主 jobs；Enter 取消选中任务）",
+  },
+  {
+    name: "skills",
+    route: "skills",
+    desc: "技能目录面板（宿主技能服务；Enter 查看正文）",
+  },
+  {
+    name: "tools",
+    route: "tools",
+    desc: "工具目录面板（宿主工具服务；Enter 查看参数 schema）",
+  },
+  {
+    name: "search",
+    route: "search",
+    desc: "网页搜索面板：/search <关键词>（宿主搜索服务；Enter 展示链接）",
   },
   {
     name: "copy",

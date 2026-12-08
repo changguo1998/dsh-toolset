@@ -130,6 +130,12 @@ export interface TestAppOptions {
   cSync?: () => unknown;
   /** 宿主 `jobs` 服务惰读（状态列 Jobs 块；缺省不挂载 = 整块省略） */
   jobs?: () => unknown;
+  /** 宿主 `skills` 服务惰读（/skills 面板；缺省不挂载 = 命令只 warn） */
+  skills?: () => unknown;
+  /** 宿主 `tools` 服务惰读（/tools 面板；缺省不挂载 = 命令只 warn） */
+  tools?: () => unknown;
+  /** 宿主 `web` 搜索服务惰读（/search 面板；缺省不挂载 = 命令只 warn） */
+  web?: () => unknown;
   /** 宿主 `subagents` 服务惰读（状态列 Agents 块；缺省不挂载 = 整块省略） */
   subagents?: () => unknown;
   /** `sessionTitle` 服务惰读（/rename 写路径；缺省不挂载 = 命令提示不可用） */
@@ -227,6 +233,9 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
       : { cConstrain: options.cConstrain }),
     ...(options.cSync === undefined ? {} : { cSync: options.cSync }),
     ...(options.jobs === undefined ? {} : { jobs: options.jobs }),
+    ...(options.skills === undefined ? {} : { skills: options.skills }),
+    ...(options.tools === undefined ? {} : { tools: options.tools }),
+    ...(options.web === undefined ? {} : { web: options.web }),
     ...(options.subagents === undefined
       ? {}
       : { subagents: options.subagents }),

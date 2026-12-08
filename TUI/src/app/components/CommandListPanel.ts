@@ -29,6 +29,7 @@ const PANEL_TITLES: Record<CommandPanelKind, string> = {
   guard: "守卫",
   loop: "循环",
   workflows: "工作流",
+  jobs: "后台任务",
   search: "搜索结果",
 };
 
@@ -41,6 +42,7 @@ const EMPTY_TEXTS: Record<CommandPanelKind, string> = {
   guard: "（无记录）",
   loop: "（无循环）",
   workflows: "（无运行中工作流）",
+  jobs: "（无后台任务）",
   search: "（无结果）",
 };
 

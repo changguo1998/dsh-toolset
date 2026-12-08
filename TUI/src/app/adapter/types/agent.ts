@@ -60,6 +60,7 @@ export type CommandPanelKind =
   | "guard"
   | "loop"
   | "workflows"
+  | "jobs"
   | "search";
 
 /** 共享列表面板行（kind 无关的归一化渲染输入） */
