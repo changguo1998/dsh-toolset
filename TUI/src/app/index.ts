@@ -31,6 +31,11 @@ import {
   writeRestartHandoff,
 } from "./adapter/exit-guards.ts";
 import { deleteSessionDir } from "./adapter/session-records.ts";
+import { formatNoticeLine } from "./adapter/notice-format.ts";
+import {
+  installStderrBridge,
+  type StderrBridge,
+} from "./adapter/stderr-bridge.ts";
 import { DEFAULT_THEME, type ThemeId } from "../renderer/theme.ts";
 import type { KeyEvent, Renderer } from "../renderer/index.ts";
 import type { DshEvent } from "./adapter/types/events.ts";
@@ -395,6 +400,8 @@ export class App {
   #aliasCache: string | undefined;
   /** 别名读取单飞 */
   #aliasBusy = false;
+  /** 运行期 stderr 桥（启动时装、收尾时还原） */
+  #stderrBridge: StderrBridge | undefined;
   /** 列表面板保鲜定时停止函数（开新面板 / 收尾时停） */
   #panelKeepalive: (() => void) | undefined;
   /** 当前列表面板的命令与过滤词（面板内 `r` 手动重拉用；面板关闭即清空） */
@@ -1264,14 +1271,16 @@ export class App {
 
   /** 一条提示：状态层（输入区上方）+ 会话区 notice 双写（与旧代 shortNotice 同口径）。 */
   #notice(text: string, tone?: NoticeTone): void {
+    // 统一时间与来源前缀（旧代口径）：多行 / 已带前缀 / 空白行原样保留
+    const line = formatNoticeLine(text, this.#now());
     this.dispatch({
       type: "notice",
-      text,
+      text: line,
       ...(tone === undefined ? {} : { tone }),
     });
     this.#applyDelivery({
       kind: "notice",
-      text,
+      text: line,
       ...(tone === undefined ? {} : { tone }),
     });
   }
@@ -2025,6 +2034,10 @@ export class App {
     if (this.#resumedAtLaunch) this.#replayResumedSession();
     // 启动空会话清理（`session.autoCleanEmpty`；后台跑，不阻塞首帧）
     if (this.#autoCleanEmpty) void this.#cleanEmptySessions("startup");
+    // 运行期 stderr 桥：宿主/插件的裸写按行进回合区（旧代 stderr-bridge 同口径）
+    this.#stderrBridge = installStderrBridge((line, tone) => {
+      this.#notice(line, tone);
+    });
   }
 
   /**
@@ -2069,6 +2082,9 @@ export class App {
   #stop(): void {
     // 收尾前把本地开关落盘（会话目录已存在才写；写失败静默）
     this.#sessionState.dispose();
+    // 还原 stderr（缓冲残行透传），否则后续裸写继续被吞进已销毁的回合区
+    this.#stderrBridge?.restore();
+    this.#stderrBridge = undefined;
     this.#stopPanelKeepalive();
     this.#ticker.stop();
     this.#planProbe.dispose();

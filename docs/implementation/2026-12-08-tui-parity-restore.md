@@ -217,6 +217,16 @@
    - 用例：新增 `tests/app-panel-family.test.ts`（7 例：四个归一化 + 缺面 warn + jobs Enter 取消 +
      skills/tools Enter 详情）。
 
+6. **阶段 3（续）· 日志链（任务 18、19）**
+   - 新增 `adapter/notice-format.ts`（旧代原样）：单行 notice 统一加 `[HH:MM:SS 来源]` 前缀，
+     来源取正文自带 `[来源]`，无则记 `tui`；多行 / 已带前缀 / 空白行原样返回。`App.#notice`
+     统一走它。
+   - 新增 `adapter/stderr-bridge.ts`（旧代原样）：运行期 `process.stderr.write` 按行进回合区
+     （`#start` 装、`#stop` 还原并透传残行），含 tone 判定（error / warn / log）与宿主噪声行
+     过滤（`[llm-deepseek-api-key] model listing …` 丢弃）；`console.*` 的回调形态照常接管。
+   - 用例：新增 `tests/stderr-bridge.test.ts` 5 例（前缀、tone、噪声过滤、按行交付与残行透传、
+     回调形态）。
+
 ## 偏差
 
 未完成项（截至本批提交，明细见审计文档）：
@@ -225,8 +235,9 @@
    主操作已接运行时；`/workflows` `/loop` `/group` `/contract` `/council` 未接——它们分别依赖
    `workflow` 事件归一化、`metricLoop`、`agentGroup`、goal-contract 与 `subagents.startActivation`，
    前四项属阶段 5 的事件面，后两项需服务面（本仓无 `agentGroup`）→ 已在 BACKLOG 登记。
-2. **阶段 3 余项未做**：stderr 桥与噪声过滤、notice 时间来源前缀、声音提醒与按键停铃、
-   终端过小警告、退出清理的「上屏提示 + 等待完成」形态（现为 stderr 提示，未渲染到回合区）。
+2. **阶段 3 余项**：stderr 桥与噪声过滤、notice 时间来源前缀**已完成**（见实现记录第 6 条）；
+   仍缺声音提醒与按键停铃、终端过小警告、退出清理的「上屏提示 + 等待完成」形态
+   （现为 stderr 提示，未渲染到回合区）。
 3. **阶段 4 余项未做**：缓存命中率判定、`virt-tick` 运行指示闪烁、宽度自校正接线
    （首帧预探测 + 帧前 CPR + 符号列表落盘 + `TUI_WIDTH_PROBE`/`TUI_WIDTH_DUMP` 诊断开关）。
 4. **阶段 5 全部未开始**：事件子集补全（`inbox-claim` / `rule-injection` / `subagent-activity` /
