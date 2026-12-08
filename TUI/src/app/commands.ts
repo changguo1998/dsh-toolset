@@ -306,6 +306,8 @@ export type SlashRoute =
   | "init"
   | "symbol-unify"
   | "detect-char-width"
+  | "quit-clean"
+  | "quit-restart"
   | "registry";
 
 /**
@@ -443,6 +445,16 @@ export const LOCAL_COMMANDS: readonly {
   { name: "cls", route: "clear", desc: "同 /clear（清会话区缓冲）" },
   { name: "exit", route: "quit", desc: "同 /quit（退出 TUI）" },
   { name: "thinking", route: "effort", desc: "同 /effort（思考等级）" },
+  {
+    name: "cleanquit",
+    route: "quit-clean",
+    desc: "删本会话记录与历史后退出（弹确认面板，不可恢复）",
+  },
+  {
+    name: "restart",
+    route: "quit-restart",
+    desc: "写交接文件后以退出码 75 退出，由启动器重启 dsh（需启动器声明交接文件）",
+  },
 ];
 
 /** 旧代别名集合：可用但不登记进 `cCommand`（宿主侧只认主体命令名） */
@@ -454,10 +466,10 @@ export const LOCAL_ALIASES: ReadonlySet<string> = new Set([
   "context",
 ]);
 
-/** 命令名 → 路由（模块加载时构建一次；不在目录中的名字落 registry 转发） */ const LOCAL_ROUTES =
-  new Map<string, SlashRoute>(
-    LOCAL_COMMANDS.map((c): [string, SlashRoute] => [c.name, c.route]),
-  );
+/** 命令名 → 路由（模块加载时构建一次；不在目录中的名字落 registry 转发） */
+const LOCAL_ROUTES = new Map<string, SlashRoute>(
+  LOCAL_COMMANDS.map((c): [string, SlashRoute] => [c.name, c.route]),
+);
 
 export function routeSlashCommand(name: string): SlashRoute {
   return LOCAL_ROUTES.get(name) ?? "registry";

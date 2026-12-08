@@ -1,0 +1,60 @@
+// TUI/tests/app-exit-commands.test.ts — 退出链命令（批次 C）：/cleanquit 与 /restart
+//
+// 覆盖：`/cleanquit` 打开退出确认面板（不直接删会话）；确认「清理并退出」走删除 + 退出；
+// `/restart` 在启动器声明交接文件时写入会话 id 并以退出码 75 退出，未声明时同样退出 75。
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createTestApp } from "./helpers/appHarness.ts";
+import { EXIT_CONFIRM_PANEL_ID } from "../src/app/adapter/exit-guards.ts";
+
+function typeLine(press: (key: string) => void, line: string): void {
+  for (const ch of line) press(ch);
+}
+
+function settle(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 5));
+}
+
+test("/cleanquit 打开退出确认面板，不直接退出", async () => {
+  const exits: number[] = [];
+  const { app, press } = createTestApp({ exit: (code) => exits.push(code) });
+  typeLine(press, "/cleanquit");
+  press("enter");
+  await settle();
+  assert.equal(app.state.question?.id, EXIT_CONFIRM_PANEL_ID);
+  assert.deepEqual(exits, []);
+  app.dispose({ exit: false });
+});
+
+test("/restart 未声明交接文件时仍以 75 退出", async () => {
+  const exits: number[] = [];
+  const { press } = createTestApp({ exit: (code) => exits.push(code) });
+  typeLine(press, "/restart");
+  press("enter");
+  await settle();
+  assert.deepEqual(exits, [75]);
+});
+
+test("/restart 声明交接文件时写入会话 id（0600）", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tui-restart-"));
+  const handoff = join(dir, "restart.txt");
+  const prev = process.env["DSH_TUI_RESTART_FILE"];
+  process.env["DSH_TUI_RESTART_FILE"] = handoff;
+  try {
+    const exits: number[] = [];
+    const { press } = createTestApp({ exit: (code) => exits.push(code) });
+    typeLine(press, "/restart");
+    press("enter");
+    await settle();
+    assert.deepEqual(exits, [75]);
+    assert.equal(readFileSync(handoff, "utf8").trim(), "session-1");
+  } finally {
+    if (prev === undefined) delete process.env["DSH_TUI_RESTART_FILE"];
+    else process.env["DSH_TUI_RESTART_FILE"] = prev;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

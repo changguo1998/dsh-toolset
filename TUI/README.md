@@ -90,8 +90,20 @@ dsh --profile <profile> -c                   # 启动即加载最近会话
 | 20   | `/agents [查询词]`                           | 编组面板（在线会话与别名）                                                            |
 | 21   | `/memory [查询词]`                           | 记忆面板（`cMemory` 三级条目）                                                        |
 | 22   | `/files [关键词]`                            | 文件查询面板（宿主 `fileReferences`；`Enter` 展示路径）                               |
+| 23   | `/copy`                                      | 最后一条模型回复经 OSC52 写入系统剪贴板（编码前剥离 ANSI）                            |
+| 24   | `/init`                                      | 当前目录无 `AGENTS.md` 时注入初始化指令；已有则提示跳过                               |
+| 25   | `/symbol-unify [on\|off]`                    | 模型输出符号统一开关（无参切换）                                                      |
+| 26   | `/detect-char-width`                         | 重测已知宽度覆盖码点并整帧重绘（需终端支持 CPR 应答）                                 |
+| 27   | `/cleanquit`                                 | 打开退出确认面板，「清理并退出」删本会话记录后退出（不可恢复）                        |
+| 28   | `/restart`                                   | 写交接文件（`DSH_TUI_RESTART_FILE`）后以退出码 75 退出，由启动器重启                  |
+| 29   | `/cls` `/exit` `/thinking`                   | 旧代别名：分别同 `/clear`、`/quit`、`/effort`（别名不登记进 `cCommand`）              |
 
 `check`/`build` 通过后可用 `/help` 自查实际登记项；`cCommand` 缺失时告警一次，本地路由照常。
+
+退出链（旧代 `adapter/exit-guards.ts` 口径）：`Ctrl+C` 首按清输入并提示、750ms 内再按打开
+退出确认面板；`Ctrl+D` 仅在输入区为空且空闲时打开同一面板；面板选项为「取消 / 退出 dsh /
+清理并退出（/cleanquit）/ 重启 dsh（仅启动器声明交接文件时出现）」。`session.autoCleanEmpty`
+（缺省开启）在启动与优雅退出时清理空会话（判据：已持久化 + 非 live + 非当前 + 无用户消息）。
 
 用法提示与参数决策都在 `commands.ts`（`/rename`、`/theme`、`/model` 等的纯函数决策），
 `runtime/local-commands.ts` 只做副作用分派。

@@ -183,6 +183,8 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     ...(mergedConfig.layout === undefined
       ? {}
       : { layout: mergedConfig.layout }),
+    // 空会话自动清理（旧代缺省开启：未配置即 true）
+    autoCleanEmpty: mergedConfig.session?.autoCleanEmpty ?? true,
     ...(sessionId === undefined ? {} : { sessionId }),
     boundary: () => readService<unknown>(ctx, "cBoundary"),
     // 标题栏 plan 段位来源（本仓 cFlow 服务面；缺失时按灰）

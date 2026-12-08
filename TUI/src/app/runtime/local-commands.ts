@@ -69,6 +69,10 @@ export interface LocalCommandHost {
   reprobeCharWidth(): void;
   /** 带参直切模型（/model、/provider、/effort 的带参形态） */
   selectModelSpec(spec: string): void;
+  /** 打开退出确认面板（/cleanquit 与退出键共用） */
+  requestExitConfirm(): void;
+  /** 直接重启（/restart：写交接文件 + 退出码 75） */
+  requestRestart(): void;
   /** 收尾后退出进程 */
   quit(): void;
 }
@@ -405,6 +409,13 @@ export function runLocalCommand(
       return runSymbolUnify(line, host);
     case "detect-char-width":
       return runDetectCharWidth(host);
+    case "quit-clean":
+      // 旧代 /cleanquit：先弹退出确认面板（默认高亮取消），由面板驱动删除与退出
+      host.requestExitConfirm();
+      return { kind: "success" };
+    case "quit-restart":
+      host.requestRestart();
+      return { kind: "success" };
   }
 }
 

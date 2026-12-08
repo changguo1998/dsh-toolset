@@ -19,6 +19,18 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import {
+  canExitOnCtrlD,
+  CTRL_C_DOUBLE_MS,
+  EXIT_CONFIRM_CANCEL_LABEL,
+  EXIT_CONFIRM_CLEAN_LABEL,
+  EXIT_CONFIRM_EXIT_LABEL,
+  EXIT_CONFIRM_PANEL_ID,
+  EXIT_CONFIRM_RESTART_LABEL,
+  restartHandoffPath,
+  writeRestartHandoff,
+} from "./adapter/exit-guards.ts";
+import { deleteSessionDir } from "./adapter/session-records.ts";
 import { DEFAULT_THEME, type ThemeId } from "../renderer/theme.ts";
 import type { KeyEvent, Renderer } from "../renderer/index.ts";
 import type { DshEvent } from "./adapter/types/events.ts";
@@ -212,14 +224,15 @@ import {
   inputLineMove,
   isCompacting,
   reduceState,
+  startupCleanableIds,
 } from "./state.ts";
 import type { AppState, HistoryRow, NoticeLine, StateAction } from "./state.ts";
 
 /** `cMemory` 三级库（G 全局 / P 项目 / S 会话）：`/memory` 面板一次性列三级。 */
 const MEMORY_LEVELS = ["G", "P", "S"] as const;
 
-/** 连按两次 Ctrl+C 的判定窗口（ms；与旧代 `CTRL_C_DOUBLE_MS` 一致）。 */
-export const EXIT_CONFIRM_WINDOW_MS = 750;
+/** 连按两次 Ctrl+C 的判定窗口（ms；常量迁到 `adapter/exit-guards.ts`，此处保留导出兼容） */
+export const EXIT_CONFIRM_WINDOW_MS = CTRL_C_DOUBLE_MS;
 
 /**
  * 落快照的四项本地开关是否变化（主题 / 状态列显隐 / 下半区显隐 / 符号统一）。
@@ -306,6 +319,8 @@ export interface AppDependencies {
   initialState?: AppState | undefined;
   /** `tui.config.json` 的 layout 段（状态列宽分母 / 回合区高与排列 / 底部两行高） */
   layout?: TuiLayoutConfig | undefined;
+  /** `session.autoCleanEmpty`：启动与优雅退出时清理空会话（缺省关闭） */
+  autoCleanEmpty?: boolean | undefined;
   /** 启动即恢复（`-c` / `--resume`）：首帧后补一次历史重放（既有消息与工具记录逐条上屏） */
   resumedAtLaunch?: boolean | undefined;
   /** `guard` 服务惰读（`$` 模式执行前复查；缺失时 fail-open 放行并告警一次） */
@@ -371,6 +386,8 @@ export class App {
     | undefined;
   /** 列表面板保鲜间隔（ms；0 = 关闭） */
   readonly #panelRefreshMs: number;
+  /** `session.autoCleanEmpty`：启动与优雅退出时清理空会话 */
+  readonly #autoCleanEmpty: boolean;
   readonly #cFlow: (() => unknown) | undefined;
   readonly #cMemory: (() => unknown) | undefined;
   readonly #cGuide: (() => unknown) | undefined;
@@ -439,6 +456,7 @@ export class App {
       });
     this.#warnOnce = createWarner(warn);
     this.#panelRefreshMs = deps.panelRefreshMs ?? 2000;
+    this.#autoCleanEmpty = deps.autoCleanEmpty === true;
     let state =
       deps.initialState ??
       initialState(deps.themeId ?? DEFAULT_THEME, {
@@ -1059,14 +1077,18 @@ export class App {
       answerApproval: (allow) => this.#answerApproval(allow),
       closeApproval: () => this.#closeApproval(),
       requestExit: () => this.#requestExit(),
-      // Ctrl+D：空闲且输入区为空才退出（判据在此，避免误触丢会话）
+      // Ctrl+D：空闲且输入区为空 → 退出确认面板（判据见 adapter/exit-guards.ts）
       exitOnCtrlD: () => {
-        if (this.#state.inputText !== "" || this.#busy()) {
-          this.#notice("Ctrl+D 只在输入区为空且空闲时退出", "info");
+        if (
+          !canExitOnCtrlD({
+            inputText: this.#state.inputText,
+            busy: this.#busy(),
+          })
+        ) {
+          this.#notice("Ctrl+D 只在输入区为空且空闲时可退出", "info");
           return;
         }
-        this.dispose({ exit: true });
-        this.#exit(0);
+        this.#requestExitConfirm();
       },
       // Ctrl+J：光标处插入换行（Enter 仍是发送）
       insertNewline: () => {
@@ -1317,6 +1339,8 @@ export class App {
       sendInitPrompt: () => this.#sendInitPrompt(),
       reprobeCharWidth: () => this.#reprobeCharWidth(),
       selectModelSpec: (spec) => this.#selectModelSpec(spec),
+      requestExitConfirm: () => this.#requestExitConfirm(),
+      requestRestart: () => this.#quitRestart(),
     };
   }
 
@@ -1356,8 +1380,19 @@ export class App {
     return {
       getState: () => this.#state,
       dispatch: (action) => this.dispatch(action),
-      answer: (id, answer) => this.#questionBridge.answer(id, answer),
-      cancel: (id) => this.#questionBridge.cancel(id),
+      answer: (id, answer) => {
+        // 退出确认面板是合成面板（不在宿主应答链里），答案直接驱动退出动作
+        if (id === EXIT_CONFIRM_PANEL_ID) {
+          this.#answerExitConfirm(answer);
+          return;
+        }
+        this.#questionBridge.answer(id, answer);
+      },
+      cancel: (id) => {
+        // 合成面板的取消 = 留在 TUI
+        if (id === EXIT_CONFIRM_PANEL_ID) return;
+        this.#questionBridge.cancel(id);
+      },
       descScrollMax: () => {
         const panel = this.#state.question;
         if (panel === null) return 0;
@@ -1901,6 +1936,47 @@ export class App {
     this.#frameLoop.paintNow();
     // 启动即恢复（-c / --resume）：首帧后把既有消息与工具记录重放到会话区（异步，不阻塞启动）
     if (this.#resumedAtLaunch) this.#replayResumedSession();
+    // 启动空会话清理（`session.autoCleanEmpty`；后台跑，不阻塞首帧）
+    if (this.#autoCleanEmpty) void this.#cleanEmptySessions("startup");
+  }
+
+  /**
+   * 空会话清理（旧代同口径）：判据 `startupCleanableIds`（已持久化 + 非 live + 非当前 +
+   * 无用户消息），删除用 `deleteSessionDir`（单段 id + realpath 包含性校验）。
+   * 启动阶段结果走 notice；退出阶段先渲染提示再等清理完成。
+   */
+  async #cleanEmptySessions(phase: "startup" | "exit"): Promise<void> {
+    const query = this.#sessionQuery?.() as
+      { listSessions?: () => Promise<readonly unknown[]> } | undefined;
+    if (query === undefined || typeof query.listSessions !== "function") return;
+    let records: readonly SessionInfo[];
+    try {
+      records = (await query.listSessions()) as readonly SessionInfo[];
+    } catch {
+      return;
+    }
+    const live = new Set<string>();
+    const sessions = this.#sessions?.() as
+      { list?: () => readonly { sessionId?: string }[] } | undefined;
+    for (const entry of sessions?.list?.() ?? []) {
+      if (typeof entry.sessionId === "string") live.add(entry.sessionId);
+    }
+    const ids = startupCleanableIds(records).filter(
+      (id: string) => id !== this.#state.activeSessionId && !live.has(id),
+    );
+    if (ids.length === 0) return;
+    if (phase === "exit")
+      process.stderr.write(`[tui] 正在清理 ${ids.length} 个空会话…\n`);
+    let removed = 0;
+    for (const id of ids) {
+      if (deleteSessionDir(id).ok) removed += 1;
+    }
+    if (removed === 0) return;
+    if (phase === "exit") {
+      process.stderr.write(`[tui] 已清理 ${removed} 个空会话\n`);
+      return;
+    }
+    this.#notice(`已自动清理 ${removed} 个空会话`, "success");
   }
 
   #stop(): void {
@@ -1985,12 +2061,12 @@ export class App {
     this.dispatch({ type: "approval", approval: null });
   }
 
-  /** Ctrl+C 连按两次退出（本段不弹确认面板）。 */
+  /** Ctrl+C 连按两次 → 退出确认面板（旧代口径）。 */
   #requestExit(): void {
     const now = this.#now();
-    if (now - this.#lastInterruptAt > EXIT_CONFIRM_WINDOW_MS) {
+    if (now - this.#lastInterruptAt > CTRL_C_DOUBLE_MS) {
       this.#lastInterruptAt = now;
-      // 旧代口径：首按先清空输入区（有内容时），并计入双击窗口；再按才退出
+      // 旧代口径：首按先清空输入区（有内容时），并计入双击窗口；再按才请求退出
       if (this.#state.inputText !== "") {
         this.dispatch({ type: "input", text: "", cursor: 0 });
       }
@@ -2001,8 +2077,97 @@ export class App {
       });
       return;
     }
+    this.#requestExitConfirm();
+  }
+
+  /** 退出确认面板（合成问答面板）：取消 / 退出 / 清理并退出 / [重启]（旧代同序同文案） */
+  #requestExitConfirm(): void {
+    if (this.#state.question !== null) return;
+    const options = [
+      {
+        label: EXIT_CONFIRM_CANCEL_LABEL,
+        description: "留在 TUI（默认）",
+      },
+      {
+        label: EXIT_CONFIRM_EXIT_LABEL,
+        description: "关闭会话并退出",
+      },
+      {
+        label: EXIT_CONFIRM_CLEAN_LABEL,
+        description: "删除本会话的记录与历史后退出（不可恢复）",
+      },
+      ...(restartHandoffPath() === undefined
+        ? []
+        : [
+            {
+              label: EXIT_CONFIRM_RESTART_LABEL,
+              description: "保留会话，由启动器重启 dsh",
+            },
+          ]),
+    ];
+    this.dispatch({
+      type: "question-open",
+      id: EXIT_CONFIRM_PANEL_ID,
+      questions: [
+        {
+          id: EXIT_CONFIRM_PANEL_ID,
+          question: "确认退出 dsh？",
+          header: "退出",
+          options,
+        },
+      ],
+    });
+  }
+
+  /** 退出确认面板的答案 → 动作（取消 / 退出 / 清理并退出 / 重启） */
+  #answerExitConfirm(answer: QuestionAnswer): void {
+    const label = answer.answers[0]?.selected?.[0];
+    if (label === EXIT_CONFIRM_EXIT_LABEL) {
+      this.dispose({ exit: true });
+      this.#exit(0);
+      return;
+    }
+    if (label === EXIT_CONFIRM_CLEAN_LABEL) {
+      this.#quitClean();
+      return;
+    }
+    if (label === EXIT_CONFIRM_RESTART_LABEL) {
+      this.#quitRestart();
+      return;
+    }
+    // 取消 / 未选：留在 TUI
+  }
+
+  /**
+   * 「清理并退出」：先收尾（释放句柄、关渲染器之外的资源），再删本会话目录 ——
+   * 删除必须发生在句柄释放之后、进程退出之前（旧代 `deleteSessionForExit` 同序）。
+   */
+  #quitClean(): void {
+    const sessionId = this.#state.activeSessionId ?? "";
     this.dispose({ exit: true });
+    if (sessionId !== "") {
+      const outcome = deleteSessionDir(sessionId);
+      if (!outcome.ok) {
+        process.stderr.write(`[tui] warn: 清理会话失败：${outcome.reason}\n`);
+      }
+    }
     this.#exit(0);
+  }
+
+  /** 「重启 dsh」：写交接文件（启动器据此恢复会话）→ 退出码 75 → 跳过清理 */
+  #quitRestart(): void {
+    const path = restartHandoffPath();
+    const sessionId = this.#state.activeSessionId ?? "";
+    if (path !== undefined) {
+      const outcome = writeRestartHandoff(path, sessionId);
+      if (!outcome.ok) {
+        process.stderr.write(
+          `[tui] warn: 重启交接文件写入失败：${outcome.reason}\n`,
+        );
+      }
+    }
+    this.dispose({ exit: true });
+    this.#exit(75);
   }
 }
 

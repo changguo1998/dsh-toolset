@@ -188,10 +188,34 @@
      `tests/focus-frame.test.ts` 基线同步（补全面板行）。
 3. **基线重冻**：`tests/fixtures/focus-frame-legacy.json` 的 `panel-completion@w60` 场景按新命令目录
    重冻（14 行 text/ansi）。原因：新增命令改变了补全候选顺序，属预期变化；重冻范围仅该场景。
+4. **阶段 3（进行中）· 退出链与空会话清理（任务 14–17）**
+   - 新增 `adapter/exit-guards.ts`：合成面板 id 与四项文案、`CTRL_C_DOUBLE_MS`（750ms）、
+     `restartHandoffPath()`（`DSH_TUI_RESTART_FILE`）、`writeRestartHandoff()`（0600）、
+     `canExitOnCtrlD()`。
+   - 退出确认面板：`Ctrl+C` 双击与 `Ctrl+D` 均打开同一面板（取消 / 退出 / 清理并退出 / [重启]）；
+     面板是合成面板，不进宿主应答链（`#questionPanelHost().answer/cancel` 拦截合成 id）。
+   - `/cleanquit` 打开同一面板；「清理并退出」在句柄释放后 `deleteSessionDir` 再退出。
+   - `/restart` 写交接文件后以退出码 75 退出（无交接文件时同样 75）。
+   - 空会话清理（启动 + 退出）接到 `#start()` / 退出路径，判据 `startupCleanableIds`，
+     删除 `deleteSessionDir`，启动结果走 notice。
+   - `session.autoCleanEmpty` 经 `main.ts` 从合并配置传入（缺省 true，与旧代一致）。
+   - 用例：`tests/app-ctrl-c.test.ts` 重写为 6 例（含确认面板两条路径与 `Ctrl+D` 判据）、
+     新增 `tests/app-exit-commands.test.ts` 3 例。
 
 ## 偏差
 
-（未开始）
+未完成项（截至本批提交，明细见审计文档）：
+
+1. **阶段 2 面板族（任务 10–13）未开始**：`/jobs`、`/skills`、`/tools`、`/workflows`、`/search`、
+   `/group`、`/contract`、`/council` 与列表 Enter 三动作仍在死副本里，未接运行时。
+2. **阶段 3 余项未做**：stderr 桥与噪声过滤、notice 时间来源前缀、声音提醒与按键停铃、
+   终端过小警告、退出清理的「上屏提示 + 等待完成」形态（现为 stderr 提示，未渲染到回合区）。
+3. **阶段 4 余项未做**：缓存命中率判定、`virt-tick` 运行指示闪烁、宽度自校正接线
+   （首帧预探测 + 帧前 CPR + 符号列表落盘 + `TUI_WIDTH_PROBE`/`TUI_WIDTH_DUMP` 诊断开关）。
+4. **阶段 5 全部未开始**：事件子集补全（`inbox-claim` / `rule-injection` / `subagent-activity` /
+   `ui-flags` / `workflow` / `command` / `hook` / `retry` / `compaction-prune`）、
+   切换与 `/new` 后 goal/todo/mode/policy 回填、定时器统一面。
+5. **阶段 0 任务 2（死副本删除）未做**：读面尚未搬迁，删副本会让面板族彻底不可达，故推迟到阶段 2。
 
 ## 测试与证据
 
