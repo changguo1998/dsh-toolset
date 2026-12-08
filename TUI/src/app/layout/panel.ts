@@ -1,6 +1,6 @@
 // TUI/src/app/layout/panel.ts — 面板场景原语（规范见 SPEC.md §7）
 //
-// 面板组件 = 这些原语的组合函数（TUI/docs/DESIGN.md §7），输出整棵
+// 面板组件 = 这些原语的组合函数，输出整棵
 // activity 内容树替换（无 Overlay）。原语均为纯组装糖：返回 Box/Paragraph，
 // 无新 kind、不改布局语义，由 measure/allocate/fill 统一摊平。
 //
@@ -8,7 +8,7 @@
 // wrap:false 不折行、不做 markdown 解析，避免 `[y]`/`*` 等被误解析）。
 // **例外**（BACKLOG TUI#6）：描述窗的题干 / detail / 审批草稿走 `panelMarkdownRows`
 // ——按会话区同口径渲染 markdown 子集（样式段行）；选项行与按键提示仍不解析。
-// 渲染字符：选项行高亮游标 `>`、选中标记 `✓`（见 TUI/docs/DESIGN.md「/model 命令」
+// 渲染字符：选项行高亮游标 `>`、选中标记 `✓`（用于 /model 命令的
 // ModelPicker / StatusPanel / Question）。
 
 import type { Box, Node, StyledText } from "./box.ts";

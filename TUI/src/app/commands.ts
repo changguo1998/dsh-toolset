@@ -5,7 +5,7 @@
 
 import { localTitleFromText } from "./adapter/normalize.ts";
 import { isUserMessage, sanitizeText, TURN_SEPARATOR } from "./state.ts";
-import type { HistoryRow } from "./state.ts";
+import type { ActivityCategory, HistoryRow } from "./state.ts";
 import type { ModelCatalog, ModelSelection } from "./adapter/dsh.ts";
 import type { ThemeId } from "../renderer/theme.ts";
 
@@ -275,222 +275,131 @@ export function resolveModelSpec(
   };
 }
 
-/** Slash 路由决策：本地命令 → 对应 kind；其余一律 adapter commands 注册表（fail-close，绝不经 sendMessage） */
+/**
+ * Slash 路由决策：本地界面命令 → 对应 kind；其余一律落 `registry`
+ * （宿主命令表，由 `cCommand` 登记的命令与宿主侧路由处理）。
+ * 宿主侧也未命中时调用方 fail-close（给未知命令提示，绝不把该行当用户消息发给模型）。
+ */
 export type SlashRoute =
   | "help"
-  | "clearscreen"
   | "quit"
-  | "cleanquit"
-  | "restart"
+  | "theme"
+  | "clear"
+  | "collapse"
+  | "verbose"
   | "model"
   | "provider"
   | "effort"
-  | "theme"
-  | "collapse"
-  | "verbose"
-  | "symbol-unify"
-  | "detect-char-width"
-  | "session"
-  | "continue"
-  | "new"
-  | "copy"
-  | "registry"
   | "policy"
   | "permission"
-  | "jobs"
-  | "init"
-  | "stats"
-  | "rename"
-  | "skills"
-  | "agents"
-  | "tools"
-  | "settings"
-  | "config"
-  | "fork"
+  | "session"
+  | "new"
+  | "continue"
   | "task"
   | "guard"
+  | "agents"
   | "memory"
-  | "loop"
-  | "group"
-  | "contract"
-  | "workflows"
-  | "council"
-  | "search";
+  | "files"
+  | "registry";
 
-/** 本地命令目录：路由与输入补全的**单一来源**（含别名，别名也是独立可补全项）。
- *  desc 供补全候选展示；/help 的逐行说明仍在 App.helpLines()（历史格式）。 */
+/**
+ * 本地界面命令目录：路由与输入补全的**单一来源**。
+ *
+ * 只收 TUI 自有的界面命令；其余命令由各插件经 `cCommand.register` 登记，本目录
+ * **不再维护全量清单**（补全候选 = 本目录 + `cCommand.completions()` 投影）。
+ *  `desc` 供补全候选展示，`/help` 的逐行说明见 `runtime/help.ts`。
+ */
 export const LOCAL_COMMANDS: readonly {
   name: string;
   route: SlashRoute;
   desc: string;
 }[] = [
   { name: "help", route: "help", desc: "本帮助（命令与快捷键）" },
-  { name: "clearscreen", route: "clearscreen", desc: "清屏" },
-  { name: "cls", route: "clearscreen", desc: "清屏（同 /clearscreen）" },
   { name: "quit", route: "quit", desc: "退出 TUI" },
-  { name: "exit", route: "quit", desc: "退出 TUI（同 /quit）" },
   {
-    name: "cleanquit",
-    route: "cleanquit",
-    desc: "清理本会话（删除记录与历史）并退出（需确认）",
+    name: "theme",
+    route: "theme",
+    desc: "主题切换：/theme [dark|light|toggle]（无参两主题互切）",
   },
   {
-    name: "clean",
-    route: "cleanquit",
-    desc: "清理本会话并退出（同 /cleanquit，需确认）",
-  },
-  {
-    name: "restart",
-    route: "restart",
-    desc: "重启 dsh（保留会话；需由启动器启动）",
-  },
-  {
-    name: "model",
-    route: "model",
-    desc: "切换模型：无参打开选择面板；带参 <provider>/<model>[:<effort>] 或 <model>[:<effort>]",
-  },
-  {
-    name: "provider",
-    route: "provider",
-    desc: "切换 provider：带参只改 provider（组合不存在则警告并保持）；无参打开模型面板的 provider 列",
-  },
-  {
-    name: "effort",
-    route: "effort",
-    desc: "设置思考等级：带参直接设置（未命中警告并保持）；无参打开模型面板的 effort 列",
-  },
-  {
-    name: "thinking",
-    route: "effort",
-    desc: "同 /effort：带参设置思考等级；无参打开模型面板的 effort 列",
-  },
-  { name: "theme", route: "theme", desc: "主题切换 dark/light" },
-  {
-    name: "symbol-unify",
-    route: "symbol-unify",
-    desc: "模型输出符号统一：on=变体替换为推荐符号并提醒 / off=原样（不替换不提醒）",
-  },
-  {
-    name: "detect-char-width",
-    route: "detect-char-width",
-    desc: "重新实测终端字符宽度（符号列宽随终端/字体变；怀疑排版错位时用）",
-  },
-  { name: "session", route: "session", desc: "历史会话浏览/恢复" },
-  {
-    name: "continue",
-    route: "continue",
-    desc: "加载当前目录下最近退出的会话（等价 /session + 自动选中）",
-  },
-  {
-    name: "new",
-    route: "new",
-    desc: "新建会话（不重启进程；当前会话保留，可经 /session 切回）",
-  },
-  { name: "copy", route: "copy", desc: "复制最后一条回复（OSC52）" },
-  // `/goal` 条目只为帮助与补全面板提供中文描述，route 直接走 `registry`：全形态交宿主
-  // `dsh-command-goal`（2026-10-06 裁定——删除本地无参覆盖以消除双注册，但保留描述行；
-  // 详见 docs/archived/2026-10-05-tui-goal-command-shadowing.md）。
-  {
-    name: "goal",
-    route: "registry",
-    desc: "交宿主 dsh-command-goal",
-  },
-  { name: "policy", route: "policy", desc: "审批策略 ask/never" },
-  {
-    name: "permission",
-    route: "permission",
-    desc: "权限预设（sandbox+审批捆绑）",
-  },
-  { name: "jobs", route: "jobs", desc: "后台任务面板（Enter 取消）" },
-  {
-    name: "init",
-    route: "init",
-    desc: "初始化 AGENTS.md（缺失时由模型阅读目录生成）",
-  },
-  {
-    name: "stats",
-    route: "stats",
-    desc: "token 用量：最近一次 + 会话累计（同 /usage /context）",
-  },
-  { name: "usage", route: "stats", desc: "同上（同 /stats）" },
-  { name: "context", route: "stats", desc: "同上（同 /stats）" },
-  { name: "rename", route: "rename", desc: "重命名当前会话标题" },
-  {
-    name: "skills",
-    route: "skills",
-    desc: "技能目录面板（Enter 详情、PgUp/PgDn 翻页）",
-  },
-  {
-    name: "agents",
-    route: "agents",
-    desc: "子代理面板（Enter 直接中断选中项）",
-  },
-  { name: "tools", route: "tools", desc: "工具目录面板（Enter 详情）" },
-  {
-    name: "settings",
-    route: "settings",
-    desc: "只读展示配置（ns：value，secret 脱敏）",
-  },
-  {
-    name: "config",
-    route: "config",
-    desc: "插件条目配置编辑（config-editor：列表 / show / set / unset）",
-  },
-  { name: "fork", route: "fork", desc: "分叉当前会话为新会话" },
-  {
-    name: "task",
-    route: "task",
-    desc: "任务面板（TaskEngine 只读：标题/状态）",
-  },
-  {
-    name: "guard",
-    route: "guard",
-    desc: "守卫面板（security-guard：拦截/放行记录，Enter 看策略）",
-  },
-  {
-    name: "memory",
-    route: "memory",
-    desc: "知识库（memory-base：概要 / search / list / remove / replace / add；Enter 看用法）",
-  },
-  {
-    name: "loop",
-    route: "loop",
-    desc: "循环面板（metric-loop：活动/历史循环，Enter 详情）",
-  },
-  {
-    name: "group",
-    route: "group",
-    desc: "群组状态（agent-group 只读：当前会话群组/单组详情，notice 型）",
-  },
-  {
-    name: "contract",
-    route: "contract",
-    desc: "契约概览（goal-contract：当前目标 + Done-when 条款，notice 型）",
-  },
-  {
-    name: "workflows",
-    route: "workflows",
-    desc: "工作流运行面板（tool-workflow：只读运行列表，Enter 无操作）",
-  },
-  {
-    name: "council",
-    route: "council",
-    desc: "二次意见（并行 N 个评审子代理对当前目标给独立意见；notice 展示）",
+    name: "clear",
+    route: "clear",
+    desc: "清空会话区缓冲（只清显示，不动上下文）",
   },
   {
     name: "collapse",
     route: "collapse",
-    desc: "回合区压缩：/collapse [think|tool|reply|all] on|off（on = 该类条目压 1 行，all = 三类同时）",
+    desc: "回合区详略两态：/collapse [on|off]（on = 各类条目压 1 行；无参即切换）",
   },
   {
     name: "verbose",
     route: "verbose",
-    desc: "回合区显示：/verbose [think|tool|reply|all] on|off（on = 显示该类内容，all = 三类同时）",
+    desc: "回合区输出档位：/verbose think|tool|step（另可 /verbose [类别] on|off）",
   },
   {
-    name: "search",
-    route: "search",
-    desc: "网页搜索（dsh-web 多 provider 聚合；列表展示，Enter 看来源）",
+    name: "model",
+    route: "model",
+    desc: "模型选择面板：三列 provider / model / effort（↑/↓ 移动，←/→ 切列，Enter 提交）",
+  },
+  {
+    name: "provider",
+    route: "provider",
+    desc: "模型选择面板（焦点先落在 provider 列）",
+  },
+  {
+    name: "effort",
+    route: "effort",
+    desc: "模型选择面板（焦点先落在 effort 列）",
+  },
+  {
+    name: "policy",
+    route: "policy",
+    desc: "审批策略面板（ask / never）；带参 /policy ask|never 直写",
+  },
+  {
+    name: "permission",
+    route: "permission",
+    desc: "权限预设面板；带参 /permission <预设名> 转发宿主写路径",
+  },
+  {
+    name: "session",
+    route: "session",
+    desc: "历史会话面板：↑/↓ 移动、Enter 切换、Space 标记、d 删除、x 清理空会话；/session clean 直接清理",
+  },
+  {
+    name: "new",
+    route: "new",
+    desc: "新建会话（当前会话保留，可经 /session 切回）",
+  },
+  {
+    name: "continue",
+    route: "continue",
+    desc: "切到当前目录下最新的会话（已是最新则不切换）",
+  },
+  {
+    name: "task",
+    route: "task",
+    desc: "任务树面板（cFlow 未完成节点；↑/↓ 选择、Enter 详情）",
+  },
+  {
+    name: "guard",
+    route: "guard",
+    desc: "守卫面板（边界判别与观察者、静态约束、注入规则；Enter 详情）",
+  },
+  {
+    name: "agents",
+    route: "agents",
+    desc: "编组面板（在线会话与别名；Enter 详情）",
+  },
+  {
+    name: "memory",
+    route: "memory",
+    desc: "记忆面板（cMemory 三级条目；Enter 详情）",
+  },
+  {
+    name: "files",
+    route: "files",
+    desc: "文件查询面板：/files [关键词]（宿主 fileReferences；Enter 展示路径）",
   },
 ];
 
@@ -614,4 +523,82 @@ export function renameCommandDecision(line: string): RenameCommandDecision {
     return { kind: "invalid", reason: "标题不能包含换行" };
   }
   return { kind: "apply", title };
+}
+
+/** 回合区三类**类别**（`/collapse` 与 `/verbose` 的类别形态共用）。 */
+export const ACTIVITY_CATEGORIES: readonly ActivityCategory[] = [
+  "think",
+  "tool",
+  "reply",
+];
+
+/** 类别开关决策：`[think|tool|reply|all] [on|off]`；缺参 / 非法值回空对象（调用方给用法）。 */
+export interface ActivitySwitchDecision {
+  categories?: ActivityCategory[];
+  on?: boolean;
+}
+
+/** 解析 `[类别|all] [on|off]`（`/collapse` 与 `/verbose` 共用同一语法）。 */
+export function activitySwitchDecision(
+  line: string,
+  command: string,
+): ActivitySwitchDecision {
+  const parts = line.slice(command.length).trim().toLowerCase().split(/\s+/);
+  const category = parts[0];
+  const value = parts[1];
+  if (category === undefined || category === "") return {};
+  if (value !== "on" && value !== "off") return {};
+  if (category === "all") {
+    return { categories: [...ACTIVITY_CATEGORIES], on: value === "on" };
+  }
+  if (!ACTIVITY_CATEGORIES.includes(category as ActivityCategory)) return {};
+  return { categories: [category as ActivityCategory], on: value === "on" };
+}
+
+/** 三类开关的当前值文案（usage 提示用）：`think on / tool off / reply on`。 */
+export function formatActivitySwitches(
+  switches: Record<ActivityCategory, boolean>,
+): string {
+  return ACTIVITY_CATEGORIES.map(
+    (category) => `${category} ${switches[category] ? "on" : "off"}`,
+  ).join(" / ");
+}
+
+/** `/verbose` 输出档位名：think 全量 / tool 去思考 / step 去思考且工具块压 1 行。 */
+export type VerboseLevel = "think" | "tool" | "step";
+
+/** 档位 → 显示 / 压缩两套开关（复用既有 `activityShow` / `activityCompact`）。 */
+export interface VerboseLevelSwitch {
+  show: Partial<Record<ActivityCategory, boolean>>;
+  compact?: Partial<Record<ActivityCategory, boolean>>;
+}
+
+/**
+ * 档位开关：状态层与渲染层现成的机制只有「按类别显示」与「按类别压 1 行」两轴，
+ * 故 think = 三类全显示；tool = 去思考；step = 去思考且工具块压 1 行（近似「只留调用行」）。
+ * 精确到「丢结果行、留辅助行」的第三档要改渲染层，不在本步范围内（见回执边界项）。
+ */
+export function verboseLevelSwitch(
+  level: string,
+): VerboseLevelSwitch | undefined {
+  switch (level.trim().toLowerCase()) {
+    case "think":
+      return { show: { think: true, tool: true, reply: true } };
+    case "tool":
+      return { show: { think: false, tool: true, reply: true } };
+    case "step":
+      return {
+        show: { think: false, tool: true, reply: true },
+        compact: { tool: true },
+      };
+    default:
+      return undefined;
+  }
+}
+
+/** `/verbose` 首参（命令名之后、按空白切段）：档位名或类别名，空串 = 无参。 */
+export function verboseTarget(line: string): string {
+  return (
+    line.slice("/verbose".length).trim().toLowerCase().split(/\s+/)[0] ?? ""
+  );
 }

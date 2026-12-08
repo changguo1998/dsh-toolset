@@ -1,9 +1,8 @@
 // TUI/tests/focus-frame.test.ts — 焦点构图与面板渲染双轨对照
 //
-// 冻结基线：fixtures/focus-frame-legacy.json（TUI/scripts/freeze-focus-frame.mts
-// 生成，其调用了迁移前的内联焦点构图 buildFrame）。本测试从 fixture 读取
-// 基线并重新生成逐行精确比较（text + ansi），确保新 Box/FocusFrame 管线
-// 与冻结行为逐一等价。新增场景须双处同步（冻结脚本 + 本测试）。
+// 冻结基线：fixtures/focus-frame-legacy.json（由迁移前的内联焦点构图 buildFrame 生成）。
+// 本测试从 fixture 读取基线并重新生成逐行精确比较（text + ansi），确保新 Box/FocusFrame 管线
+// 与冻结行为逐一等价。新增场景须同步重冻夹具 + 本测试。
 //
 // 对比口径：整帧每行 {text, ansi} 精确相等（text=纯文本、ansi=段级序列化
 // 含样式差异）。覆盖：焦点态 null/history/activity/status × w60/w20、

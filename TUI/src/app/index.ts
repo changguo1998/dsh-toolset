@@ -1,30 +1,135 @@
-// TUI/src/app/index.ts — App 控制器（7a 最小闭环）
+// TUI/src/app/index.ts — App 控制器（7a 最小闭环 + 7b-1 主题/提示行 + 7b-2 命令面与补全 + 7b-3 面板族）
 //
-// 持显示状态（`AppState` + 节缓存）与 renderer，并把四块运行时拼起来：
-//   runtime/events.ts   事件桥：宿主事件 → 状态 action + 块交付
-//   runtime/frame.ts    绘制节律：标脏 + 一 tick 一帧、滚动定位
-//   runtime/keys.ts     按键分派：编辑、提交、滚动、审批应答、退出
+// 持显示状态（`AppState` + 节缓存）与 renderer，并把运行时各段拼起来：
+//   runtime/events.ts    事件桥：宿主事件 → 状态 action + 块交付
+//   runtime/frame.ts     绘制节律：标脏 + 一 tick 一帧、滚动定位
+//   runtime/keys.ts      按键分派：编辑、提交、滚动、审批应答、补全键位、退出
 //   runtime/lifecycle.ts 启动、状态行节拍、幂等 dispose
+//   runtime/probes.ts    服务面惰读（plan 段位；随状态行节拍轮询）
+//   runtime/status-column.ts 状态列九块的数据保鲜（Task / Flow / Jobs / Agents；同一节拍）
+//   runtime/local-commands.ts  TUI 自有界面命令（执行 + 登记进 cCommand）
+//   runtime/slash.ts     slash 行路由（本地 → 宿主命令表 → fail-close）
+//   runtime/completion.ts 补全接受/移动与 `@` 提及的 60ms 去抖调度
+//   runtime/question-panel.ts 问答面板键位与整批答案聚合
+//   runtime/model-panel.ts    模型选择面板（三列）打开、键位、提交
+//   runtime/status-panel.ts   状态选项面板（/policy /permission）键位与提交
 //
+// slash 行绝不发给模型：本地目录命中即本地执行，未命中交宿主命令表，两侧都未命中给未知命令提示。
 // 插件入口（`TUI/src/main.ts`）只做「取宿主服务 → 建 App → 接事件 → 挂卸载」。
 
+import { DEFAULT_THEME, type ThemeId } from "../renderer/theme.ts";
 import type { KeyEvent, Renderer } from "../renderer/index.ts";
 import type { DshEvent } from "./adapter/types/events.ts";
+import type { NoticeTone } from "./adapter/types.ts";
 import {
   createApprovalBridge,
   createApprovalHistoryCache,
   registerApprovalObserver,
   type ApprovalBridge,
 } from "./adapter/host-approval.ts";
-import { HostEventNormalizer } from "./adapter/host-events.ts";
-import { createSubmitter, type SubmitChannel } from "./adapter/host-session.ts";
-import type { ApprovalOutcome } from "./adapter/types/session-events.ts";
+import {
+  asHostCommands,
+  executeHostCommand,
+  type HostCommandResult,
+} from "./adapter/host-command.ts";
+import { asFileReferences } from "./adapter/host-files.ts";
+import {
+  readModelCatalog,
+  readModelReasoning,
+  selectAgentModel,
+} from "./adapter/host-model.ts";
+import {
+  readPermissionCatalog,
+  setApprovalPolicy as writeApprovalPolicy,
+} from "./adapter/host-policy.ts";
+import {
+  createQuestionBridge,
+  type QuestionBridge,
+} from "./adapter/host-question.ts";
+import {
+  HostEventNormalizer,
+  goalActivationEvent,
+} from "./adapter/host-events.ts";
+import {
+  asAgentLike,
+  createSubmitter,
+  type SubmitChannel,
+  type Submitter,
+} from "./adapter/host-session.ts";
+import {
+  asAgentsFace,
+  createAgentSession,
+  disposeHandle,
+  newSessionId,
+  resumeAgentSession,
+  type AgentSessionHandle,
+} from "./adapter/host-agents.ts";
+import {
+  asSessionQuery,
+  asSessionStore,
+  deleteHistorySession,
+  readHistoryMessages,
+  readHistoryRecords,
+  readHistoryTitle,
+} from "./adapter/host-history.ts";
+import {
+  asCBoundary,
+  asCConstrain,
+  asCGuide,
+  asCFlow,
+  asCMemory,
+  asCSync,
+  asFileReferences as asListFileReferences,
+  asSessionsList,
+  normalizeFileRows,
+  normalizeFlowRows,
+  normalizeGuardRows,
+  normalizeMemberRows,
+  normalizeMemoryRows,
+} from "./adapter/host-lists.ts";
+import type {
+  ApprovalOutcome,
+  QuestionAnswer,
+} from "./adapter/types/session-events.ts";
+import type {
+  CommandPanelRow,
+  HistoryMessage,
+  SessionInfo,
+} from "./adapter/types.ts";
+import type { CommandCandidate } from "./commands.ts";
+import { maxDescScrollFor } from "./components/QuestionPrompt.ts";
 import { frameGeometry } from "./layout/geometry.ts";
+import { sectionsFromLocal } from "./layout/pipeline/replay.ts";
 import { applyDelivery, createSections } from "./layout/pipeline/sections.ts";
 import type { SectionsState } from "./layout/pipeline/sections.ts";
 import type { BlockDelivery } from "./layout/pipeline/types.ts";
-import { createEventBridge, type EventBridge } from "./runtime/events.ts";
+import {
+  acceptCompletion,
+  createMentionScheduler,
+  moveCompletionFocus,
+  type MentionScheduler,
+} from "./runtime/completion.ts";
+import { createWarner } from "./runtime/context.ts";
+import {
+  createEventBridge,
+  type EventBridge,
+  type QueuedClaim,
+} from "./runtime/events.ts";
 import { createFrameLoop, type FrameLoop } from "./runtime/frame.ts";
+import {
+  continueRecentSession,
+  handleHistoryPanelKey,
+  openHistoryClean,
+  openHistoryPanel,
+  startNewSession,
+  type HistoryPanelHost,
+} from "./runtime/history-panel.ts";
+import {
+  handleListPanelKey,
+  openListPanel,
+  type ListPanelCommand,
+  type ListPanelHost,
+} from "./runtime/list-panels.ts";
 import { handleKey } from "./runtime/keys.ts";
 import {
   createLifecycle,
@@ -33,8 +138,37 @@ import {
   type Lifecycle,
   type StatusTicker,
 } from "./runtime/lifecycle.ts";
-import { initialState, reduceState } from "./state.ts";
-import type { AppState, StateAction } from "./state.ts";
+import {
+  registerLocalCommands,
+  runLocalCommand,
+  type LocalCommandHost,
+} from "./runtime/local-commands.ts";
+import { createPlanStageProbe, type PlanStageProbe } from "./runtime/probes.ts";
+import {
+  createStatusColumnProbe,
+  type StatusColumnProbe,
+} from "./runtime/status-column.ts";
+import {
+  handlePickerKey,
+  openModelPicker,
+  type ModelPanelHost,
+} from "./runtime/model-panel.ts";
+import {
+  handleQuestionKey,
+  type QuestionPanelHost,
+} from "./runtime/question-panel.ts";
+import {
+  handleStatusPanelKey,
+  permissionStatusPanel,
+  policyStatusPanel,
+  type StatusPanelHost,
+} from "./runtime/status-panel.ts";
+import { dispatchSlashLine, isSlashLine } from "./runtime/slash.ts";
+import { initialState, isCompacting, reduceState } from "./state.ts";
+import type { AppState, HistoryRow, NoticeLine, StateAction } from "./state.ts";
+
+/** `cMemory` 三级库（G 全局 / P 项目 / S 会话）：`/memory` 面板一次性列三级。 */
+const MEMORY_LEVELS = ["G", "P", "S"] as const;
 
 /** 连按两次 Ctrl+C 的判定窗口（ms）。 */
 export const EXIT_CONFIRM_WINDOW_MS = 1500;
@@ -50,6 +184,48 @@ export interface AppDependencies {
   boundary?: (() => unknown) | undefined;
   /** 审批超时时长（ms，缺省 60s） */
   approvalTimeoutMs?: number | undefined;
+  /** 启动默认主题（`tui.config.json` theme 段解析结果；缺省 dark） */
+  themeId?: ThemeId | undefined;
+  /** 声音提醒总开关（配置 `notify.enabled`；缺省 true，只决定标题栏 bell 符号取值） */
+  notifyEnabled?: boolean | undefined;
+  /** `cFlow` 服务惰读（标题栏 plan 段位；缺失 = 服务未挂载 → plan 符号按灰） */
+  cFlow?: (() => unknown) | undefined;
+  /** `cCommand` 服务惰读（命令目录与补全候选来源；缺失时只留本地路由） */
+  cCommand?: (() => unknown) | undefined;
+  /** 宿主命令表 `commands` 惰读（slash 行派发出口；缺失时未命中一律 fail-close） */
+  commands?: (() => unknown) | undefined;
+  /** `fileReferences` 服务惰读（`@` 文件提及；缺失时整特性关闭） */
+  fileReferences?: (() => unknown) | undefined;
+  /** `llm` 服务惰读（模型目录与推理元数据；缺失时 /model 面板不可用） */
+  llm?: (() => unknown) | undefined;
+  /** `agentDefaultModel` 服务惰读（会话无模型记录时的回落选择） */
+  agentDefaultModel?: (() => unknown) | undefined;
+  /** `approval` 服务惰读（/policy 两态写路径 `setPolicy`） */
+  approval?: (() => unknown) | undefined;
+  /** `permissionPresets` 服务惰读（/permission 预设目录） */
+  permissionPresets?: (() => unknown) | undefined;
+  /** `agents` 服务惰读（/session 切换与 /new 新建的宿主入口） */
+  agents?: (() => unknown) | undefined;
+  /** `sessionQuery` 服务惰读（历史会话列表 / 内容 / 标题；缺失时 /session 不可用） */
+  sessionQuery?: (() => unknown) | undefined;
+  /** `sessions` 服务惰读（live 会话判定与删除守卫） */
+  sessions?: (() => unknown) | undefined;
+  /** `cMemory` 服务惰读（/memory 列表） */
+  cMemory?: (() => unknown) | undefined;
+  /** `cGuide` 服务惰读（/guard 的注入规则段） */
+  cGuide?: (() => unknown) | undefined;
+  /** `cConstrain` 服务惰读（/guard 的静态约束段） */
+  cConstrain?: (() => unknown) | undefined;
+  /** `cSync` 服务惰读（/agents 的会话别名段；缺失时只列在线会话） */
+  cSync?: (() => unknown) | undefined;
+  /** 宿主 `jobs` 服务惰读（状态列 Jobs 块；缺失时该块整块省略） */
+  jobs?: (() => unknown) | undefined;
+  /** 宿主 `subagents` 服务惰读（状态列 Agents 块；缺失时该块整块省略） */
+  subagents?: (() => unknown) | undefined;
+  /** 告警出口（装配期降级用；缺省写 stderr，同一 key 只报一次） */
+  warn?: ((message: string) => void) | undefined;
+  /** `@` 提及候选的去抖窗口（ms，缺省 60；测试注入更短值） */
+  mentionDebounceMs?: number | undefined;
   /** 跨帧帧率上限（ms）；0/缺省 = 立即出帧 */
   frameIntervalMs?: number | undefined;
   now?: (() => number) | undefined;
@@ -67,14 +243,43 @@ export class App {
   readonly #now: () => number;
   readonly #normalizer: HostEventNormalizer;
   readonly #bridge: EventBridge;
-  readonly #submitter: ReturnType<typeof createSubmitter>;
+  /** 提交通道（/session 切换与 /new 采纳新 agent 后重建） */
+  #submitter: Submitter;
   readonly #approval: ApprovalBridge;
   readonly #frameLoop: FrameLoop;
   readonly #lifecycle: Lifecycle;
   readonly #ticker: StatusTicker;
+  readonly #planProbe: PlanStageProbe;
+  readonly #columnProbe: StatusColumnProbe;
+  readonly #mention: MentionScheduler;
   readonly #exit: (code: number) => void;
+  /** 当前宿主 agent 句柄（切换会话后换新；`null` = 初始句柄不归本类释放） */
+  #agent: unknown;
+  #handle: AgentSessionHandle | undefined;
+  readonly #cCommand: (() => unknown) | undefined;
+  readonly #commands: (() => unknown) | undefined;
+  readonly #fileReferences: (() => unknown) | undefined;
+  readonly #llm: (() => unknown) | undefined;
+  readonly #agentDefaultModel: (() => unknown) | undefined;
+  readonly #approvalService: (() => unknown) | undefined;
+  readonly #permissionPresets: (() => unknown) | undefined;
+  readonly #agents: (() => unknown) | undefined;
+  readonly #sessionQuery: (() => unknown) | undefined;
+  readonly #sessions: (() => unknown) | undefined;
+  readonly #cFlow: (() => unknown) | undefined;
+  readonly #cMemory: (() => unknown) | undefined;
+  readonly #cGuide: (() => unknown) | undefined;
+  readonly #cConstrain: (() => unknown) | undefined;
+  readonly #cSync: (() => unknown) | undefined;
+  readonly #boundary: (() => unknown) | undefined;
+  readonly #questionBridge: QuestionBridge;
+  readonly #warnOnce: (key: string, message: string) => void;
   #state: AppState;
   #sections: SectionsState;
+  /** 本地界面命令在 `cCommand` 上的注销句柄（`#start` 登记、`#stop` 注销） */
+  #unregisterCommands: (() => void) | undefined;
+  /** 在途的 slash 行派发（收尾时取消） */
+  readonly #inflight: Set<AbortController> = new Set();
   #lastInterruptAt = Number.NEGATIVE_INFINITY;
   #unsubscribe: (() => void)[] = [];
 
@@ -82,7 +287,37 @@ export class App {
     this.#renderer = deps.renderer;
     this.#now = deps.now ?? ((): number => Date.now());
     this.#exit = deps.exit ?? ((code: number): void => void process.exit(code));
-    let state = deps.initialState ?? initialState();
+    this.#agent = deps.agent;
+    this.#cCommand = deps.cCommand;
+    this.#commands = deps.commands;
+    this.#fileReferences = deps.fileReferences;
+    this.#llm = deps.llm;
+    this.#agentDefaultModel = deps.agentDefaultModel;
+    this.#approvalService = deps.approval;
+    this.#permissionPresets = deps.permissionPresets;
+    this.#agents = deps.agents;
+    this.#sessionQuery = deps.sessionQuery;
+    this.#sessions = deps.sessions;
+    this.#cFlow = deps.cFlow;
+    this.#cMemory = deps.cMemory;
+    this.#cGuide = deps.cGuide;
+    this.#cConstrain = deps.cConstrain;
+    this.#cSync = deps.cSync;
+    this.#boundary = deps.boundary;
+    const warn =
+      deps.warn ??
+      ((message: string): void => {
+        process.stderr.write(`[tui] warn: ${message}\n`);
+      });
+    this.#warnOnce = createWarner(warn);
+    let state =
+      deps.initialState ??
+      initialState(
+        deps.themeId ?? DEFAULT_THEME,
+        deps.notifyEnabled === undefined
+          ? undefined
+          : { notifyEnabled: deps.notifyEnabled },
+      );
     const sessionId = deps.sessionId;
     if (sessionId !== undefined && sessionId !== "") {
       state = reduceState(state, {
@@ -116,10 +351,14 @@ export class App {
       now: this.#now,
       emit: (event) => this.applyEvent(event),
     });
+    this.#questionBridge = createQuestionBridge({
+      emit: (event) => this.applyEvent(event),
+    });
     this.#bridge = createEventBridge({
       dispatch: (action) => this.dispatch(action),
       applyDelivery: (delivery) => this.#applyDelivery(delivery),
       now: this.#now,
+      claimQueued: (target) => this.#claimQueued(target),
       ...(deps.approvalTimeoutMs === undefined
         ? {}
         : { approvalTimeoutMs: deps.approvalTimeoutMs }),
@@ -133,9 +372,48 @@ export class App {
         : { frameIntervalMs: deps.frameIntervalMs }),
       now: this.#now,
     });
+    this.#planProbe = createPlanStageProbe({
+      read: deps.cFlow,
+      sessionId: () => this.#state.activeSessionId,
+      current: () => this.#state.planStage ?? null,
+      apply: (stage) => this.dispatch({ type: "plan-stage", stage }),
+    });
+    this.#columnProbe = createStatusColumnProbe({
+      readCFlow: deps.cFlow,
+      readJobs: deps.jobs,
+      readSubagents: deps.subagents,
+      readAliases: deps.cSync,
+      sessionId: () => this.#state.activeSessionId,
+      currentExtras: () => this.#state.statusExtras,
+      currentJobs: () => this.#state.jobs,
+      currentAgents: (sessionId) =>
+        this.#state.agentsBySession[sessionId] ?? [],
+      applyExtras: (extras) => this.dispatch({ type: "status-extras", extras }),
+      applyJobs: (jobs) => {
+        const sessionId = this.#state.activeSessionId;
+        if (sessionId === null) return;
+        this.dispatch({ type: "jobs-changed", sessionId, jobs });
+      },
+      applyAgents: (sessionId, agents) =>
+        this.dispatch({ type: "agents-changed", sessionId, agents }),
+    });
+    this.#mention = createMentionScheduler({
+      getState: () => this.#state,
+      dispatch: (action) => this.dispatch(action),
+      read: () => this.#fileReferences?.(),
+      agent: () => this.#agent,
+      ...(deps.mentionDebounceMs === undefined
+        ? {}
+        : { debounceMs: deps.mentionDebounceMs }),
+    });
     this.#ticker = createStatusTicker({
-      tick: (now) =>
-        this.dispatch({ type: "status", status: { time: formatClock(now) } }),
+      tick: (now) => {
+        this.dispatch({ type: "status", status: { time: formatClock(now) } });
+        // 标题栏 plan 段位：与时间槽位同节拍惰读（异步回执到达才重绘）
+        this.#planProbe.tick();
+        // 状态列九块：同一 1 秒节拍刷新（单飞、值变化才落状态）
+        this.#columnProbe.tick();
+      },
       ...(deps.tickerIntervalMs === undefined
         ? {}
         : { intervalMs: deps.tickerIntervalMs }),
@@ -177,9 +455,12 @@ export class App {
     this.#frameLoop.refresh();
   }
 
-  /** 状态写入的唯一漏斗：reducer + 标脏。 */
+  /** 状态写入的唯一漏斗：reducer + `@` 提及调度 + 标脏。 */
   dispatch(action: StateAction): void {
+    const prev = this.#state;
     this.#state = reduceState(this.#state, action);
+    // `@` 提及候选来自宿主（异步）：token 变化才排一次去抖查询
+    this.#mention.sync(prev);
     this.#frameLoop.paint();
   }
 
@@ -208,12 +489,56 @@ export class App {
     if (event !== undefined) this.applyEvent(event);
   }
 
-  /** 提交当前输入（agent 空闲 → 一轮消息；繁忙排队留 7b）。 */
+  /**
+   * 宿主 `goal/activation-changed`（总线事件，进程本地）：状态列 Goal 块的自动续轮开关 ⟳。
+   * 不按活跃会话过滤——宿主边可来自非活跃会话，按 sessionId 隔离存；无当前 goal 时清记录。
+   */
+  onGoalActivation(payload: unknown): void {
+    const event = goalActivationEvent(payload, this.#state.activeSessionId);
+    if (event !== undefined) this.applyEvent(event);
+  }
+
+  /**
+   * 提交当前输入。
+   *
+   * slash 行（`/` 开头）走命令面：本地目录 → 宿主命令表 → 未知命令提示（**绝不发给模型**）；
+   * 其余发给 agent：agent 忙时立即走宿主 `followup`，另登记 TUI 侧排队块（`state.queued`，
+   * 会话区底部钉住显示，右缘竖线按类型着色），回合开始时由桥认领一条转正；
+   * 空闲时按 7a 原路开一轮并回显用户块。
+   */
   submit(): SubmitChannel {
     const text = this.#state.inputText;
     if (text.trim() === "") return "none";
     this.dispatch({ type: "input-history", action: "push" });
     this.dispatch({ type: "input", text: "", cursor: 0 });
+    const line = text.trim();
+    if (isSlashLine(line)) {
+      void dispatchSlashLine(line, {
+        runLocal: (candidate) =>
+          runLocalCommand(candidate, this.#localCommandHost()),
+        runHost: (candidate) => this.#runHostCommand(candidate),
+        setInputStatus: (status) =>
+          this.dispatch({ type: "input-status", status }),
+        notice: (message, tone) => this.#notice(message, tone),
+      });
+      return "none";
+    }
+    // 忙判定必须在本地开回合之前取：开回合会把 inputStatus 置 running
+    const busy = this.#busy();
+    if (busy) {
+      // 忙碌：不本地开回合（那条要到下一回合才算一轮），只登记排队块 + 立刻走宿主 followup
+      const channel = this.#submitter.submit(text);
+      if (channel === "none") {
+        this.dispatch({
+          type: "notice",
+          text: "消息未发出：宿主 agent 不可用",
+          tone: "warn",
+        });
+        return channel;
+      }
+      this.dispatch({ type: "queued-push", text });
+      return channel;
+    }
     this.#bridge.onUserSubmit(text);
     const channel = this.#submitter.submit(text);
     if (channel === "none") {
@@ -224,6 +549,37 @@ export class App {
       });
     }
     return channel;
+  }
+
+  /** agent 是否在跑（排队判据）：状态权威 + 本地刚提交的过渡态 + 压缩中算活跃。 */
+  #busy(): boolean {
+    return (
+      this.#state.agentStatus !== "idle" ||
+      this.#state.inputStatus === "running" ||
+      isCompacting(this.#state)
+    );
+  }
+
+  /**
+   * 排队认领（事件桥在回合开始 / step 开始时回调）：先派发状态 action，再交回被摘走的文本，
+   * 由桥交付成用户块（宿主不回显用户消息，本地回显是唯一上屏路径）。
+   */
+  #claimQueued(target: "next-turn" | "next-step"): QueuedClaim {
+    const queued = this.#state.queued;
+    if (target === "next-step") {
+      // 宿主一次摘走整批 next-step：这批在界面上合成一个用户块（原文换行连接）
+      const texts = queued
+        .filter((item) => item.kind === "steer")
+        .map((item) => item.text);
+      if (texts.length > 0) {
+        this.dispatch({ type: "queued-claim-steer" });
+      }
+      return { target, texts };
+    }
+    const item = queued.find((entry) => entry.kind === "followup");
+    if (item === undefined) return { target, texts: [] };
+    this.dispatch({ type: "queued-claim" });
+    return { target, texts: [item.text] };
   }
 
   /** 按键入口（renderer 与测试共用）。 */
@@ -240,6 +596,28 @@ export class App {
       answerApproval: (allow) => this.#answerApproval(allow),
       closeApproval: () => this.#closeApproval(),
       requestExit: () => this.#requestExit(),
+      acceptCompletion: () => this.#acceptCompletion(),
+      moveCompletion: (delta) => this.#moveCompletion(delta),
+      closeCompletion: () => {
+        if (this.#state.completion !== null) {
+          this.dispatch({ type: "completion-close" });
+        }
+      },
+      // 面板态按键整键分派给各 runtime 模块（不落入输入区）
+      handleQuestionKey: (key) =>
+        handleQuestionKey(key, this.#questionPanelHost()),
+      handlePickerKey: (key) => handlePickerKey(key, this.#modelPanelHost()),
+      handleStatusPanelKey: (key) =>
+        handleStatusPanelKey(key, this.#statusPanelHost()),
+      handleListPanelKey: (key) =>
+        handleListPanelKey(key, this.#listPanelHost()),
+      handleHistoryPanelKey: (key) =>
+        handleHistoryPanelKey(key, this.#historyPanelHost()),
+      // Ctrl+S 状态列两态 + 聚焦时滚状态列（收起后几何归渲染层，这里只落状态字段）
+      focusPanel: (panel) => this.dispatch({ type: "focus-panel", panel }),
+      scrollStatus: (delta) =>
+        this.dispatch({ type: "status-column-scroll", delta }),
+      pageStatus: (dir) => this.#pageStatus(dir),
     });
     // 按键后立即出帧：同 tick 的微任务合并仍然生效，视觉上无延迟
     this.#frameLoop.paint();
@@ -258,6 +636,14 @@ export class App {
     return this.#approval.answerer(request, next);
   }
 
+  /** 宿主 `user-questions/request` waterfall 应答者（插件入口注册用）。 */
+  questionAnswerer(
+    request: unknown,
+    next: () => Promise<QuestionAnswer>,
+  ): Promise<QuestionAnswer> {
+    return this.#questionBridge.answerer(request, next);
+  }
+
   #applyDelivery(delivery: BlockDelivery): void {
     this.#sections = applyDelivery(this.#sections, delivery);
     this.#state = reduceState(this.#state, {
@@ -266,7 +652,498 @@ export class App {
     });
   }
 
+  /** 一条提示：状态层（输入区上方）+ 会话区 notice 双写（与旧代 shortNotice 同口径）。 */
+  #notice(text: string, tone?: NoticeTone): void {
+    this.dispatch({
+      type: "notice",
+      text,
+      ...(tone === undefined ? {} : { tone }),
+    });
+    this.#applyDelivery({
+      kind: "notice",
+      text,
+      ...(tone === undefined ? {} : { tone }),
+    });
+  }
+
+  /** 多行提示（/help 双列表格）：悬挂缩进随交付进节模型，紧凑模式豁免。 */
+  #noticeLines(lines: readonly NoticeLine[], tone?: NoticeTone): void {
+    if (lines.length === 0) return;
+    this.dispatch({
+      type: "notice",
+      text: lines.map((line) => line.text).join("\n"),
+      lines: [...lines],
+      ...(tone === undefined ? {} : { tone }),
+    });
+    const hanging = lines.find((line) => line.hanging !== undefined)?.hanging;
+    this.#applyDelivery({
+      kind: "notice",
+      text: lines.map((line) => line.text).join("\n"),
+      ...(tone === undefined ? {} : { tone }),
+      ...(hanging === undefined ? {} : { hanging }),
+      noCompact: true,
+    });
+  }
+
+  /** 本地界面命令的副作用出口（`runtime/local-commands.ts` 用）。 */
+  #localCommandHost(): LocalCommandHost {
+    return {
+      getState: () => this.#state,
+      dispatch: (action) => this.dispatch(action),
+      notice: (text, tone) => this.#notice(text, tone),
+      noticeLines: (lines, tone) => this.#noticeLines(lines, tone),
+      setTheme: (id) => this.#applyTheme(id),
+      clearTranscript: () => this.#clearTranscript(),
+      openModelPicker: (phase) => {
+        void openModelPicker(this.#modelPanelHost(), phase);
+      },
+      openPolicyPanel: () => {
+        const sessionId = this.#state.activeSessionId;
+        const current =
+          sessionId === null
+            ? undefined
+            : this.#state.policyBySession[sessionId];
+        this.dispatch({
+          type: "status-panel-open",
+          panel: policyStatusPanel(current),
+        });
+      },
+      openPermissionPanel: () => this.#openPermissionPanel(),
+      setApprovalPolicy: (policy) => {
+        void this.#applyPolicy(policy);
+      },
+      forwardHostCommand: (line) => this.#forwardHostCommand(line),
+      openHistoryPanel: (options) => {
+        if (options?.clean === true)
+          void openHistoryClean(this.#historyPanelHost());
+        else void openHistoryPanel(this.#historyPanelHost());
+      },
+      createNewSession: () => {
+        void startNewSession(this.#historyPanelHost());
+      },
+      continueLatestSession: () => {
+        void continueRecentSession(this.#historyPanelHost());
+      },
+      openListPanel: (command: ListPanelCommand, query: string) => {
+        openListPanel(command, query, this.#listPanelHost());
+      },
+      quit: () => {
+        this.dispose({ exit: true });
+        this.#exit(0);
+      },
+    };
+  }
+
+  /**
+   * 宿主命令表派发（slash 未命中本地目录时）。
+   *
+   * 服务未挂载 / 形状不符 → 同步回 `undefined`（调用方 fail-close）；每次派发一个 AbortController，
+   * 收尾时统一 abort（在途命令不再落界面）。
+   */
+  #runHostCommand(
+    line: string,
+  ): Promise<HostCommandResult | undefined> | undefined {
+    const read = this.#commands;
+    if (read === undefined) return undefined;
+    const service = read();
+    if (asHostCommands(service) === undefined) {
+      this.#warnOnce(
+        "commands-unavailable",
+        "宿主命令表 commands 不可用：slash 行只走本地目录，其余按未知命令提示",
+      );
+      return undefined;
+    }
+    const controller = new AbortController();
+    this.#inflight.add(controller);
+    return executeHostCommand({
+      service,
+      agent: this.#agent,
+      line,
+      signal: controller.signal,
+    }).finally(() => {
+      this.#inflight.delete(controller);
+    });
+  }
+
+  /** 问答面板宿主出口：描述窗滚动上界与整页行数按当前几何算（面板高 = 回合区高）。 */
+  #questionPanelHost(): QuestionPanelHost {
+    return {
+      getState: () => this.#state,
+      dispatch: (action) => this.dispatch(action),
+      answer: (id, answer) => this.#questionBridge.answer(id, answer),
+      cancel: (id) => this.#questionBridge.cancel(id),
+      descScrollMax: () => {
+        const panel = this.#state.question;
+        if (panel === null) return 0;
+        const geom = frameGeometry(this.#state, this.#renderer.getSize());
+        return maxDescScrollFor(panel, geom.activityH, geom.activityTextW);
+      },
+      pageRows: (focus) => {
+        const geom = frameGeometry(this.#state, this.#renderer.getSize());
+        // 描述窗上限 = 面板体 2/3（与 QuestionPrompt 的行数分配同口径）
+        return focus === "desc"
+          ? Math.max(1, Math.floor((geom.activityH * 2) / 3))
+          : Math.max(1, geom.activityH);
+      },
+    };
+  }
+
+  /** 模型选择面板宿主出口（目录/元数据取宿主 `llm`；切换走 `Agent.model.select`）。 */
+  #modelPanelHost(): ModelPanelHost {
+    return {
+      getState: () => this.#state,
+      dispatch: (action) => this.dispatch(action),
+      readCatalog: () =>
+        readModelCatalog({
+          llm: this.#llm?.(),
+          defaultModel: this.#agentDefaultModel?.(),
+          agent: this.#agent,
+        }),
+      readReasoning: (provider, model) =>
+        readModelReasoning(this.#llm?.(), provider, model),
+      selectModel: (selection) => selectAgentModel(this.#agent, selection),
+      sessionId: () => this.#state.activeSessionId ?? "",
+      notice: (text, tone) => this.#notice(text, tone),
+      warnOnce: this.#warnOnce,
+    };
+  }
+
+  /** 状态选项面板宿主出口（policy 写审批策略 / permission 转发宿主命令）。 */
+  #statusPanelHost(): StatusPanelHost {
+    return {
+      getState: () => this.#state,
+      dispatch: (action) => this.dispatch(action),
+      setApprovalPolicy: (policy) =>
+        writeApprovalPolicy(this.#approvalService?.(), this.#agent, policy),
+      forwardHostCommand: (line) => this.#forwardHostCommand(line),
+      notice: (text, tone) => this.#notice(text, tone),
+    };
+  }
+
+  /** 面板（占回合区）的整页行数：可视行数减标题行，至少 1 行。 */
+  #panelPageRows(): number {
+    const geom = frameGeometry(this.#state, this.#renderer.getSize());
+    return Math.max(1, geom.activityH - 1);
+  }
+
+  /** 状态列聚焦时的整页滚动（一页 = 状态列可视高；`dir` 1 = 上一页 → 偏移为负）。 */
+  #pageStatus(dir: 1 | -1): void {
+    const geom = frameGeometry(this.#state, this.#renderer.getSize());
+    const rows = Math.max(1, geom.contentTopH);
+    this.dispatch({ type: "status-column-scroll", delta: -dir * rows });
+  }
+
+  /** 共享列表面板宿主出口：数据面全在 `adapter/host-lists.ts`（服务缺失 → 抛错 / 前置 warn）。 */
+  #listPanelHost(): ListPanelHost {
+    return {
+      getState: () => this.#state,
+      dispatch: (action) => this.dispatch(action),
+      notice: (text, tone) => this.#notice(text, tone),
+      pageRows: () => this.#panelPageRows(),
+      available: (command) => this.#listServiceAvailable(command),
+      load: (command, query) => this.#loadPanelRows(command, query),
+    };
+  }
+
+  /** 列表命令的数据源是否已挂载（同步判断；缺面时命令只 warn，不开空面板）。 */
+  #listServiceAvailable(command: ListPanelCommand): boolean {
+    switch (command) {
+      case "task":
+        return asCFlow(this.#cFlow?.()) !== undefined;
+      case "guard":
+        return (
+          asCBoundary(this.#boundary?.()) !== undefined ||
+          asCConstrain(this.#cConstrain?.()) !== undefined ||
+          asCGuide(this.#cGuide?.()) !== undefined
+        );
+      case "agents":
+        return (
+          asSessionsList(this.#sessions?.()) !== undefined ||
+          asCSync(this.#cSync?.()) !== undefined
+        );
+      case "memory":
+        return asCMemory(this.#cMemory?.()) !== undefined;
+      case "files":
+        return asListFileReferences(this.#fileReferences?.()) !== undefined;
+    }
+  }
+
+  /** 拉一个列表命令的行（服务面惰读 + 归一；异常由调用方关面板并提示）。 */
+  async #loadPanelRows(
+    command: ListPanelCommand,
+    query: string,
+  ): Promise<CommandPanelRow[]> {
+    switch (command) {
+      case "task": {
+        const flow = asCFlow(this.#cFlow?.());
+        if (flow?.status === undefined) throw new Error("cFlow 服务不可用");
+        const status = await Promise.resolve(
+          flow.status({
+            ...(this.#state.activeSessionId === null
+              ? {}
+              : { sessionId: this.#state.activeSessionId }),
+          }),
+        );
+        return normalizeFlowRows(status);
+      }
+      case "guard": {
+        const boundary = asCBoundary(this.#boundary?.());
+        const constrain = asCConstrain(this.#cConstrain?.());
+        const guide = asCGuide(this.#cGuide?.());
+        const listed =
+          boundary?.list === undefined
+            ? undefined
+            : await Promise.resolve(boundary.list());
+        return normalizeGuardRows({
+          ...(Array.isArray(listed) ? { boundary: listed } : {}),
+          ...(constrain?.list === undefined
+            ? {}
+            : { constrain: constrain.list() }),
+          ...(guide?.list === undefined ? {} : { guide: guide.list() }),
+        });
+      }
+      case "agents": {
+        // 编组的数据面 = 在线会话（宿主 sessions.list）+ 会话别名（cSync.aliasList）；
+        // c-group 只有模型工具、没有服务面，组对象本身读不到
+        const sessions = asSessionsList(this.#sessions?.());
+        const sync = asCSync(this.#cSync?.());
+        const live = sessions?.list === undefined ? undefined : sessions.list();
+        const aliases =
+          sync?.aliasList === undefined
+            ? undefined
+            : await Promise.resolve(sync.aliasList());
+        return normalizeMemberRows({
+          ...(Array.isArray(live) ? { sessions: live } : {}),
+          ...(Array.isArray(aliases) ? { aliases } : {}),
+        });
+      }
+      case "memory": {
+        const memory = asCMemory(this.#cMemory?.());
+        if (memory?.read === undefined) throw new Error("cMemory 服务不可用");
+        const entries = await Promise.resolve(
+          memory.read(
+            MEMORY_LEVELS,
+            undefined,
+            this.#state.activeSessionId ?? undefined,
+          ),
+        );
+        return normalizeMemoryRows(entries);
+      }
+      case "files": {
+        const files = asListFileReferences(this.#fileReferences?.());
+        if (files?.list === undefined) {
+          throw new Error("宿主 fileReferences 服务不可用");
+        }
+        // 查询词即命令参数（空串 = 列全部候选）；过期请求由 AbortSignal 取消
+        const controller = new AbortController();
+        this.#inflight.add(controller);
+        try {
+          const raw = await Promise.resolve(
+            files.list(this.#agent, query, controller.signal),
+          );
+          return normalizeFileRows(raw);
+        } finally {
+          this.#inflight.delete(controller);
+        }
+      }
+    }
+  }
+
+  /** 历史会话面板宿主出口（列表 / 内容 / 切换 / 新建 / 删除都在 adapter 层实现）。 */
+  #historyPanelHost(): HistoryPanelHost {
+    return {
+      getState: () => this.#state,
+      dispatch: (action) => this.dispatch(action),
+      notice: (text, tone) => this.#notice(text, tone),
+      replay: (rows) => this.#replayRows(rows),
+      pageRows: () => this.#panelPageRows(),
+      listRecords: () => this.#readHistoryRecords(),
+      readMessages: (id) => this.#readHistoryMessages(id),
+      readTitle: (id) =>
+        readHistoryTitle(asSessionQuery(this.#sessionQuery?.()), id),
+      resumeTo: (id) => this.#resumeHostSession(id),
+      newSession: () => this.#createHostSession(),
+      deleteSession: async (id) =>
+        deleteHistorySession({
+          sessionId: id,
+          ...(this.#state.activeSessionId === null
+            ? {}
+            : { activeSessionId: this.#state.activeSessionId }),
+          ...(asSessionStore(this.#sessions?.()) === undefined
+            ? {}
+            : { sessionStore: asSessionStore(this.#sessions?.()) }),
+        }),
+    };
+  }
+
+  /** 会话列表读取（服务未挂载 → undefined，面板不空开）。 */
+  #readHistoryRecords(): Promise<SessionInfo[]> | undefined {
+    const sessionQuery = asSessionQuery(this.#sessionQuery?.());
+    if (sessionQuery === undefined) return undefined;
+    return readHistoryRecords({
+      sessionQuery,
+      readMessages: (id) => this.#readHistoryMessages(id),
+      ...(this.#state.activeSessionId === null
+        ? {}
+        : { activeSessionId: this.#state.activeSessionId }),
+    });
+  }
+
+  /** 一个会话的归一化消息（标题兜底、切换后重放与历史浏览共用）。 */
+  #readHistoryMessages(id: string): Promise<HistoryMessage[]> {
+    const sessionQuery = asSessionQuery(this.#sessionQuery?.());
+    if (sessionQuery === undefined) {
+      return Promise.reject(new Error("宿主未挂载 sessionQuery"));
+    }
+    const sessionStore = asSessionStore(this.#sessions?.());
+    return readHistoryMessages({
+      sessionQuery,
+      sessionId: id,
+      ...(sessionStore === undefined ? {} : { sessionStore }),
+    });
+  }
+
+  /** 历史行重放：切换会话后把读到的历史行写成节缓存（内容真源）。 */
+  #replayRows(rows: readonly HistoryRow[]): void {
+    const pipeline = sectionsFromLocal(rows);
+    this.#sections = pipeline;
+    this.dispatch({ type: "pipeline-state", pipeline });
+  }
+
+  /** 采纳一个新 agent 句柄（切换 / 新建共用）：换提交通道、丢旧会话的事件作用域。 */
+  #adoptHandle(handle: AgentSessionHandle): string | undefined {
+    this.#handle = handle;
+    this.#agent = handle.agent;
+    this.#submitter = createSubmitter(handle.agent);
+    this.#normalizer.setActiveSession();
+    return asAgentLike(handle.agent)?.session.id;
+  }
+
+  /** 切到持久化会话：先释放旧句柄（旧会话不再活跃），再 `agents.resume`。 */
+  async #resumeHostSession(id: string): Promise<void> {
+    const agents = asAgentsFace(this.#agents?.());
+    if (agents === undefined) throw new Error("agents 服务不可用");
+    await disposeHandle(this.#handle);
+    this.#handle = undefined;
+    const handle = await resumeAgentSession({ agents, sessionId: id });
+    this.#adoptHandle(handle);
+  }
+
+  /** 新建会话：先释放旧句柄，再 `agents.create`（旧会话已持久化，可经 /session 切回）。 */
+  async #createHostSession(): Promise<{ id: string }> {
+    const agents = asAgentsFace(this.#agents?.());
+    if (agents === undefined) throw new Error("agents 服务不可用");
+    await disposeHandle(this.#handle);
+    this.#handle = undefined;
+    const sessionId = newSessionId(this.#now());
+    const handle = await createAgentSession({
+      agents,
+      sessionId,
+      cwd: process.cwd(),
+    });
+    const adopted = this.#adoptHandle(handle);
+    return { id: adopted ?? sessionId };
+  }
+
+  /** `/permission` 无参：读宿主预设目录后开面板；目录不可用只告警不开空面板。 */
+  #openPermissionPanel(): void {
+    const session = (this.#agent as { session?: unknown } | undefined)?.session;
+    const catalog = readPermissionCatalog(this.#permissionPresets?.(), session);
+    if (catalog === undefined) {
+      this.#warnOnce(
+        "permission-presets-unavailable",
+        "/permission：宿主 permissionPresets 不可用（预设目录读不到）",
+      );
+      this.#notice("权限预设服务不可用", "warn");
+      return;
+    }
+    this.dispatch({
+      type: "status-panel-open",
+      panel: permissionStatusPanel(catalog),
+    });
+  }
+
+  /** `/policy <ask|never>` 直写：成功/失败都落一条提示（状态行取值由事件回读）。 */
+  async #applyPolicy(policy: "ask" | "never"): Promise<void> {
+    try {
+      await writeApprovalPolicy(this.#approvalService?.(), this.#agent, policy);
+      this.#notice(
+        policy === "ask"
+          ? "审批策略：ask（每次工具调用询问）"
+          : "审批策略：never（工具调用自动放行）",
+        "success",
+      );
+    } catch (error) {
+      this.#notice(
+        `审批策略服务不可用：${String(error instanceof Error ? error.message : error)}`,
+        "warn",
+      );
+    }
+  }
+
+  /**
+   * 转发一条宿主命令（`/permission <名>` 的写路径）：宿主回执直接进会话区 notice。
+   * 命令表不可用 / 未解析 / 抛错都落提示（不静默）。
+   */
+  #forwardHostCommand(line: string): void {
+    const inflight = this.#runHostCommand(line);
+    if (inflight === undefined) {
+      this.#notice(`宿主命令表不可用：${line} 未执行`, "warn");
+      return;
+    }
+    void inflight
+      .then((result) => {
+        if (result === undefined) {
+          this.#notice(`未知命令：${line}（宿主侧未解析）`, "error");
+          return;
+        }
+        const text = result.text ?? "";
+        if (result.kind === "error") {
+          if (text !== "") this.#notice(text, "error");
+          return;
+        }
+        if (text !== "") this.#notice(text, "info");
+      })
+      .catch((error: unknown) => {
+        this.#notice(`命令执行失败：${String(error)}`, "error");
+      });
+  }
+
+  /** 切主题：状态落库 → 渲染器换调色板（其内部使 delta 帧缓存失效）→ 强制全帧重绘。 */
+  #applyTheme(id: ThemeId): void {
+    this.dispatch({ type: "set-theme", themeId: id });
+    this.#renderer.setTheme(id);
+    this.refresh();
+  }
+
+  /**
+   * 清空会话区：缓冲与节缓存同源清空。
+   * 只换节缓存不同步 `state.pipeline` 会让下一次交付把旧内容原样带回来，故两处一起清。
+   */
+  #clearTranscript(): void {
+    this.dispatch({ type: "clear-buffer" });
+    const pipeline = createSections();
+    this.#sections = pipeline;
+    this.dispatch({ type: "pipeline-state", pipeline });
+  }
+
+  /** 接受补全候选（Tab）：命令名整串替换 / `@` 提及就地替换。 */
+  #acceptCompletion(): void {
+    acceptCompletion(this.#state, this.#renderer.getSize(), {
+      dispatch: (action) => this.dispatch(action),
+    });
+  }
+
+  /** 候选焦点移动（↑/↓）：夹在回合区可视候选数内。 */
+  #moveCompletion(delta: number): void {
+    moveCompletionFocus(this.#state, this.#renderer.getSize(), delta, {
+      dispatch: (action) => this.dispatch(action),
+    });
+  }
+
   #start(): void {
+    // 主题：配置解析结果可能不是渲染器初值（dark），首帧前同步一次
+    this.#renderer.setTheme(this.#state.themeId);
     this.#renderer.onKey((key: KeyEvent) => this.handleKey(key));
     this.#renderer.onResize(() => this.#frameLoop.paint());
     const cwd = process.cwd();
@@ -276,17 +1153,85 @@ export class App {
         status: { cwd: shortenHome(cwd) },
       });
     }
+    // 命令面接线：本地界面命令登记进 cCommand → 补全候选（命令目录单一来源）
+    this.#unregisterCommands = registerLocalCommands({
+      cCommand: this.#cCommand?.(),
+      host: this.#localCommandHost(),
+      warn: this.#warnOnce,
+    });
+    this.#syncCommandCatalog();
+    // `@` 文件提及：宿主 fileReferences 服务挂载才开；未挂载则 `@` 按普通字符输入
+    this.dispatch({
+      type: "file-mention-available",
+      available: asFileReferences(this.#fileReferences?.()) !== undefined,
+    });
     this.#ticker.start();
     this.#frameLoop.paintNow();
   }
 
   #stop(): void {
     this.#ticker.stop();
-    this.#frameLoop.dispose();
-    this.#approval.dispose();
-    this.#normalizer.setActiveSession();
+    this.#planProbe.dispose();
+    this.#columnProbe.dispose();
+    this.#mention.dispose();
+    for (const controller of this.#inflight) controller.abort();
+    this.#inflight.clear();
     for (const off of this.#unsubscribe) off();
     this.#unsubscribe = [];
+    this.#unregisterCommands?.();
+    this.#unregisterCommands = undefined;
+    this.#frameLoop.dispose();
+    this.#approval.dispose();
+    // 未答的提问一律按取消拒绝：绝不让宿主 ask_user_question 一直等
+    this.#questionBridge.dispose();
+    this.#normalizer.setActiveSession();
+    // 切换 / 新建后由本类持有的句柄一并释放（初始句柄归插件入口释放，不在 #handle 里）
+    void disposeHandle(this.#handle);
+    this.#handle = undefined;
+  }
+
+  /**
+   * 宿主命令目录 → `state.registryCommands`（补全候选的宿主侧来源，`/help` 也用）。
+   *
+   * 取 `cCommand.completions()` 的顶层投影（`name` + `description`）：本代不再自己维护全量命令清单，
+   * 各插件登记什么就补什么。服务缺失 / 形状不符时告警一次并留空（本地命令仍可补全）。
+   */
+  #syncCommandCatalog(): void {
+    const service = this.#cCommand?.() as
+      { completions?: (prefix?: string) => unknown } | undefined;
+    if (service === undefined || typeof service.completions !== "function") {
+      return;
+    }
+    let nodes: unknown;
+    try {
+      nodes = service.completions("");
+    } catch (error) {
+      this.#warnOnce(
+        "catalog-failed",
+        `命令目录读取失败（补全只留本地命令）：${String(error instanceof Error ? error.message : error)}`,
+      );
+      return;
+    }
+    if (!Array.isArray(nodes)) {
+      this.#warnOnce(
+        "catalog-shape",
+        "cCommand.completions() 回执不是数组，忽略",
+      );
+      return;
+    }
+    const commands: CommandCandidate[] = [];
+    for (const node of nodes) {
+      if (node === null || typeof node !== "object") continue;
+      const record = node as Record<string, unknown>;
+      const name = record["name"];
+      const description = record["description"];
+      if (typeof name !== "string" || name === "") continue;
+      commands.push({
+        name,
+        desc: typeof description === "string" ? description : "",
+      });
+    }
+    this.dispatch({ type: "command-catalog", commands });
   }
 
   #answerApproval(allow: boolean): void {

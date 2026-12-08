@@ -1,8 +1,8 @@
 // TUI/tests/helpers/focusFrameScenes.ts — 焦点构图双轨对照的场景构造（**唯一来源**）
 //
-// TUI/tests/focus-frame.test.ts（对照断言）与 TUI/scripts/freeze-focus-frame.mts（重冻夹具）
+// 对照断言（TUI/tests/focus-frame.test.ts）与夹具重冻流程
 // 共用本模块，保证「重冻出的基线」与「断言用的 state」逐字同源——此前两处各写一份
-// 构造，冻结脚本停在「内容不进 pipeline」的旧写法，夹具与断言长期错位。
+// 构造，重冻流程停在「内容不进 pipeline」的旧写法，夹具与断言长期错位。
 //
 // 场景键格式：`{scene}@w{cols}`；覆盖焦点态 null/history/activity/status × 60/20 列、
 // 七个面板场景（approval/question/picker/statusPanel/jobsPanel/history/completion）。

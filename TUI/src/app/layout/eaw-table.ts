@@ -1,6 +1,6 @@
 // TUI/src/app/layout/eaw-table.ts — 字符宽度静态表（生成物，勿手改）
 //
-// 由 TUI/scripts/gen-width-table.mts 生成（EAW: Python unicodedata Unicode 15.0.0；
+// 数据口径（EAW: Python unicodedata Unicode 15.0.0；
 // emoji 属性: Node \p{Emoji} / \p{Emoji_Presentation}）。
 // 每两个数字为一对 [lo, hi] 闭区间，按 lo 升序；运行期二分查找。
 // 判定顺序见 markdown.ts computeCharWidth：零宽 → 文本符号例外 → 本表三张 → 默认 1 列。

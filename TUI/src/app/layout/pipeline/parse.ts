@@ -13,7 +13,7 @@
 //     Section.body.text）的原文区间（含控制字符；[inclusive, exclusive)）。
 //   - 块 id = `<section-id>:<块序号>`；只冻结 Block（freezeBlock），Node/Leaf 可变。
 //
-// 形态契约（结构层据此渲染，见 TUI/docs/SPEC.md §3 与实测）：
+// 形态契约（结构层据此渲染，按实测口径）：
 //   - 引用行显示 `┃>`  前缀（`┃` 由结构层前缀、`>` 由结构层加在文本前）；
 //     本层 Quote 子块的正文文本**不含** `>` 标记。
 //   - 列表显示 `┃• ` / `┃1. ` / `┃[x] `（`┃` 与 marker 均由结构层加），本层 List.item

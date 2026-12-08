@@ -393,7 +393,7 @@ export function buildFrame(
   ];
   // 焦点框全局覆写：buildTopRegion/buildStatusSeparator 已产出焦点中性基线，
   // 末帧一次扫描按焦点分区矩形（帧坐标，right=x+w-1/bottom=y+h-1）覆写亮
-  // 角字/边线（TUI/docs/DESIGN.md §8 / SPEC.md §8 唯一焦点框机制）。模态态（面板打开）
+  // 角字/边线（唯一焦点框机制）。模态态（面板打开）
   // 焦点用 null 传入：面板占回合区时无焦点框高亮。
   // 焦点框上下文所需的标题栏下划线行号（矩形本身来自 frameBands）
   const underlineRow = Math.max(0, titleRows - 1);

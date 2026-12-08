@@ -16,7 +16,7 @@ import { v, styled } from "../layout/box.ts";
 import { seg } from "../layout/primitives.ts";
 
 /**
- * 后台任务面板 Box 生成器（TUI/docs/DESIGN.md §7 / SPEC.md §7）：标题 + 运行中
+ * 后台任务面板 Box 生成器：标题 + 运行中
  * 计数（青）头部行、任务行（高亮`>` + 状态符号着色）、空列表占位。按键提示
  * 不在面板内（见 TUI/src/app/layout/hints.ts 的 JOBS_HINT_LINE）。滚动窗口与截断算法保留
  * 在 build 内；叶子 styled wrap:false。

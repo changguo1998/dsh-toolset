@@ -1,6 +1,6 @@
 // TUI/src/app/layout/wrap-core.ts — 全仓唯一折行核
 //
-// 规范见 TUI/docs/SPEC.md §3（折行）与 docs/archived/2026-11-06-wrap-strategy.md。
+// 规范见 docs/archived/2026-11-06-wrap-strategy.md（折行）。
 // 折行能力 = 本文件的纯函数核 + 叶子属性 `wrap?: WrapSpec`：
 //   - `mode`    断点口径：char（逐字符，缺省，与既有行为一致）/ word（按词）/ none（单行）
 //   - `maxRows` 行数预算：0 = 不生效（缺省）；N > 0 = 只显示 N 行

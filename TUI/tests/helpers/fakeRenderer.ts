@@ -11,6 +11,7 @@ import type {
   Renderer,
   Size,
 } from "../../src/renderer/index.ts";
+import type { ThemeId } from "../../src/renderer/theme.ts";
 
 /** 记录一帧的内容与段表。 */
 export interface FrameRecord {
@@ -28,6 +29,8 @@ export interface CloseRecord {
 export interface FakeRenderer extends Renderer {
   readonly frames: FrameRecord[];
   readonly closeCalls: CloseRecord[];
+  /** setTheme 收到过的主题 id（按调用序；启动同步与 /theme 切换都记在这里） */
+  readonly themeIds: ThemeId[];
   /** 已注册的按键回调数（App 启动后应为 1） */
   keyHandlers(): number;
   /** 尺寸注入（滚动测试用） */
@@ -42,11 +45,13 @@ export function createFakeRenderer(
   let current: Size = { ...size };
   const frames: FrameRecord[] = [];
   const closeCalls: CloseRecord[] = [];
+  const themeIds: ThemeId[] = [];
   const keyCbs = new Set<(key: KeyEvent) => void>();
   const resizeCbs = new Set<(cols: number, rows: number) => void>();
   return {
     frames,
     closeCalls,
+    themeIds,
     render(rows, sections, focus): void {
       frames.push({ rows, sections, focus, refresh: false });
     },
@@ -65,7 +70,9 @@ export function createFakeRenderer(
     getSize(): Size {
       return current;
     },
-    setTheme(): void {},
+    setTheme(id: ThemeId): void {
+      themeIds.push(id);
+    },
     close(options): void {
       closeCalls.push(options === undefined ? {} : { exit: options.exit });
     },

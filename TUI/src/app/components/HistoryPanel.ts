@@ -136,7 +136,7 @@ function messageLines(
 }
 
 /**
- * 历史会话面板 Box 生成器（TUI/docs/DESIGN.md §7 / SPEC.md §7）：标题行 + 正文列表
+ * 历史会话面板 Box 生成器：标题行 + 正文列表
  * （多 phase switch + 列表滚动 + 消息视图），产 styled 叶子
  * （wrap:false 精确行长；title 行 pad 保留、body 行原样）。
  */

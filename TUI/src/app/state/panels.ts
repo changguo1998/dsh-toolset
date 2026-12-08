@@ -398,7 +398,7 @@ export function setPickerEfforts(
 }
 
 /** 兜底项语义标记（BACKLOG TUI#5）：选项文案命中即并入「自定义回答」。
- *  TUI 不调模型，只做可判定规则；对提问方的约定见 TUI/docs/SPEC.md（§7 问答面板）。 */
+ *  TUI 不调模型，只做可判定规则（选项文案由提问方自行约定）。 */
 const FALLBACK_OPTION_MARKERS = [
   "自定义",
   "其它",
@@ -447,9 +447,12 @@ export function openQuestion(
               .join("、"),
           }),
       multiSelect: q.multiSelect ?? false,
-      intent: q.intent
-        ? { kind: "plan-review", approve: q.intent.approve }
-        : undefined,
+      // 只认 plan-review 呈现意图：宿主 0.2.2 新增的 `approval` 意图按通用选项列表呈现
+      // （宿主契约：不认识 intent 标签的界面走通用流程，答案编码不变）
+      intent:
+        q.intent?.kind === "plan-review"
+          ? { kind: "plan-review", approve: q.intent.approve }
+          : undefined,
       optionIndex: 0,
       selected: [],
       custom: "",

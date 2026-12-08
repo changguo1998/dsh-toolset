@@ -870,8 +870,8 @@ test("turn-begin: 回合开始时在会话区画分隔线；流式续写合入�
 test("turn-begin: 同一回合重复交付只画一条分隔线；turn-end 不画线、末段正文打 final", () => {
   // 条目 16 段 C2：分隔线 / final 都不再有缓冲行形态，旧的 `state.local` 断言改为
   // 帧级（分隔线行数）+ 节级（final 标记）断言。原用例里「首回合空历史不画孤立分隔线」
-  // 一条属 App 层判据（TUI/src/app/index.ts 的 drawsSeparator），已由
-  // TUI/tests/app.test.ts「首回合空历史不画孤立线」覆盖，此处不再重复。
+  // 一条属 App 层判据（TUI/src/app/index.ts 的 drawsSeparator），已由 App 层用例
+  // 「首回合空历史不画孤立线」覆盖，此处不再重复。
   let s = initialState();
   s = withTurnStart(s, 1);
   s = withUser(s, "q", 1);
@@ -907,7 +907,7 @@ test("turn-begin: 同一回合重复交付只画一条分隔线；turn-end 不�
 test("turn-begin: 新回合不再清空回合区（内容持续可见），仅画分隔线并归零滚动", () => {
   // 条目 16 段 C2：内容都在节缓存里、`state.local` 只剩 UI 本地行，旧断言数的是缓冲行；
   // 且「新回合清空回合区瞬态」语义已由用户 2026-10-11 裁定**取消**（内容持续可见）。
-  // 端到端口径见 TUI/tests/app.test.ts「回合区生命周期：新回合不再清空上一回合内容」，
+  // 端到端口径见 App 层用例「回合区生命周期：新回合不再清空上一回合内容」，
   // UI 本地行的清理见 TUI/tests/buffer-retire.test.ts「用户输入开启的回合：清掉回合区提示行」。
   let s = initialState();
   s = reduceState(s, { type: "activity-scroll", delta: 5 }); // 先上滚回合区

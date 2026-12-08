@@ -9,8 +9,8 @@
 //   3. 新 step 声明另起分组头（新口径无 `step/end` 概念：线随声明出，不由结束关闭）
 //   4. 无 step 声明 / 落在未声明 step 上的工具行不产线（append-only 兼容）
 //
-// 「声明过但无内容 → 孤儿头」的口径差异由 `TUI/docs/archived/2026-10-10-orphan-step-heads.md`
-// 「已裁定差异二」钉住；纯文本函数（`stepHeaderLine` / `isStepHeader` / `stepOf`）仍由本文件覆盖。
+// 「声明过但无内容 → 孤儿头」的口径差异（已裁定差异二）不在本文件覆盖范围内；
+// 纯文本函数（`stepHeaderLine` / `isStepHeader` / `stepOf`）仍由本文件覆盖。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

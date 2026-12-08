@@ -153,7 +153,7 @@ function renderColumnCell(
 }
 
 /**
- * 模型选择面板 Box 生成器（TUI/docs/DESIGN.md §7 / SPEC.md §7）：三列独立列表（provider/
+ * 模型选择面板 Box 生成器：三列独立列表（provider/
  * model/effort）滚动窗口 + 列宽截断补空 + 选择性着色（绿优先于黄）。按键提示不在
  * 面板内（统一由提示行区显示，见 TUI/src/app/layout/hints.ts 的 PICKER_HINT_LINE）。
  * 每行产 styled 多段叶子（列段 + 间隔段），叶子 wrap:false 精确行长。

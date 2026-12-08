@@ -66,8 +66,7 @@ export function createEventBridge(ctx: AdapterContext, deps: EventBridgeDeps) {
    * 更正事件判定：宿主 `SurfaceOp = 'append' | { op: 'replace', startSeq, endSeq }`
    * （`docs/host/DSH-CTX-API.md`），写在**事件顶层**，兼容放在 `data` 内。缺省（无标记）
    * 按 append 处理。TUI 显示面是 append-only（缓冲行不保留源事件 seq 的完整映射），无法
-   * 安全重写已展示区间，故三类 surface 事件命中后一律跳过整条；口径与 `rule-engine` 一致，
-   * 不支持范围替换的替代路径见 `TUI/docs/DESIGN.md`。
+   * 安全重写已展示区间，故三类 surface 事件命中后一律跳过整条；口径与 `rule-engine` 一致。
    */
   function isCorrectiveEvent(raw: unknown): boolean {
     if (raw === null || typeof raw !== "object") return false;

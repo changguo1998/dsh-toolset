@@ -156,7 +156,7 @@ export interface HistoryRow {
   /** 活跃用户块标记（由节模型 `panes.ts` 打标；解析器直接读本字段） */
   active?: boolean | undefined;
   /**
-   * 工具块行角色（2026-10-13 工具块改版，见 `TUI/docs/archived/2026-10-13-tool-block-display.md`）：
+   * 工具块行角色（2026-10-13 工具块改版）：
    * `name` = 名字行（标记 + 空格 + 工具名）/ `param` = 参数行 / `result` = 结果行。
    * 缺省 = 旧口径的单文本工具行（辅助行 / 恢复产物）。
    */

@@ -10,7 +10,7 @@
 //
 // 内容来源唯一：`state.pipeline`（App 注入）。未注入时 `sectionsOf` 返回**空节**——条目 16
 // 段 C1 已剥离「无 sink 回退」；需要按缓冲重放的调用方（测试 / 嵌入用法）显式用
-// `replay.ts` 的 `sectionsFromLocal()` 或 `TUI/tests/helpers/frameWithLocalReplay.ts` 的包装。
+// `replay.ts` 的 `sectionsFromLocal()`。
 
 import type { RenderOptions } from "./rows.ts";
 import { renderPaneNew } from "./rows.ts";

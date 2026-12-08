@@ -1,19 +1,34 @@
-// TUI/src/app/runtime/keys.ts — 按键分派（7a 最小键位集）
+// TUI/src/app/runtime/keys.ts — 按键分派（7a 最小键位集 + 7b-2 补全键位 + 7b-3 面板键位）
 //
 // 键位：可打印字符 / Backspace / Delete / ←→ / Home / End / Enter 提交 /
-// ↑↓ / PgUp / PgDn 滚动 / Ctrl+L 全帧重绘 / Esc 关审批或清空输入 /
-// Ctrl+C 连按两次退出（本段不弹确认面板）。
+// ↑↓ / PgUp / PgDn 滚动 / Ctrl+L 全帧重绘 / Ctrl+S 状态列两态（聚焦 / 收起）/
+// Esc 关审批或收起补全或清空输入 / Ctrl+C 连按两次退出（本段不弹确认面板）/ Tab 接受补全候选。
+//
+// 状态列聚焦时 ↑↓ / PgUp / PgDn 改滚状态列（偏移语义 = 距顶，与回合区/会话区的距底相反），
+// 收起后由 reducer 把焦点带回会话区（`null`），按键自动回到原路由。
+//
+// 面板优先：审批在本文件内处理；问答 / 模型选择 / 状态选项 / 共享列表 / 历史会话面板打开时
+// 整键分派给对应 runtime 模块（`question-panel.ts` / `model-panel.ts` / `status-panel.ts` /
+// `list-panels.ts` / `history-panel.ts`），其余分支不参与——面板态按键绝不落入输入区。
+//
+// 补全候选打开时 ↑↓ 与 Tab、Esc **只作用于候选**（不滚动、不提交、不清空输入）；
+// 候选的接受与移动语义在 `runtime/completion.ts`（本文件只按状态选分支）。
 //
 // 编辑只算「新文本 + 新光标」，状态写入统一走 `{type:"input"}`（编辑逻辑纯函数，可单测）。
 
 import type { KeyEvent } from "../../renderer/index.ts";
 import { inputLineBounds } from "../state.ts";
-import type { AppState, StateAction } from "../state.ts";
+import type { AppState, PanelId, StateAction } from "../state.ts";
 
 /** 输入编辑结果；`undefined` = 该键不参与文本编辑。 */
 export interface InputEdit {
   text: string;
   cursor: number;
+}
+
+/** 补全候选是否打开（命令或文件提及两类共用一套键位）。 */
+function completionOpen(state: AppState): boolean {
+  return state.completion !== null;
 }
 
 /** 审批面板内滚动上界（渲染层自行 clamp，这里只给一个宽松上限）。 */
@@ -83,6 +98,28 @@ export interface KeyOptions {
   closeApproval: () => void;
   /** 退出请求（Ctrl+C 连按两次由调用方判定） */
   requestExit: () => void;
+  /** Tab：接受补全候选（候选未打开时不动作；缺省 = 不接补全） */
+  acceptCompletion?: (() => void) | undefined;
+  /** ↑/↓：候选间移动（正 = 上移） */
+  moveCompletion?: ((delta: number) => void) | undefined;
+  /** Esc：收起补全候选 */
+  closeCompletion?: (() => void) | undefined;
+  /** 问答面板按键（面板打开时整键分派给它；缺失 = 吞键） */
+  handleQuestionKey?: ((key: KeyEvent) => void) | undefined;
+  /** 模型选择面板按键（面板打开时整键分派给它；缺失 = 吞键） */
+  handlePickerKey?: ((key: KeyEvent) => void) | undefined;
+  /** 状态选项面板按键（面板打开时整键分派给它；缺失 = 吞键） */
+  handleStatusPanelKey?: ((key: KeyEvent) => void) | undefined;
+  /** 共享列表面板按键（/task /guard /agents /memory /files；缺失 = 吞键） */
+  handleListPanelKey?: ((key: KeyEvent) => void) | undefined;
+  /** 历史会话面板按键（/session；缺失 = 吞键） */
+  handleHistoryPanelKey?: ((key: KeyEvent) => void) | undefined;
+  /** 聚焦某区域（Ctrl+S 状态列两态；缺失 = 该键不接管） */
+  focusPanel?: ((panel: PanelId) => void) | undefined;
+  /** 状态列聚焦时 ↑/↓ 的行滚动（`delta` 已按状态列「距顶」语义换算；缺失 = 落到回合区） */
+  scrollStatus?: ((delta: number) => void) | undefined;
+  /** 状态列聚焦时 PgUp / PgDn 的整页滚动（1 = 上一页；缺失 = 落到会话区翻页） */
+  pageStatus?: ((dir: 1 | -1) => void) | undefined;
 }
 
 /** 处理一个按键（审批面板优先，其后主输入区）。 */
@@ -90,6 +127,27 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
   const state = options.getState();
   if (state.approval !== null) {
     handleApprovalKey(key, state, options);
+    return;
+  }
+  // 面板态按键被面板整键吞掉（不落入输入区）：问答 → 模型选择 → 状态选项，顺序与旧代一致
+  if (state.question !== null) {
+    options.handleQuestionKey?.(key);
+    return;
+  }
+  if (state.picker !== null) {
+    options.handlePickerKey?.(key);
+    return;
+  }
+  if (state.statusPanel !== null) {
+    options.handleStatusPanelKey?.(key);
+    return;
+  }
+  if (state.commandPanel !== null) {
+    options.handleListPanelKey?.(key);
+    return;
+  }
+  if (state.history !== null) {
+    options.handleHistoryPanelKey?.(key);
     return;
   }
   if (key.ctrl && key.name === "l") {
@@ -100,30 +158,74 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
     options.requestExit();
     return;
   }
+  // Ctrl+S：状态列「一键一区域」两态——未聚焦则聚焦；已聚焦则收起（列宽归 0）+ 焦点回会话区。
+  // 收起后的几何（状态列宽 0、右缘竖线不画、会话区吃满）由渲染层按 `statusColumnVisible` 负责。
+  if (key.ctrl && key.name === "s") {
+    options.focusPanel?.("status");
+    return;
+  }
   if (key.name === "enter") {
     options.submit();
     return;
   }
   if (key.name === "escape") {
+    // 补全候选打开时 Esc 只收起候选（不动输入、不打断运行）
+    if (completionOpen(state) && options.closeCompletion !== undefined) {
+      options.closeCompletion();
+      return;
+    }
     // 取消当前输入（审批面板已在上面分支处理）
     if (state.inputText !== "") {
       options.dispatch({ type: "input", text: "", cursor: 0 });
     }
     return;
   }
+  if (key.name === "tab") {
+    // 补全候选打开时 Tab 接受焦点候选；候选未打开时 Tab 无全局语义（不提交、不切焦点）
+    if (completionOpen(state) && options.acceptCompletion !== undefined) {
+      options.acceptCompletion();
+    }
+    return;
+  }
   if (key.name === "up") {
+    // 补全候选打开时 ↑/↓ 只在候选间移动（不滚动回合区）
+    if (completionOpen(state) && options.moveCompletion !== undefined) {
+      options.moveCompletion(-1);
+      return;
+    }
+    // 状态列聚焦时 ↑/↓ 滚状态列（偏移语义 = 距顶：上滚为负，与回合区的距底语义相反）
+    if (state.focusedPanel === "status" && options.scrollStatus !== undefined) {
+      options.scrollStatus(-1);
+      return;
+    }
     options.scrollActivity(1);
     return;
   }
   if (key.name === "down") {
+    if (completionOpen(state) && options.moveCompletion !== undefined) {
+      options.moveCompletion(1);
+      return;
+    }
+    if (state.focusedPanel === "status" && options.scrollStatus !== undefined) {
+      options.scrollStatus(1);
+      return;
+    }
     options.scrollActivity(-1);
     return;
   }
   if (key.name === "pageup") {
+    if (state.focusedPanel === "status" && options.pageStatus !== undefined) {
+      options.pageStatus(1);
+      return;
+    }
     options.pageDialogue(1);
     return;
   }
   if (key.name === "pagedown") {
+    if (state.focusedPanel === "status" && options.pageStatus !== undefined) {
+      options.pageStatus(-1);
+      return;
+    }
     options.pageDialogue(-1);
     return;
   }

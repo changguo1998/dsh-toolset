@@ -551,7 +551,7 @@ function computeCharWidth(cp: number): number {
   if (isWidthUncertainChar(cp)) noteWidthProbeCandidate(cp);
   // 文本呈现符号例外（✓/✗ 等 UI 状态标记按 1 列，见 NARROW_TEXT_SYMBOLS）
   if (NARROW_TEXT_SYMBOLS.has(cp)) return 1;
-  // EAW 精确表（TUI/scripts/gen-width-table.mts 生成，替代原「粗粒度区间整段按 2 列」）：
+  // EAW 精确表（替代原「粗粒度区间整段按 2 列」）：
   // - W/F：无歧义宽字符（CJK/全角/多数 emoji）按 2 列；
   // - A（歧义）仅在几何/符号/CJK/emoji 保守区间内按 2 列（可能被 CJK 字体按全角
   //   设计，防低估撑破窗口），其余 A 类（→ × ± 等）按 1 列，与主流终端一致；
@@ -808,7 +808,7 @@ const HEADING_FG: ColorName = "brightCyan";
 /** 代码块行：整行主题灰底并补齐到内容区宽度；fence 内不解析 markdown */
 const wrapCodeCache = createTextCache<FrameSegment[][]>();
 
-/** 代码块制表符展开列宽（固定 4 列；不按终端 tab stop 8 列推进，见 TUI/docs/SPEC.md §3） */
+/** 代码块制表符展开列宽（固定 4 列；不按终端 tab stop 8 列推进） */
 const CODE_TAB_WIDTH = 4;
 
 /**

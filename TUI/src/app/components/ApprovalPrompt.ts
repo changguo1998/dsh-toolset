@@ -100,7 +100,7 @@ export function maxApprovalScroll(
 }
 
 /**
- * 审批面板 Box 生成器（TUI/docs/DESIGN.md §7 / SPEC.md §7）：输出整棵 activity
+ * 审批面板 Box 生成器：输出整棵 activity
  * 内容树替换，由 fill 统一摊平。**描述窗走 markdown 子集**（BACKLOG TUI#6），其中
  * 「命令：」之后那一行按**代码块**渲染（灰底、内部不解析，避免命令里的 `*` / 反引号
  * 被行内语法改写）；按键提示不在面板内（`[y]` 等不参与解析）。草稿在 build 内按

@@ -326,3 +326,31 @@
 1. 2026-12-07: 接取条目，`docs/BACKLOG.md` §2 登记「进行中」；建本追踪文档。
 2. 2026-12-07: 建 `preference-analysis` 骨架（7 个文件：`package.json` / `tsconfig.json` / `cordis.patch.yml` / `LICENSE` / `src/index.ts` / `tests/skeleton.test.ts` / `README.md`），`pnpm install` 通过；`check` / `build` / `test` 全绿（2 例）；根 `check` 起 20 个包全 OK。
 3. 2026-12-07: 派只读调研子代理核对旧代 TUI 的入口、目录分层、耦合面、事件与状态、测试分桶与 7a 候选清单，结论写入上节「调研」；据此汇总 8 条决策项待用户裁定。
+4. 2026-12-07: 7a 第一步落地：从 `main` 复制 110 件 / 30936 行（import 闭包自洽，外部 import 为零），另复制旧代 88 件用例；`check` 退出码 0，`test` 1026 例 1025 过。逐件清单见「复制清单」节，功能分类见「旧代功能分类与复制 / 实现分工」节。
+5. 2026-12-07: 7a 第二步落地：新建 10 件 2928 行（插件入口 `src/main.ts`、App 控制器 `src/app/index.ts`、事件归一化子集 `adapter/host-events.ts`、审批应答链 `adapter/host-approval.ts`、运行时 `runtime/{context,events,frame,keys,lifecycle}.ts`）与 15 件 90 例用例；`check` 与 `build` 退出码 0，`test` 1116 例 1115 过，`renderer` / `layout` / `components` / `state` 四层与旧代副本 `diff` 为空。提交 `48992096`。
+6. 2026-12-07: 遗留项并入 7b（用户裁定）：`tests/config.test.ts` 缺 `TUI/tui.config.json` 夹具 1 条失败；`check:docs` 42 处复制体注释路径指向不存在的 `TUI/docs/**`。
+7. 2026-12-07: 7b-1 落地（主题与界面 chrome）：新增 `app/runtime/probes.ts`（`cFlow.status` 惰读的单飞探针）与中性夹具 `TUI/tui.config.json`（无机器路径，缺夹具用例转绿）；`main.ts` 增主题解析链（内联 `palettes.<id>` → `paletteDir` 文件 → 内置快照），`app/index.ts` 增 `/theme` 本地命令、切主题后全帧重绘；事件桥补 `approval/policy` 与 `agent-preset/selected`；提示行与标题栏符号组接上状态。`test` 1137 例全过。
+8. 2026-12-07: 7b-2 落地（命令面与补全）：`app/commands.ts` 由旧代 40 项收缩为 6 条界面命令（`/help`、`/quit`、`/theme`、`/clear`、`/collapse`、`/verbose`），新增 `app/runtime/{local-commands,slash,completion,help}.ts` 与 `app/adapter/host-{command,files}.ts`；slash 行三段路由（本地 → 宿主命令表 → fail-close，未知命令不再发给模型）；命令补全走 `cCommand.completions` 投影；`@` 文件提及经宿主 `fileReferences` 面接通（60ms 去抖 + 在途取消，服务缺失即整特性关闭）。`test` 1158 例全过。
+9. 2026-12-07: 7b-3 落地（问答、模型选择、状态选项三个面板）：新增 `app/runtime/{question-panel,model-panel,status-panel}.ts` 与 `app/adapter/host-{question,model,policy}.ts`；问答接 `user-questions/request` 应答链与两窗滚动，模型面板三列 + 匹配度筛选 + `Agent.model.select` 提交，`/policy` 与 `/permission` 面板写回宿主。命令名定为 `/model`、`/provider`、`/effort`、`/policy`、`/permission`。`state/panels.ts:450` 一处收窄：`openQuestion` 只在 `intent.kind === "plan-review"` 时按计划卡片渲染，其余意图按通用选项列表呈现。`test` 1187 例全过。
+10. 2026-12-07: 7b-4 落地（列表族、历史会话、排队块）：新增 `app/adapter/host-{agents,history,lists}.ts` 与 `app/runtime/{list-panels,history-panel}.ts`，命令增至 19 条（新增 `/session`、`/new`、`/continue`、`/task`、`/guard`、`/agents`、`/memory`、`/files`）；繁忙排队块复用既有 `state.queued` 与 `renderQueuedBlocks`，`turn/start` 认领一条转正。`test` 1210 例全过。
+11. 2026-12-07: 7b-5 落地（左侧状态列）：新增 `app/adapter/host-{jobs,subagents}.ts` 与 `app/runtime/status-column.ts`，九块中 Goal、Todo、Jobs、Agents、Task、Flow 六块接上数据，Pin、Daemon、Group 三块因新代无对应服务面整块省略；四级折叠与 `Ctrl+S` 两态接上。`test` 1220 例全过。
+12. 2026-12-07: 7b-6 落地（清理与回写）：无孤儿文件可删（141 个 src 文件全部有引用者，旧代适配层经 `adapter/dsh.ts` 的类型面被排版层引用）；42 处不存在路径的注释就地处置（41 行、35 个文件，删句 22 处、改写 19 处），未新建 `TUI/docs/`；`TUI/README.md` 回写 7b 能力。`check` / `build` / `test` 全绿（1220 例），`check:docs` 首次归零（0 错 0 警）。
+
+## 7b 收尾时的已知边界
+
+1. 旧代工厂链路 11 件（`adapter/{approval-tool-calls,context,contracts,perf,search-aggregate,session-ui-state,tool-bootstrap,dsh-events,dsh-session,dsh-panels,dsh-approval}.ts`）生产运行时已不走，但仍被 `adapter/dsh.ts` 的 `createRealDshAdapter` 与 6 个旧测试引用；要删须先拆 `dsh.ts` 的工厂与类型面。
+2. `layout/width-symbols.ts` 生产未用，只被自身用例引用；删除须同时删用例。
+3. 提交通道只有 `followup`，`<` 前缀的 `steer` 提交未接，排队项恒为 followup。
+4. `-c` 与 `--continue` 仍依赖未核实的 `sessionQuery` 结构假设，真机可能不恢复。
+5. `Ctrl+S` 收起后的显隐未落 `tui-state.json`，重启回默认；`Ctrl+E` 与 `Ctrl+T` 未接。
+6. 列表面板无保鲜定时，只在打开时拉一次。
+
+## 7a 收尾时的已知边界（7b 开工前裁定量）
+
+1. 繁忙排队未做：agent 运行中按 Enter 直接提交，TUI 侧没有排队块登记与显示。
+2. 键位口径与旧代不同：本段 `↑/↓` 滚回合区、`PgUp/PgDn` 滚会话区半屏；旧代 `↑/↓` 是输入历史与多行光标。
+3. 正文块身份简化：正文增量用固定 `index`、工具调用后 +1，未采用宿主 `chunk.index`。
+4. `-c` 与 `--continue` 依赖未核实的结构假设（`ctx.get("sessionQuery").list()`），取不到即静默新建。
+5. 状态行只接 `time` / `cwd` 与 `usage`，`git`、缓存判定、上下文窗口等槽位仍为 `—`。
+6. 审批超时由本包一条 `setTimeout` 计时，`cBoundary` 观察者只缓存历史上下文，未与宿主审计对对齐。
+7. `assistant/attempt` 未接，正文只靠实时帧与 `assistant/message` 后缀补齐。

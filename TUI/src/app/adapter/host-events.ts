@@ -4,7 +4,8 @@
 // （`./types/events.ts`），状态转换由 runtime 侧负责。
 //
 // 7a 接的事件子集：`session/event` 的 turn / step / tool / assistant/message / user/message /
-// session/title / goal/change / todo/write / sandbox/mode / compaction，另有
+// session/title / goal/change / todo/write / sandbox/mode / approval/policy /
+// agent-preset/selected / compaction，另有
 // `agent/assistant-stream`（流式增量）与 `agent/status`。审批应答链在 `host-approval.ts`。
 
 import type { DshEvent } from "./types/events.ts";
@@ -64,6 +65,49 @@ export function turnEndReason(reason: unknown): TurnEndReason | undefined {
     default:
       return undefined;
   }
+}
+
+/**
+ * 宿主 `goal/activation-changed` 总线事件 → 归一化事件（`goal-activation`）。
+ *
+ * 载荷 `{ sessionId?, goal?: { id?, activation } }`；**进程本地**事件，不进会话日志、
+ * 回放拿不到（重启后宿主为 disarmed），故只按事件存「最后一条原始边」。
+ * `activation` 缺省 = 宿主该会话已无当前 goal → 清该会话记录；带 goal 但 activation
+ * 非法（宿主契约破坏）→ `undefined`（忽略整条，不误当「无当前 goal」清空）。
+ */
+export function goalActivationEvent(
+  payload: unknown,
+  fallbackSessionId: string | null,
+): DshEvent | undefined {
+  if (payload === null || typeof payload !== "object") return undefined;
+  const p = payload as {
+    sessionId?: unknown;
+    goal?: { id?: unknown; activation?: unknown };
+  };
+  const activation = p.goal?.activation;
+  if (
+    p.goal !== undefined &&
+    activation !== "armed" &&
+    activation !== "disarmed"
+  ) {
+    return undefined;
+  }
+  const sessionId =
+    typeof p.sessionId === "string" && p.sessionId !== ""
+      ? p.sessionId
+      : fallbackSessionId;
+  if (sessionId === null || sessionId === undefined || sessionId === "") {
+    return undefined;
+  }
+  const goalId = p.goal?.id;
+  return {
+    type: "goal-activation",
+    sessionId,
+    ...(typeof goalId === "string" && goalId !== "" ? { goalId } : {}),
+    ...(activation === "armed" || activation === "disarmed"
+      ? { activation }
+      : {}),
+  };
 }
 
 /** 宿主 agent 状态词 → 状态层 `AgentStatus`（未知值按 idle）。 */
@@ -489,6 +533,18 @@ export class HostEventNormalizer {
         const mode = data["mode"];
         if (typeof mode !== "string") return EMPTY;
         return [{ type: "mode", sessionId, kind: "sandbox", value: mode }];
+      }
+      case "approval/policy": {
+        // 标题栏审批策略符号的取值来源（宿主 setPolicy 的落库事件，latest-wins）
+        const policy = data["policy"];
+        if (policy !== "ask" && policy !== "never") return EMPTY;
+        return [{ type: "approval-policy", sessionId, policy }];
+      }
+      case "agent-preset/selected": {
+        // 标题栏 preset 段名（payload 字段为 `agentPreset`；空值视为未选中 → 省略该段）
+        const preset = data["agentPreset"];
+        if (typeof preset !== "string" || preset === "") return EMPTY;
+        return [{ type: "agent-preset", sessionId, preset }];
       }
       case "compaction/start":
       case "compaction/end": {

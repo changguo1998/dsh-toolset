@@ -351,8 +351,7 @@ export function buildTopRegion(
   // #4 起焦点态不再影响顶部构图：状态列不因聚焦自画顶边、history/activity 同样只由
   // focusFrame 改既有框线颜色（无布局差异）
   // 焦点中性基线：回合区分隔线 / 分隔竖线 / 左缘框格全部以灰边框色或空白占位产出；
-  // 亮角字/亮边由 buildFrame 末尾的 focusFrame 按焦点态覆写（TUI/docs/DESIGN.md §8，
-  // 唯一焦点框机制）。
+  // 亮角字/亮边由 buildFrame 末尾的 focusFrame 按焦点态覆写（唯一焦点框机制）。
   const sepSegments = (): FrameSegment[] => [
     {
       text: ACTIVITY_SEPARATOR.repeat(Math.max(1, contentW)),

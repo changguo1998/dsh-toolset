@@ -219,6 +219,18 @@ export function planEvent(
       }
       break;
     }
+    case "goal-activation": {
+      // 状态列 Goal 块的自动续轮开关（⟳）：只存宿主给的原始边，缺省 = 清该会话记录
+      actions.push({
+        type: "goal-activation",
+        sessionId: event.sessionId,
+        ...(event.goalId === undefined ? {} : { goalId: event.goalId }),
+        ...(event.activation === undefined
+          ? {}
+          : { activation: event.activation }),
+      });
+      break;
+    }
     case "todo-write": {
       actions.push({
         type: "todo-write",
@@ -233,6 +245,24 @@ export function planEvent(
         sessionId: event.sessionId,
         kind: event.kind,
         value: event.value,
+      });
+      break;
+    }
+    case "approval-policy": {
+      // 标题栏审批策略符号（ask / never）：latest-wins 落 policyBySession
+      actions.push({
+        type: "approval-policy",
+        sessionId: event.sessionId,
+        policy: event.policy,
+      });
+      break;
+    }
+    case "agent-preset": {
+      // 标题栏 preset 段名：latest-wins 落 presetBySession
+      actions.push({
+        type: "agent-preset",
+        sessionId: event.sessionId,
+        preset: event.preset,
       });
       break;
     }
@@ -295,10 +325,25 @@ export function planEvent(
       });
       break;
     }
+    case "question": {
+      // 宿主 `user-questions/request` 归一化的提问（应答链在 `adapter/host-question.ts`）
+      actions.push({
+        type: "question-open",
+        id: event.id,
+        questions: event.questions,
+      });
+      break;
+    }
     default:
       break;
   }
   return { actions, deliveries, scope: next };
+}
+
+/** 排队认领结果：本次被核心摘走的排队项文本（按提交顺序）。 */
+export interface QueuedClaim {
+  target: "next-turn" | "next-step";
+  texts: readonly string[];
 }
 
 /** 事件桥选项。 */
@@ -309,6 +354,20 @@ export interface EventBridgeOptions {
   now?: (() => number) | undefined;
   /** 审批超时时长（`approval` 事件的倒计时起点 = 收到时刻 + 它） */
   approvalTimeoutMs?: number | undefined;
+  /**
+   * 排队认领（TUI 侧登记 → 转正）：回合开始摘一条 followup、step 开始摘整批 steer。
+   * 回调里由 App 派发 `queued-claim` / `queued-claim-steer` 并交回被摘走的文本，
+   * 桥把它们交付成用户块（宿主 `user/message` 不回显，本地回显是唯一上屏路径）。
+   */
+  claimQueued?:
+    ((target: "next-turn" | "next-step") => QueuedClaim) | undefined;
+}
+
+/** 事件是否触发排队认领（回合开始认领 followup、step 开始认领 steer）。 */
+function claimTargetOf(event: DshEvent): "next-turn" | "next-step" | undefined {
+  if (event.type === "turn-start") return "next-turn";
+  if (event.type === "step" && event.phase === "start") return "next-step";
+  return undefined;
 }
 
 /** 事件桥：持有作用域与块身份，把事件展开成两条出口。 */
@@ -350,6 +409,25 @@ export function createEventBridge(options: EventBridgeOptions): EventBridge {
           ? {}
           : { approvalDeadline: now() + options.approvalTimeoutMs }),
       });
+      // 排队认领：交付被摘走的文本（回合号取本次事件归一化后的作用域；0/0 = 尚未收到
+      // 回合边界，交付会开出假节，故跳过——登记仍由 App 的 claim 回调清掉）
+      const target = claimTargetOf(event);
+      if (target !== undefined && options.claimQueued !== undefined) {
+        const claim = options.claimQueued(target);
+        if (claim.texts.length > 0 && plan.scope.turn > 0) {
+          // steer 认领＝插队送达：先给上一条用户输入打「被续接」（与恢复路径同口径）
+          if (target === "next-step") {
+            plan.deliveries.push({ kind: "user-flag", steerContinued: true });
+          }
+          plan.deliveries.push({
+            kind: "user",
+            turn: plan.scope.turn,
+            step: target === "next-turn" ? 0 : plan.scope.step,
+            text: claim.texts.join("\n"),
+            ...(target === "next-step" ? { queued: "steer" as const } : {}),
+          });
+        }
+      }
       apply(plan);
     },
     onUserSubmit(text: string): void {

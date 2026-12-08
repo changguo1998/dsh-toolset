@@ -6,7 +6,9 @@
 // 本模块被 import 时不得有顶层副作用（否则 loader 阶段就会抢占 TTY）。
 
 import { App } from "./app/index.ts";
+import type { QuestionAnswer } from "./app/adapter/types/session-events.ts";
 import { asAgentLike } from "./app/adapter/host-session.ts";
+import { loadTuiConfig, type TuiConfig } from "./app/config.ts";
 import {
   attachEffect,
   createWarner,
@@ -17,6 +19,7 @@ import {
 } from "./app/runtime/context.ts";
 import { parseStartupArgs } from "./app/runtime/lifecycle.ts";
 import { createRenderer, type Renderer } from "./renderer/index.ts";
+import { resolveThemes, type ResolvedThemes } from "./renderer/theme-config.ts";
 
 /** bundle 条目 id（与 cordis.patch.yml / profile 层一致）。 */
 export const name = "tui";
@@ -77,6 +80,16 @@ export interface Assembly {
 }
 
 /**
+ * 启动主题解析（纯函数）：`tui.config.json` 的 theme 段 → 调色板注册表 + 启动默认主题。
+ * 配置缺失 / theme 段缺省一律回内置兜底快照（逐字段回退在 `renderer/theme-config.ts`）。
+ */
+export function resolveStartupThemes(
+  config: TuiConfig = loadTuiConfig(),
+): ResolvedThemes {
+  return resolveThemes(config.theme);
+}
+
+/**
  * 纯装配：解析参数、建会话、建 renderer 与 App、订阅宿主事件。
  * 任何宿主面缺失都降级（告警一次），不抛错给宿主。
  */
@@ -89,6 +102,14 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
   const agents = readService<AgentsFace>(ctx, "agents");
   if (typeof agents?.create !== "function") {
     throw new Error("ctx.agents.create 不可用（缺 dsh-agent-loop）");
+  }
+
+  // 配置文件（`TUI/tui.config.json`）：本步只消费 theme 段（调色板解析）与 notify 段（bell 符号）；
+  // 文件缺失/非法一律回内置默认。主题链：内联 palettes.<id> → paletteDir 文件 → 内置快照。
+  const fileConfig = loadTuiConfig();
+  const themeConfig = resolveStartupThemes(fileConfig);
+  for (const message of themeConfig.warnings) {
+    warnOnce(`theme:${message}`, message);
   }
 
   // 启动参数：命令行（宿主内层参数）优先于插件 config
@@ -123,12 +144,43 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
 
   const agent = (handle as { agent?: unknown } | undefined)?.agent;
   const sessionId = asAgentLike(agent)?.session.id;
-  const renderer = options.renderer ?? createRenderer();
+  const renderer =
+    options.renderer ?? createRenderer({ themes: themeConfig.themes });
   const app = new App({
     renderer,
     agent,
+    themeId: themeConfig.active,
+    ...(fileConfig.notify?.enabled === undefined
+      ? {}
+      : { notifyEnabled: fileConfig.notify.enabled }),
     ...(sessionId === undefined ? {} : { sessionId }),
     boundary: () => readService<unknown>(ctx, "cBoundary"),
+    // 标题栏 plan 段位来源（本仓 cFlow 服务面；缺失时按灰）
+    cFlow: () => readService<unknown>(ctx, "cFlow"),
+    // 命令面：目录与补全候选来自 cCommand；slash 行派发走宿主命令表
+    cCommand: () => readService<unknown>(ctx, "cCommand"),
+    commands: () => readService<unknown>(ctx, "commands"),
+    // `@` 文件提及候选（宿主 fileReferences，本 profile 由 file-reference-local 提供；缺失则整特性关闭）
+    fileReferences: () => readService<unknown>(ctx, "fileReferences"),
+    // 模型选择面板：目录与推理元数据来自宿主 llm；会话无记录时回落 agentDefaultModel
+    llm: () => readService<unknown>(ctx, "llm"),
+    agentDefaultModel: () => readService<unknown>(ctx, "agentDefaultModel"),
+    // 状态选项面板：/policy 写宿主审批服务；/permission 读宿主预设目录
+    approval: () => readService<unknown>(ctx, "approval"),
+    permissionPresets: () => readService<unknown>(ctx, "permissionPresets"),
+    // 历史会话面板：切换 / 新建走 agents，列表与内容走 sessionQuery，live 判定走 sessions
+    agents: () => readService<unknown>(ctx, "agents"),
+    sessionQuery: () => readService<unknown>(ctx, "sessionQuery"),
+    sessions: () => readService<unknown>(ctx, "sessions"),
+    // 共享列表面板族的数据面（缺面时对应命令只 warn，不开空面板）
+    cMemory: () => readService<unknown>(ctx, "cMemory"),
+    cGuide: () => readService<unknown>(ctx, "cGuide"),
+    cConstrain: () => readService<unknown>(ctx, "cConstrain"),
+    cSync: () => readService<unknown>(ctx, "cSync"),
+    // 状态列 Jobs / Agents 两块的数据面（缺面时该块整块省略）
+    jobs: () => readService<unknown>(ctx, "jobs"),
+    subagents: () => readService<unknown>(ctx, "subagents"),
+    warn,
     ...(config.approvalTimeoutMs === undefined
       ? {}
       : { approvalTimeoutMs: config.approvalTimeoutMs }),
@@ -153,6 +205,12 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
       app.onAgentStatus(payload);
     }),
   );
+  // goal 自动续轮开关（`goal/activation-changed` 总线事件，进程本地）：状态列 Goal 块的 ⟳
+  unbinds.push(
+    onHostEvent(ctx, "goal/activation-changed", (payload) => {
+      app.onGoalActivation(payload);
+    }),
+  );
   // 审批应答链：waterfall 应答者（返回裁定词即裁定；无人应答由宿主 fail-closed）
   unbinds.push(
     onHostEvent(ctx, "approval/request", (request, next) =>
@@ -162,6 +220,12 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
           "allowed-once" | "rejected" | "cancelled" | "unavailable"
         >,
       ),
+    ),
+  );
+  // 问答应答链：waterfall 应答者（返回整批答案即占用请求；无人应答由宿主报 NO_PROVIDER）
+  unbinds.push(
+    onHostEvent(ctx, "user-questions/request", (request, next) =>
+      app.questionAnswerer(request, next as () => Promise<QuestionAnswer>),
     ),
   );
 

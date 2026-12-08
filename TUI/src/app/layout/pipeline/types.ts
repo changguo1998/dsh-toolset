@@ -1,6 +1,6 @@
 // TUI/src/app/layout/pipeline/types.ts — 六步流水线的类型骨架（第 1 / 2 步）
 //
-// 口径见 TUI/docs/archived/2026-10-09-layout-segment-cache.md「设计」：
+// 口径（布局流水线的分段与缓存）：
 //   ① 接收（宿主事件 → 节缓存）② 结构（节 → box 序列，宽无关）
 // 本文件只放「宽无关」的两级；第 3 步起（pane / row / 行数表）的吃宽度类型
 // 待各批实现时补，避免先写出用不上的形状。
