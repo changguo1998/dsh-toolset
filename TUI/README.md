@@ -190,6 +190,10 @@ dsh --profile <profile> -c                   # 启动即加载最近会话
   一次。命令与输出以 `kind="shell"` 行上屏，同时写入**当前会话目录**下的 `shell.log`
   （每条命令一段，带时间戳与退出码；文件超 1 MiB 轮转为 `shell.log.1`），notice 给出文件路径与
   本次行区间，模型可按需读取。
+- 状态行：时间（`HH:MM`，与旧代一致只到分钟）、当前目录（家目录缩成 `~`）、git 摘要
+  （`分支 ↑领先 ↓落后 +未暂存新增 ~未暂存修改 -未暂存删除`，计数 0 省略，非仓库给 `—`）、
+  会话别名（`cSync.aliasList` 有该会话条目才显示 `@别名`）、模型段与 `ctx` / `cache` / 速率段。
+  时间、目录、git 与别名随 1 秒节拍刷新（git 与别名读取单飞，未回不叠发）。
 - 用量：状态行 `ctx` 段 = 最近一次调用 `input + cacheRead`（占比分母取宿主
   `llm.resolveModelInfo(provider, model).context.contextWindow`，未知时只显绝对量），
   `cache` 段 = 该次调用的缓存命中率；`/stats` 并列本会话累计（会话切换清零）。

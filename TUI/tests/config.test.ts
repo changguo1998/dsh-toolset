@@ -79,13 +79,10 @@ test("normalizeConfig：session 会话维护——autoCleanEmpty 布尔合法保
 
 test("loadTuiConfig：缺省路径读取真实文件；缺失路径回落默认不崩溃", () => {
   const c = loadTuiConfig();
-  assert.equal(c.layout?.activityHeightDivisor, 2, "默认文件 1/2");
-  assert.equal(c.layout?.statusColumnDivisor, 5, "默认文件 1/5");
-  assert.equal(
-    c.layout?.activityPlacement,
-    "auto",
-    "默认文件开启黄金比自动排列",
-  );
+  // 夹具不再覆盖 layout 段：与旧代默认一致（回合区 1/2、状态列 1/3、上下排列）
+  assert.equal(c.layout?.activityHeightDivisor, undefined);
+  assert.equal(c.layout?.statusColumnDivisor, undefined);
+  assert.equal(c.layout?.activityPlacement, undefined);
   const missing = loadTuiConfig("/nonexistent/tui.config.json");
   assert.deepEqual(missing, { layout: {} }, "缺失文件回落默认");
 });

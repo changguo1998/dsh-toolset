@@ -171,6 +171,8 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     ...(fileConfig.notify?.enabled === undefined
       ? {}
       : { notifyEnabled: fileConfig.notify.enabled }),
+    // `tui.config.json` 的 layout 段（状态列宽分母 / 回合区高与排列 / 底部两行高）
+    ...(fileConfig.layout === undefined ? {} : { layout: fileConfig.layout }),
     ...(sessionId === undefined ? {} : { sessionId }),
     boundary: () => readService<unknown>(ctx, "cBoundary"),
     // 标题栏 plan 段位来源（本仓 cFlow 服务面；缺失时按灰）

@@ -48,11 +48,11 @@ export function parseStartupArgs(args: readonly string[]): StartupArgs {
   };
 }
 
-/** 时钟文本（状态行时间槽位；`HH:MM:SS`）。 */
+/** 时钟文本（状态行时间槽位；与旧代一致只到分钟，`HH:MM`）。 */
 export function formatClock(now: number): string {
   const d = new Date(now);
   const pad = (n: number): string => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 /** 状态行节拍依赖（时间槽位每秒刷新；测试注入替身）。 */

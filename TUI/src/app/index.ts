@@ -108,6 +108,7 @@ import type {
   SessionInfo,
 } from "./adapter/types.ts";
 import type { CommandCandidate } from "./commands.ts";
+import type { TuiLayoutConfig } from "./config.ts";
 import { appendShellRecord } from "./adapter/shell-log.ts";
 import { maxDescScrollFor } from "./components/QuestionPrompt.ts";
 import { frameGeometry } from "./layout/geometry.ts";
@@ -166,6 +167,10 @@ import {
   type ShellRunner,
 } from "./runtime/local-shell.ts";
 import { replayResumedSession } from "./runtime/session-replay.ts";
+import {
+  createProcessStatusQueries,
+  type StatusQueries,
+} from "./runtime/status-queries.ts";
 import {
   createSessionStateSaver,
   restoreOfSnapshot,
@@ -296,6 +301,8 @@ export interface AppDependencies {
   exit?: ((code: number) => void) | undefined;
   /** 初始状态覆盖（测试用，缺省 `initialState()`） */
   initialState?: AppState | undefined;
+  /** `tui.config.json` 的 layout 段（状态列宽分母 / 回合区高与排列 / 底部两行高） */
+  layout?: TuiLayoutConfig | undefined;
   /** 启动即恢复（`-c` / `--resume`）：首帧后补一次历史重放（既有消息与工具记录逐条上屏） */
   resumedAtLaunch?: boolean | undefined;
   /** `guard` 服务惰读（`$` 模式执行前复查；缺失时 fail-open 放行并告警一次） */
@@ -345,6 +352,14 @@ export class App {
   readonly #windowCache: ContextWindowCache;
   /** 会话本地开关快照（400ms 合并落盘；切换会话 / dispose 前 flush） */
   readonly #sessionState: SessionStateSaver;
+  /** 状态行数据源（时间 / cwd / git 摘要；与旧代同口径） */
+  readonly #statusQueries: StatusQueries = createProcessStatusQueries();
+  /** git 摘要单飞（上一拍未回不叠发） */
+  #gitBusy = false;
+  /** 本会话别名缓存（值变化才落状态） */
+  #aliasCache: string | undefined;
+  /** 别名读取单飞 */
+  #aliasBusy = false;
   /** 列表面板保鲜定时停止函数（开新面板 / 收尾时停） */
   #panelKeepalive: (() => void) | undefined;
   /** 当前列表面板的命令与过滤词（面板内 `r` 手动重拉用；面板关闭即清空） */
@@ -423,12 +438,28 @@ export class App {
     this.#panelRefreshMs = deps.panelRefreshMs ?? 2000;
     let state =
       deps.initialState ??
-      initialState(
-        deps.themeId ?? DEFAULT_THEME,
-        deps.notifyEnabled === undefined
-          ? undefined
-          : { notifyEnabled: deps.notifyEnabled },
-      );
+      initialState(deps.themeId ?? DEFAULT_THEME, {
+        ...(deps.notifyEnabled === undefined
+          ? {}
+          : { notifyEnabled: deps.notifyEnabled }),
+        // tui.config.json 的 layout 段（与旧代同口径灌进状态：状态列宽分母 / 回合区高与排列 /
+        // 底部两行高；缺字段一律走布局层默认公式）
+        ...(deps.layout?.footerHeight === undefined
+          ? {}
+          : { footerHeight: deps.layout.footerHeight }),
+        ...(deps.layout?.activityHeightDivisor === undefined
+          ? {}
+          : { activityDivisor: deps.layout.activityHeightDivisor }),
+        ...(deps.layout?.activityTopRow === undefined
+          ? {}
+          : { activityTopRow: deps.layout.activityTopRow }),
+        ...(deps.layout?.activityPlacement === undefined
+          ? {}
+          : { activityPlacement: deps.layout.activityPlacement }),
+        ...(deps.layout?.statusColumnDivisor === undefined
+          ? {}
+          : { statusDivisor: deps.layout.statusColumnDivisor }),
+      });
     const sessionId = deps.sessionId;
     if (sessionId !== undefined && sessionId !== "") {
       state = reduceState(state, {
@@ -520,6 +551,10 @@ export class App {
     this.#ticker = createStatusTicker({
       tick: (now) => {
         this.dispatch({ type: "status", status: { time: formatClock(now) } });
+        // cwd 与 git 摘要：与旧代同口径每拍刷新（git 单飞，未回不叠发）
+        void this.#refreshStatusSources();
+        // 会话别名（cSync.aliasList，值变化才落状态；缺面静默跳过）
+        void this.#refreshSessionAlias();
         // 标题栏 plan 段位：与时间槽位同节拍惰读（异步回执到达才重绘）
         this.#planProbe.tick();
         // 状态列九块：同一 1 秒节拍刷新（单飞、值变化才落状态）
@@ -1103,6 +1138,59 @@ export class App {
     });
     // 按键后立即出帧：同 tick 的微任务合并仍然生效，视觉上无延迟
     this.#frameLoop.paint();
+  }
+
+  /**
+   * 状态行 cwd / git 摘要刷新（旧代 `StatusTicker` 同口径：每拍一次合并查询，git 单飞）。
+   *
+   * 读取失败按占位 `—`（旧代 `gitStatus` 内部已兜底），不抛错、不提示。
+   */
+  async #refreshStatusSources(): Promise<void> {
+    if (this.#gitBusy) return;
+    this.#gitBusy = true;
+    try {
+      const git = await Promise.resolve(this.#statusQueries.git());
+      this.dispatch({
+        type: "status",
+        status: { git: String(git), cwd: this.#statusQueries.cwd() },
+      });
+    } finally {
+      this.#gitBusy = false;
+    }
+  }
+
+  /**
+   * 会话别名刷新（旧代 TUI#48 同口径）：读 `cSync.aliasList()` 找本会话条目，
+   * 值变化才落状态；服务未挂载 / 无别名 / 读取异常一律静默跳过（状态行增强项）。
+   */
+  async #refreshSessionAlias(): Promise<void> {
+    if (this.#aliasBusy) return;
+    const sessionId = this.#state.activeSessionId ?? "";
+    if (sessionId === "") return;
+    const sync = this.#cSync?.() as
+      { aliasList?: () => Promise<unknown> | unknown } | undefined;
+    if (sync === undefined || typeof sync.aliasList !== "function") return;
+    this.#aliasBusy = true;
+    try {
+      const list = await Promise.resolve(sync.aliasList());
+      if (!Array.isArray(list)) return;
+      const alias = (
+        list as readonly { sessionId?: unknown; alias?: unknown }[]
+      ).find(
+        (entry) =>
+          entry.sessionId === sessionId && typeof entry.alias === "string",
+      )?.alias as string | undefined;
+      if (alias === this.#aliasCache) return;
+      this.#aliasCache = alias;
+      this.dispatch({
+        type: "status",
+        status: alias === undefined ? {} : { alias },
+      });
+    } catch {
+      // 增强项：读取异常静默跳过
+    } finally {
+      this.#aliasBusy = false;
+    }
   }
 
   /** 审批面板文案（调试与测试只读；面板数据来自 `approval/request` 事件） */

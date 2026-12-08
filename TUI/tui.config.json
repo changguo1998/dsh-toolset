@@ -1,9 +1,4 @@
 {
-  "layout": {
-    "activityHeightDivisor": 2,
-    "activityPlacement": "auto",
-    "statusColumnDivisor": 5
-  },
   "notify": {
     "enabled": true,
     "idleThresholdMs": 8000
