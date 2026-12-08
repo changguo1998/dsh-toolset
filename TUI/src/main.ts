@@ -54,9 +54,20 @@ interface AgentsFace {
   }): Promise<unknown>;
 }
 
-/** `ctx.sessionQuery` 的结构面（`-c` 会话列举用；读不到就新建会话）。 */
+/**
+ * `ctx.sessionQuery` 的结构面（`-c` 会话列举用）。
+ *
+ * 真实方法名是 `listSessions(): Promise<SessionRecord[]>`（`@deepseek-ai/dsh-session-query`），
+ * 每条记录是 `{ header, live, persisted }`，会话 id 在 `header.id`、启动目录在 `header.cwd`；
+ * 回执按宿主保证的「newest-first」顺序给。读不到就新建会话。
+ */
 interface SessionQueryFace {
-  list?(): Promise<readonly { id?: unknown }[]> | readonly { id?: unknown }[];
+  listSessions?(): Promise<readonly SessionRecordFace[]>;
+}
+
+/** 会话记录（宿主 `SessionRecord` 的结构面：只取本包用到的字段）。 */
+interface SessionRecordFace {
+  header?: { id?: unknown; cwd?: unknown } | undefined;
 }
 
 /** 会话句柄（`agents.create` / `agents.resume` 的返回）。 */
@@ -120,17 +131,21 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
   const cwd = config.cwd ?? process.cwd();
 
   let handle: unknown;
+  // 启动即恢复（`--resume` / `-c`）：App 据此在首帧后补一次历史重放
+  let resumedAtLaunch = false;
   if (resumeId !== undefined && resumeId !== "") {
     handle = await resumeSession(agents, resumeId, agentOptions, warnOnce);
+    resumedAtLaunch = handle !== undefined;
   }
   if (handle === undefined && wantContinue) {
-    const target = await recentSessionId(ctx);
+    const target = await recentSessionId(ctx, cwd);
     if (target !== undefined) {
       handle = await resumeSession(agents, target, agentOptions, warnOnce);
+      resumedAtLaunch = handle !== undefined;
     } else {
       warnOnce(
         "continue-unavailable",
-        "-c / --continue：拿不到最近会话（sessionQuery 未挂载），改为新建会话",
+        "-c / --continue：拿不到最近会话（sessionQuery.listSessions 不可用或无记录），改为新建会话",
       );
     }
   }
@@ -172,6 +187,8 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     agents: () => readService<unknown>(ctx, "agents"),
     sessionQuery: () => readService<unknown>(ctx, "sessionQuery"),
     sessions: () => readService<unknown>(ctx, "sessions"),
+    // 会话标题写面（/rename → sessionTitle.rename；缺失时命令只提示不可用）
+    sessionTitle: () => readService<unknown>(ctx, "sessionTitle"),
     // 共享列表面板族的数据面（缺面时对应命令只 warn，不开空面板）
     cMemory: () => readService<unknown>(ctx, "cMemory"),
     cGuide: () => readService<unknown>(ctx, "cGuide"),
@@ -180,6 +197,9 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     // 状态列 Jobs / Agents 两块的数据面（缺面时该块整块省略）
     jobs: () => readService<unknown>(ctx, "jobs"),
     subagents: () => readService<unknown>(ctx, "subagents"),
+    // `$` 模式执行前复查面（security-guard；缺失时 fail-open 放行并告警一次）
+    guard: () => readService<unknown>(ctx, "guard"),
+    resumedAtLaunch,
     warn,
     ...(config.approvalTimeoutMs === undefined
       ? {}
@@ -273,22 +293,34 @@ async function resumeSession(
   }
 }
 
-/** `-c`：取最近一条会话 id（服务缺失 / 形状不符 / 抛错都回 undefined）。 */
-async function recentSessionId(ctx: unknown): Promise<string | undefined> {
+/**
+ * `-c` / `--continue`：取最近一条会话 id。
+ *
+ * 宿主 `sessionQuery.listSessions()` 已按「newest-first」排序，故取第一条；同目录（当前 cwd）
+ * 会话优先——跨项目继续上一个会话没有意义（与 `/continue` 面板路径同口径）。
+ * 服务缺失 / 形状不符 / 抛错都回 undefined（调用方回落新建会话并告警一次）。
+ */
+async function recentSessionId(
+  ctx: unknown,
+  cwd: string,
+): Promise<string | undefined> {
   const query = readService<SessionQueryFace>(ctx, "sessionQuery");
-  if (query === undefined || typeof query.list !== "function") {
+  if (query === undefined || typeof query.listSessions !== "function") {
     return undefined;
   }
+  let records: readonly SessionRecordFace[];
   try {
-    const records = await query.list();
-    for (const record of records) {
-      const id = record?.id;
-      if (typeof id === "string" && id !== "") return id;
-    }
+    records = await query.listSessions();
   } catch {
     return undefined;
   }
-  return undefined;
+  if (!Array.isArray(records)) return undefined;
+  const usable = records.filter(
+    (record): record is { header: { id: string; cwd?: unknown } } =>
+      typeof record?.header?.id === "string" && record.header.id !== "",
+  );
+  const sameCwd = usable.find((record) => record.header.cwd === cwd);
+  return (sameCwd ?? usable[0])?.header.id;
 }
 
 /** 新会话 id 后缀（不引入额外依赖：时间戳 + 随机串足够唯一）。 */

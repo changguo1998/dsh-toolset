@@ -61,6 +61,69 @@ function closeOtherPanels(host: ListPanelHost): void {
   if (state.jobsPanel !== null) host.dispatch({ type: "jobs-panel-close" });
 }
 
+/** 面板内容保鲜间隔（ms；旧代 `/agents` 2 秒重拉同口径）。 */
+export const LIST_PANEL_REFRESH_MS = 2000;
+
+/** 保鲜定时依赖（测试注入替身与更短间隔）。 */
+export interface PanelKeepaliveOptions {
+  intervalMs?: number | undefined;
+  schedule?: ((fn: () => void, ms: number) => unknown) | undefined;
+  cancelSchedule?: ((handle: unknown) => void) | undefined;
+}
+
+/**
+ * 面板打开期间定时重拉数据（旧代 `/agents` 2 秒保鲜）。
+ *
+ * 只刷新**仍是同一个 kind** 的面板：面板已关闭 / 已换 kind 时定时器自行退场并停止；
+ * 上一次重拉未回时不叠发（面板数据是快照，晚到的旧数据覆盖新数据反而退化）。
+ * 重拉失败保持旧行、不提示（面板内容只是陈旧，不是错误）。返回停止函数（幂等）。
+ */
+export function startPanelKeepalive(
+  command: ListPanelCommand,
+  query: string,
+  host: ListPanelHost,
+  options: PanelKeepaliveOptions = {},
+): () => void {
+  const kind = LIST_PANEL_KIND[command];
+  const intervalMs = options.intervalMs ?? LIST_PANEL_REFRESH_MS;
+  const schedule =
+    options.schedule ??
+    ((fn: () => void, ms: number): unknown => {
+      const handle = setInterval(fn, ms);
+      handle.unref?.();
+      return handle;
+    });
+  const cancelSchedule =
+    options.cancelSchedule ??
+    ((handle: unknown): void => clearInterval(handle as NodeJS.Timeout));
+  let busy = false;
+  let handle: unknown;
+  const stop = (): void => {
+    if (handle === undefined) return;
+    cancelSchedule(handle);
+    handle = undefined;
+  };
+  handle = schedule(() => {
+    if (host.getState().commandPanel?.kind !== kind) {
+      stop();
+      return;
+    }
+    if (busy) return;
+    busy = true;
+    void host.load(command, query).then(
+      (rows) => {
+        busy = false;
+        if (host.getState().commandPanel?.kind !== kind) return;
+        host.dispatch({ type: "command-panel-data", kind, rows });
+      },
+      () => {
+        busy = false;
+      },
+    );
+  }, intervalMs);
+  return stop;
+}
+
 /**
  * 打开列表命令对应的共享面板。
  *

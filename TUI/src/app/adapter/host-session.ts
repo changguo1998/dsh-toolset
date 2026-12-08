@@ -1,12 +1,19 @@
 // TUI/src/app/adapter/host-session.ts — 提交通道（用户输入 → 宿主 agent）
 //
-// 7a 语义：agent 空闲时把输入作为一轮消息发出（优先 `followup`，缺它才用 `steer`）。
-// 繁忙排队（next-turn / next-step 的排队块）留 7b；本段不做。
+// 两条宿主投递面（宿主 `Agent` 契约，见 `docs/host/DSH-CTX-API.md` §4）：
+//   - `agent.followup(message)`：排一个**普通回合**（next-turn 队列；回合开始时认领）；
+//   - `agent.steer(message)`：投递到**最近 step 边界**（next-step 队列；运行中下一 step 认领，
+//     空闲时立即起一轮），宿主缺此方法时降级 followup。
+// 目标由调用方按输入模式给：`<`（followup）→ next-turn、`>`（steer 默认）运行中 → next-step。
+// 另提供 `cancel()`（`agent.cancel({kind:'user'})`，供 `!` 打断模式）。
 
 import { randomUUID } from "node:crypto";
 import type { DshAgentLike, DshUserMessageLike } from "./types/runtime.ts";
 
-/** 提交结果：投递走了哪个通道；`none` = 宿主 agent 不可用，调用方据此提示。 */
+/** 投递目标：next-turn = `followup`；next-step = `steer`（宿主无 steer 时降级 followup）。 */
+export type SubmitTarget = "next-turn" | "next-step";
+
+/** 提交结果：实际走了哪个宿主通道；`none` = 宿主 agent 不可用，调用方据此提示。 */
 export type SubmitChannel = "followup" | "steer" | "none";
 
 /** 结构型用户消息（必须带唯一 id：宿主持久化校验按消息 id 判定 identified）。 */
@@ -48,25 +55,38 @@ export function asAgentLike(value: unknown): DshAgentLike | undefined {
 
 /** 提交通道：入参只是一个可能缺失的 agent 句柄。 */
 export interface Submitter {
-  /** 发送一条用户消息；失败/不可用返回 `none`（调用方自行提示，不抛错）。 */
-  submit(text: string): SubmitChannel;
+  /**
+   * 发送一条用户消息；失败/不可用返回 `none`（调用方自行提示，不抛错）。
+   * `target` 缺省 = next-turn（`followup`）；next-step 时宿主无 steer → 降级 followup。
+   */
+  submit(text: string, target?: SubmitTarget): SubmitChannel;
   /** 打断当前回合（宿主 `agent.cancel({kind:'user'})`；缺失则忽略）。 */
   cancel(): boolean;
+  /** 宿主 agent 是否具备官方 steer（false 时调用方提示降级）。 */
+  canSteer(): boolean;
   readonly sessionId: string | undefined;
 }
 
-/** 建提交通道（宿主面读法：优先 followup，缺它才用 steer）。 */
+/** 建提交通道：`next-step` 走 steer（宿主有），其余走 followup。 */
 export function createSubmitter(agent: unknown): Submitter {
   const like = asAgentLike(agent);
   const raw = agent as
     { cancel?: (cause: { kind: "user" }) => unknown } | undefined;
+  const steer = like?.steer;
   let busy = false;
   return {
     sessionId: like?.session.id,
-    submit(text: string): SubmitChannel {
+    canSteer(): boolean {
+      return steer !== undefined;
+    },
+    submit(text: string, target: SubmitTarget = "next-turn"): SubmitChannel {
       if (like === undefined || text.trim() === "" || busy) return "none";
       busy = true;
       try {
+        if (target === "next-step" && steer !== undefined) {
+          steer(buildUserMessage(text));
+          return "steer";
+        }
         like.followup(buildUserMessage(text));
         return "followup";
       } catch {

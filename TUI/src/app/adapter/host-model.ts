@@ -190,6 +190,81 @@ export async function readModelReasoning(
 }
 
 /**
+ * 上下文窗口缓存（状态行 `/stats` 的占用百分比分母）。
+ *
+ * 宿主 `llm.resolveModelInfo(provider, model)` 是异步且可能抛错（adapter 未披露窗口）；
+ * 状态行每次 usage 都要分母，故按 `provider/model` 缓存读数：命中直接给值、未命中发一次
+ * 解析，失败（含未披露）也记一条「无窗口」，不反复重试。
+ */
+export interface ContextWindowCache {
+  /** 已解析读数（未解析过 / 未披露 → undefined） */
+  known(provider: string, model: string): number | undefined;
+  /** 解析一次（命中缓存直接回；在途复用同一 Promise；失败 → undefined 并记住失败） */
+  resolve(provider: string, model: string): Promise<number | undefined>;
+}
+
+export function createContextWindowCache(
+  readLlm: () => unknown,
+): ContextWindowCache {
+  /** key → 窗口（缺省 = 已查过但宿主未披露，用 `null` 区分「未查」） */
+  const windows = new Map<string, number | null>();
+  const inflight = new Map<string, Promise<number | undefined>>();
+  const keyOf = (provider: string, model: string): string =>
+    `${provider}/${model}`;
+  const apply = (
+    provider: string,
+    model: string,
+    info: unknown,
+  ): number | undefined => {
+    const window = (
+      info as { context?: { contextWindow?: unknown } } | undefined
+    )?.context?.contextWindow;
+    const ok =
+      typeof window === "number" && Number.isInteger(window) && window > 0;
+    windows.set(keyOf(provider, model), ok ? window : null);
+    return ok ? window : undefined;
+  };
+  return {
+    known(provider: string, model: string): number | undefined {
+      const hit = windows.get(keyOf(provider, model));
+      return typeof hit === "number" ? hit : undefined;
+    },
+    resolve(provider: string, model: string): Promise<number | undefined> {
+      const hit = windows.get(keyOf(provider, model));
+      if (hit !== undefined) {
+        return Promise.resolve(typeof hit === "number" ? hit : undefined);
+      }
+      const pending = inflight.get(keyOf(provider, model));
+      if (pending !== undefined) return pending;
+      const face = asLlm(readLlm());
+      if (face === undefined || typeof face.resolveModelInfo !== "function") {
+        windows.set(keyOf(provider, model), null);
+        return Promise.resolve(undefined);
+      }
+      let called: unknown;
+      try {
+        called = face.resolveModelInfo(provider, model);
+      } catch {
+        // 同步抛错（adapter 未注册 / 未披露窗口）：记「无窗口」，不比异步失败更特殊
+        windows.set(keyOf(provider, model), null);
+        return Promise.resolve(undefined);
+      }
+      const task = Promise.resolve(called).then(
+        (info) => apply(provider, model, info),
+        () => {
+          windows.set(keyOf(provider, model), null);
+          return undefined;
+        },
+      );
+      inflight.set(keyOf(provider, model), task);
+      return task.finally(() => {
+        inflight.delete(keyOf(provider, model));
+      });
+    },
+  };
+}
+
+/**
  * 写会话模型选择（宿主 `Agent.model.select`）：只改会话内引用、对下一步生效，不写宿主设置。
  * 宿主未暴露该方法时抛错，调用方据此提示不可用。
  */

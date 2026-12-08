@@ -57,8 +57,10 @@ export async function readHistoryRecords(options: {
 /**
  * 一个会话的归一化消息（只读浏览 / 恢复后的历史重放共用）。
  *
- * 读取顺序与宿主契约一致：`readSurface`（surface fold，persisted 会话可用）→
- * `readSession`（完整日志，作为最后兜底）。两者都不可用则抛错（面板落 error 阶段）。
+ * 读取顺序与宿主契约一致：live 内存事件（含最新未持久化内容，且带回合边界）→
+ * `readSurface`（surface fold，persisted 会话可用）→ `readSession`（完整日志，最后兜底）。
+ * **`readSurface` 抛错（日志损坏 / 读失败）也回落 `readSession`**；两者都不可用或都抛错
+ * 才抛错（调用方据错误给 warn，不阻塞启动）。
  */
 export async function readHistoryMessages(options: {
   sessionQuery: SessionQueryLike;
@@ -75,17 +77,73 @@ export async function readHistoryMessages(options: {
   ) {
     return normalizeHistoryMessages(live.events);
   }
+  let surfaceError: unknown;
   if (typeof query.readSurface === "function") {
-    const snap = await query.readSurface(options.sessionId);
-    return normalizeHistoryMessages(snap.events);
+    try {
+      const snap = await query.readSurface(options.sessionId);
+      return normalizeHistoryMessages(snap.events);
+    } catch (error) {
+      surfaceError = error; // 回落到完整日志；两者皆失败时抛后者的错误（更接近根因）
+    }
   }
   if (typeof query.readSession === "function") {
     const snap = await query.readSession(options.sessionId);
     return normalizeHistoryMessages(snap.events);
   }
-  throw new Error(
-    "sessionQuery 未暴露 readSession/readSurface，无法读取会话内容",
-  );
+  throw surfaceError !== undefined
+    ? surfaceError
+    : new Error(
+        "sessionQuery 未暴露 readSession/readSurface，无法读取会话内容",
+      );
+}
+
+/**
+ * 会话日志里**末条** `model/selection`（恢复会话时状态行显示宿主记录的模型）。
+ *
+ * 读口顺序：`readSession`（完整日志——`model/selection` 是 log-only 事件，surface fold 会滤掉）
+ * → `readSurface`（瘦宿主兜底）；两者都不可用 / 读失败 / 无记录 → undefined（保持占位）。
+ */
+export async function readSessionModelSelection(
+  sessionQuery: SessionQueryLike | undefined,
+  sessionId: string,
+): Promise<
+  { provider: string; model: string; reasoningEffort?: string } | undefined
+> {
+  if (sessionQuery === undefined) return undefined;
+  let events: readonly Record<string, unknown>[] | undefined;
+  if (typeof sessionQuery.readSession === "function") {
+    try {
+      events = (await sessionQuery.readSession(sessionId)).events;
+    } catch {
+      events = undefined;
+    }
+  }
+  if (events === undefined && typeof sessionQuery.readSurface === "function") {
+    try {
+      events = (await sessionQuery.readSurface(sessionId)).events;
+    } catch {
+      events = undefined;
+    }
+  }
+  if (events === undefined) return undefined;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event?.["type"] !== "model/selection") continue;
+    const data = (event["data"] ?? {}) as Record<string, unknown>;
+    const provider = data["provider"];
+    const model = data["model"];
+    if (typeof provider !== "string" || provider === "") return undefined;
+    if (typeof model !== "string" || model === "") return undefined;
+    const effort = data["reasoningEffort"];
+    return {
+      provider,
+      model,
+      ...(typeof effort === "string" && effort !== ""
+        ? { reasoningEffort: effort }
+        : {}),
+    };
+  }
+  return undefined;
 }
 
 /** 官方标题（`sessionQuery.readTitle`；缺失 / 抛错 / 空标题都回 undefined，调用方本地兜底）。 */

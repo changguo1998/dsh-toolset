@@ -36,8 +36,17 @@ import { asFileReferences } from "./adapter/host-files.ts";
 import {
   readModelCatalog,
   readModelReasoning,
+  readAgentSelection,
+  createContextWindowCache,
   selectAgentModel,
+  thinkingSuffix,
+  type ContextWindowCache,
 } from "./adapter/host-model.ts";
+import { renameSessionTitle } from "./adapter/host-title.ts";
+import {
+  readSessionUiState,
+  writeSessionUiState,
+} from "./adapter/session-ui-state.ts";
 import {
   readPermissionCatalog,
   setApprovalPolicy as writeApprovalPolicy,
@@ -71,6 +80,7 @@ import {
   readHistoryMessages,
   readHistoryRecords,
   readHistoryTitle,
+  readSessionModelSelection,
 } from "./adapter/host-history.ts";
 import {
   asCBoundary,
@@ -97,9 +107,11 @@ import type {
   SessionInfo,
 } from "./adapter/types.ts";
 import type { CommandCandidate } from "./commands.ts";
+import { appendShellRecord } from "./adapter/shell-log.ts";
 import { maxDescScrollFor } from "./components/QuestionPrompt.ts";
 import { frameGeometry } from "./layout/geometry.ts";
-import { sectionsFromLocal } from "./layout/pipeline/replay.ts";
+import { modelLabel } from "./layout/status-line.ts";
+import { sectionsFromBuffer } from "./layout/pipeline/replay.ts";
 import { applyDelivery, createSections } from "./layout/pipeline/sections.ts";
 import type { SectionsState } from "./layout/pipeline/sections.ts";
 import type { BlockDelivery } from "./layout/pipeline/types.ts";
@@ -126,7 +138,9 @@ import {
 } from "./runtime/history-panel.ts";
 import {
   handleListPanelKey,
+  LIST_PANEL_KIND,
   openListPanel,
+  startPanelKeepalive,
   type ListPanelCommand,
   type ListPanelHost,
 } from "./runtime/list-panels.ts";
@@ -144,6 +158,19 @@ import {
   type LocalCommandHost,
 } from "./runtime/local-commands.ts";
 import { createPlanStageProbe, type PlanStageProbe } from "./runtime/probes.ts";
+import {
+  createLocalShell,
+  type LocalShell,
+  type ShellOutputLine,
+  type ShellRunner,
+} from "./runtime/local-shell.ts";
+import { replayResumedSession } from "./runtime/session-replay.ts";
+import {
+  createSessionStateSaver,
+  restoreOfSnapshot,
+  type SessionStateIO,
+  type SessionStateSaver,
+} from "./runtime/session-state.ts";
 import {
   createStatusColumnProbe,
   type StatusColumnProbe,
@@ -172,6 +199,19 @@ const MEMORY_LEVELS = ["G", "P", "S"] as const;
 
 /** 连按两次 Ctrl+C 的判定窗口（ms）。 */
 export const EXIT_CONFIRM_WINDOW_MS = 1500;
+
+/**
+ * 落快照的四项本地开关是否变化（主题 / 状态列显隐 / 下半区显隐 / 符号统一）。
+ * 只有这四项随会话持久化——其余状态属宿主日志或进程本地，不进 `tui-state.json`。
+ */
+function localSwitchesChanged(prev: AppState, next: AppState): boolean {
+  return (
+    prev.themeId !== next.themeId ||
+    prev.statusColumnVisible !== next.statusColumnVisible ||
+    prev.lowerPanesVisible !== next.lowerPanesVisible ||
+    prev.symbolUnify !== next.symbolUnify
+  );
+}
 
 /** App 依赖：宿主侧只给「agent 句柄 + 服务惰读函数 + 渲染器」。 */
 export interface AppDependencies {
@@ -210,6 +250,14 @@ export interface AppDependencies {
   sessionQuery?: (() => unknown) | undefined;
   /** `sessions` 服务惰读（live 会话判定与删除守卫） */
   sessions?: (() => unknown) | undefined;
+  /** `sessionTitle` 服务惰读（`/rename` 写宿主会话标题；缺失时命令提示不可用） */
+  sessionTitle?: (() => unknown) | undefined;
+  /** 会话状态快照读写（`tui-state.json`；缺省用 adapter 的文件读写，测试注入内存替身） */
+  sessionState?: SessionStateIO | undefined;
+  /** 快照合并写延迟（ms，缺省 400；测试注入更短值） */
+  sessionStateSaveMs?: number | undefined;
+  /** 列表面板保鲜间隔（ms，缺省 2000；0 = 关闭） */
+  panelRefreshMs?: number | undefined;
   /** `cMemory` 服务惰读（/memory 列表） */
   cMemory?: (() => unknown) | undefined;
   /** `cGuide` 服务惰读（/guard 的注入规则段） */
@@ -235,6 +283,19 @@ export interface AppDependencies {
   exit?: ((code: number) => void) | undefined;
   /** 初始状态覆盖（测试用，缺省 `initialState()`） */
   initialState?: AppState | undefined;
+  /** 启动即恢复（`-c` / `--resume`）：首帧后补一次历史重放（既有消息与工具记录逐条上屏） */
+  resumedAtLaunch?: boolean | undefined;
+  /** `guard` 服务惰读（`$` 模式执行前复查；缺失时 fail-open 放行并告警一次） */
+  guard?: (() => unknown) | undefined;
+  /** `$` 模式本地执行器替身（测试注入；缺省真实 spawn） */
+  shellRunner?: ShellRunner | undefined;
+  /** `$` 模式落文件替身（测试注入；缺省写会话目录下的 `shell.log`） */
+  shellLog?:
+    | ((
+        sessionId: string,
+        record: Parameters<typeof appendShellRecord>[1],
+      ) => ReturnType<typeof appendShellRecord>)
+    | undefined;
 }
 
 /** App 控制器。 */
@@ -266,6 +327,15 @@ export class App {
   readonly #agents: (() => unknown) | undefined;
   readonly #sessionQuery: (() => unknown) | undefined;
   readonly #sessions: (() => unknown) | undefined;
+  readonly #sessionTitle: (() => unknown) | undefined;
+  /** 上下文窗口缓存（`/stats` 与状态行 ctx 段的分母） */
+  readonly #windowCache: ContextWindowCache;
+  /** 会话本地开关快照（400ms 合并落盘；切换会话 / dispose 前 flush） */
+  readonly #sessionState: SessionStateSaver;
+  /** 列表面板保鲜定时停止函数（开新面板 / 收尾时停） */
+  #panelKeepalive: (() => void) | undefined;
+  /** 列表面板保鲜间隔（ms；0 = 关闭） */
+  readonly #panelRefreshMs: number;
   readonly #cFlow: (() => unknown) | undefined;
   readonly #cMemory: (() => unknown) | undefined;
   readonly #cGuide: (() => unknown) | undefined;
@@ -282,6 +352,16 @@ export class App {
   readonly #inflight: Set<AbortController> = new Set();
   #lastInterruptAt = Number.NEGATIVE_INFINITY;
   #unsubscribe: (() => void)[] = [];
+  /** 正在按快照回填（此时不反过来触发落盘） */
+  #restoring = false;
+  /** 上下文窗口解析在途（同一时刻只发一次） */
+  #windowInflight = false;
+  /** 已提示过「宿主无 steer」降级（每次运行只提示一次） */
+  #steerFallbackNoticed = false;
+  /** 启动即恢复（`-c` / `--resume`）：`#start` 后补一次历史重放 */
+  readonly #resumedAtLaunch: boolean;
+  /** `$` 模式执行面（复查 → 本地子进程 → 上屏 → 落文件） */
+  readonly #shell: LocalShell;
 
   constructor(deps: AppDependencies) {
     this.#renderer = deps.renderer;
@@ -298,6 +378,19 @@ export class App {
     this.#agents = deps.agents;
     this.#sessionQuery = deps.sessionQuery;
     this.#sessions = deps.sessions;
+    this.#sessionTitle = deps.sessionTitle;
+    this.#windowCache = createContextWindowCache(() => this.#llm?.());
+    this.#sessionState = createSessionStateSaver({
+      io: deps.sessionState ?? {
+        read: (id) => readSessionUiState(id),
+        write: (id, snapshot) => {
+          writeSessionUiState(id, snapshot);
+        },
+      },
+      ...(deps.sessionStateSaveMs === undefined
+        ? {}
+        : { delayMs: deps.sessionStateSaveMs }),
+    });
     this.#cFlow = deps.cFlow;
     this.#cMemory = deps.cMemory;
     this.#cGuide = deps.cGuide;
@@ -310,6 +403,7 @@ export class App {
         process.stderr.write(`[tui] warn: ${message}\n`);
       });
     this.#warnOnce = createWarner(warn);
+    this.#panelRefreshMs = deps.panelRefreshMs ?? 2000;
     let state =
       deps.initialState ??
       initialState(
@@ -424,6 +518,20 @@ export class App {
       onStart: () => this.#start(),
       onStop: () => this.#stop(),
     });
+    this.#resumedAtLaunch = deps.resumedAtLaunch === true;
+    // `$` 模式：执行器（测试可换替身）与落文件出口（缺省写会话目录内的 shell.log）
+    const writeShellLog = deps.shellLog ?? appendShellRecord;
+    this.#shell = createLocalShell({
+      sessionId: () => this.#state.activeSessionId,
+      cwd: () => this.#state.systemStatus.cwd,
+      guard: () => deps.guard?.(),
+      warn: (key, message) => this.#warnOnce(`shell:${key}`, message),
+      now: this.#now,
+      deliver: (lines) => this.#deliverShellLines(lines),
+      notice: (text, tone) => this.#notice(text, tone),
+      writeLog: (sessionId, record) => writeShellLog(sessionId, record),
+      ...(deps.shellRunner === undefined ? {} : { runner: deps.shellRunner }),
+    });
   }
 
   /** 当前显示状态（测试与调试只读）。 */
@@ -455,18 +563,239 @@ export class App {
     this.#frameLoop.refresh();
   }
 
-  /** 状态写入的唯一漏斗：reducer + `@` 提及调度 + 标脏。 */
+  /** 状态写入的唯一漏斗：reducer + 会话快照调度 + `@` 提及调度 + 标脏。 */
   dispatch(action: StateAction): void {
     const prev = this.#state;
     this.#state = reduceState(this.#state, action);
+    const next = this.#state;
+    if (prev.activeSessionId !== next.activeSessionId) {
+      // 会话切换（resume / /new / 启动识别）：先落上一会话的本地开关，再按新会话快照回填
+      this.#sessionState.flush();
+      this.#restoreSessionState();
+      this.restoreSessionTitle();
+    } else if (!this.#restoring && localSwitchesChanged(prev, next)) {
+      this.#sessionState.schedule(next.activeSessionId, next);
+    }
     // `@` 提及候选来自宿主（异步）：token 变化才排一次去抖查询
     this.#mention.sync(prev);
     this.#frameLoop.paint();
   }
 
-  /** 归一化事件入口（宿主 `session/event` 展开后逐条进）。 */
+  /**
+   * 按当前会话的快照回填 TUI 本地开关（主题 / 状态列显隐 / 下半区显隐 / 符号统一）。
+   * 无快照（新会话、文件缺失、损坏）时不动状态，保持启动配置与缺省值。
+   */
+  #restoreSessionState(): void {
+    const sessionId = this.#state.activeSessionId;
+    if (sessionId === null) return;
+    const restore = restoreOfSnapshot(this.#sessionState.read(sessionId));
+    this.#restoring = true;
+    try {
+      if (restore.statusColumn !== undefined) {
+        this.dispatch({ type: "status-column", visible: restore.statusColumn });
+      }
+      if (restore.lowerPanes !== undefined) {
+        this.dispatch({ type: "lower-panes", visible: restore.lowerPanes });
+      }
+      if (restore.symbolUnify !== undefined) {
+        this.dispatch({ type: "symbol-unify", on: restore.symbolUnify });
+      }
+      if (restore.themeId !== undefined) {
+        this.dispatch({ type: "set-theme", themeId: restore.themeId });
+        this.#renderer.setTheme(restore.themeId);
+      }
+    } finally {
+      this.#restoring = false;
+    }
+  }
+
+  /**
+   * 归一化事件入口（宿主 `session/event` 展开后逐条进）。
+   * `usage` 到达时顺手解析上下文窗口（分母迟到不影响本轮显示：先显绝对量，读到再补）。
+   */
   applyEvent(event: DshEvent): void {
+    if (event.type === "model-selection") {
+      const merged = this.#mergeModelSelection(event);
+      this.#bridge.onEvent(merged);
+      this.#applyModelDisplay(merged);
+      return;
+    }
     this.#bridge.onEvent(event);
+    if (event.type === "usage") this.#resolveUsageWindow();
+  }
+
+  /**
+   * 模型选择合并：宿主 `model/selection` 未带 `reasoningEffort` 时沿用本会话已选等级。
+   *
+   * 用途是「`/model` 切换后的回显不被冲掉」：面板提交时先落了带 effort 的选择，宿主随后
+   * 落的日志事件若省略 effort（= 跟随宿主默认），直接覆盖会把状态行的等级后缀洗掉。
+   * 只在 provider/model 同一目标时沿用；换了模型就该按新事件（跟随默认）显示。
+   */
+  #mergeModelSelection(
+    event: Extract<DshEvent, { type: "model-selection" }>,
+  ): Extract<DshEvent, { type: "model-selection" }> {
+    if (event.reasoningEffort !== undefined) return event;
+    const existing = this.#state.modelBySession[event.sessionId];
+    if (
+      existing === undefined ||
+      existing.provider !== event.provider ||
+      existing.model !== event.model ||
+      existing.reasoningEffort === undefined
+    ) {
+      return event;
+    }
+    return { ...event, reasoningEffort: existing.reasoningEffort };
+  }
+
+  /**
+   * 状态行模型段刷新（provider/model[:effort]）：思考等级后缀要读宿主推理元数据（异步），
+   * 读不到时不给后缀（与旧代同口径：不臆造等级）。模型选择是显示事实，不写宿主设置。
+   */
+  #applyModelDisplay(
+    event: Extract<DshEvent, { type: "model-selection" }>,
+  ): void {
+    const provider = event.provider;
+    const model = event.model;
+    if (provider === undefined || model === undefined) return;
+    const selection = {
+      provider,
+      model,
+      ...(typeof event.reasoningEffort === "string"
+        ? { reasoningEffort: event.reasoningEffort }
+        : {}),
+    };
+    const label = modelLabel(selection);
+    this.dispatch({ type: "status", status: { model: label } });
+    void readModelReasoning(this.#llm?.(), provider, model).then(
+      (reasoning) => {
+        if (this.#lifecycle.disposed) return;
+        // 迟到的回执不覆盖更新后的模型段（期间用户又切了模型）
+        if (this.#state.systemStatus.model !== label) return;
+        this.dispatch({
+          type: "status",
+          status: {
+            modelThinking: thinkingSuffix(reasoning, selection.reasoningEffort),
+          },
+        });
+      },
+    );
+  }
+
+  /**
+   * 启动时会话模型的显示初值：**宿主会话日志末条 `model/selection`** 优先（log-only 事件，
+   * 恢复时不重放，须回读），读不到再回落宿主 `Agent.model.current()`；都没有保持占位（`—`）。
+   */
+  #restoreSessionModel(): void {
+    const sessionId = this.#state.activeSessionId;
+    const sessionQuery = asSessionQuery(this.#sessionQuery?.());
+    if (sessionId === null || sessionQuery === undefined) {
+      this.#applySessionModel();
+      return;
+    }
+    void readSessionModelSelection(sessionQuery, sessionId).then(
+      (selection) => {
+        if (this.#lifecycle.disposed) return;
+        if (this.#state.activeSessionId !== sessionId) return;
+        if (selection === undefined) {
+          this.#applySessionModel();
+          return;
+        }
+        this.applyEvent({ type: "model-selection", sessionId, ...selection });
+      },
+    );
+  }
+
+  /**
+   * 启动时会话模型的显示初值（兜底）：宿主 `Agent.model.current()`（恢复的会话已有记录）。
+   * 只补空白占位（`—`），已有取值（日志回读或模型事件先到）不覆盖。
+   */
+  #applySessionModel(): void {
+    if (this.#state.systemStatus.model !== "—") return;
+    const selection = readAgentSelection(this.#agent);
+    if (selection === undefined) return;
+    this.#applyModelDisplay({
+      type: "model-selection",
+      sessionId: this.#state.activeSessionId ?? "",
+      provider: selection.provider,
+      model: selection.model,
+      ...(selection.reasoningEffort === undefined
+        ? {}
+        : { reasoningEffort: selection.reasoningEffort }),
+    });
+  }
+
+  /**
+   * 启动即恢复的历史重放（`-c` / `--resume`）：异步读既有消息 → 折历史行 → 重放成节缓存。
+   * 不阻塞首帧；读失败或会话已切走就丢弃（warn notice 由重放器给）。
+   */
+  #replayResumedSession(): void {
+    void replayResumedSession({
+      sessionId: () => this.#state.activeSessionId,
+      title: () => this.#state.sessionTitle,
+      readMessages: (id) => this.#readHistoryMessages(id),
+      dispatch: (action) => this.dispatch(action),
+      replay: (rows) => this.#replayRows(rows),
+      notice: (text, tone) => this.#notice(text, tone),
+      isCurrent: (id) =>
+        !this.#lifecycle.disposed && this.#state.activeSessionId === id,
+    });
+  }
+
+  /** `$` 模式上屏：状态缓冲（`shell-lines`，旧路径与 /copy 用）与节缓存（kind="shell" 行）双写。 */
+  #deliverShellLines(lines: readonly ShellOutputLine[]): void {
+    if (lines.length === 0) return;
+    this.dispatch({
+      type: "shell-lines",
+      lines: lines.map((line) => ({
+        text: line.text,
+        ...(line.tone === undefined ? {} : { tone: line.tone }),
+      })),
+    });
+    for (const line of lines) {
+      this.#applyDelivery({ kind: "shell", text: line.text });
+    }
+  }
+
+  /**
+   * 启动 / 切换恢复时补读会话标题（宿主 `sessionQuery.readTitle` 折叠 `session/title` 日志）。
+   *
+   * 标题栏真源仍是 `session/title` 事件：读到的值经同一事件链路回填，不另立状态字段；
+   * 读不到（无标题事件 / 服务缺失 / 会话已切走）就不动，保持占位。
+   */
+  restoreSessionTitle(): void {
+    const sessionId = this.#state.activeSessionId;
+    const sessionQuery = asSessionQuery(this.#sessionQuery?.());
+    if (sessionId === null || sessionQuery === undefined) return;
+    void readHistoryTitle(sessionQuery, sessionId).then((title) => {
+      if (title === undefined) return;
+      if (this.#state.activeSessionId !== sessionId) return;
+      this.applyEvent({ type: "session-title", sessionId, title });
+    });
+  }
+
+  /** 上下文窗口解析（`llm.resolveModelInfo`，按 provider/model 缓存；失败静默保持只显绝对量）。 */
+  #resolveUsageWindow(): void {
+    const usage = this.#state.usage;
+    if (usage === undefined || usage.contextWindow !== undefined) return;
+    const selection = readAgentSelection(this.#agent);
+    if (selection === undefined) return;
+    const known = this.#windowCache.known(selection.provider, selection.model);
+    if (known !== undefined) {
+      this.dispatch({ type: "usage-window", window: known });
+      return;
+    }
+    if (this.#windowInflight) return;
+    this.#windowInflight = true;
+    void this.#windowCache
+      .resolve(selection.provider, selection.model)
+      .then((window) => {
+        this.#windowInflight = false;
+        if (window === undefined || this.#lifecycle.disposed) return;
+        const current = this.#state.usage;
+        if (current === undefined || current.contextWindow !== undefined)
+          return;
+        this.dispatch({ type: "usage-window", window });
+      });
   }
 
   /** 宿主 `session/event`（`(session, event)` 两参）。 */
@@ -499,19 +828,40 @@ export class App {
   }
 
   /**
-   * 提交当前输入。
+   * 提交当前输入（按输入模式分流，旧代口径）。
    *
-   * slash 行（`/` 开头）走命令面：本地目录 → 宿主命令表 → 未知命令提示（**绝不发给模型**）；
-   * 其余发给 agent：agent 忙时立即走宿主 `followup`，另登记 TUI 侧排队块（`state.queued`，
-   * 会话区底部钉住显示，右缘竖线按类型着色），回合开始时由桥认领一条转正；
-   * 空闲时按 7a 原路开一轮并回显用户块。
+   * - slash 行（`/` 开头，slash 模式的输入区不含前导 `/`，提交时补上）走命令面：
+   *   本地目录 → 宿主命令表 → 未知命令提示（**绝不发给模型**）；
+   * - `!` 打断：忙时先 `agent.cancel`，随后按直发送出（打断即放弃当前回合）；
+   * - `<` followup：运行中走宿主 `followup`（next-turn 队列）并登记排队块，空闲直发；
+   * - `>` steer（默认）：运行中走宿主 `steer`（next-step，排队块右缘竖线黄），
+   *   宿主无 steer 时降级 followup 并提示一次；空闲直发（开一轮并回显用户块）。
    */
   submit(): SubmitChannel {
-    const text = this.#state.inputText;
-    if (text.trim() === "") return "none";
+    const mode = this.#state.inputMode;
+    const raw = this.#state.inputText;
+    const text =
+      mode === "slash" && raw.trim() !== "" && !raw.startsWith("/")
+        ? "/" + raw
+        : raw;
+    const line = text.trim();
+    if (line === "") {
+      // `!` 模式空输入 = 只打断（忙时；空闲无可打断的回合 → no-op）
+      if (mode === "interrupt") {
+        if (this.#busy()) this.#submitter.cancel();
+      }
+      // `$` 空输入 = 无动作，但一次性模式仍回落默认（不把 shell 模式留在输入区）
+      this.#resetInputMode();
+      return "none";
+    }
     this.dispatch({ type: "input-history", action: "push" });
     this.dispatch({ type: "input", text: "", cursor: 0 });
-    const line = text.trim();
+    // `$` 本地 shell：本地子进程执行，不经模型、不进模型上下文（命令与输出落会话目录文件）
+    if (mode === "shell") {
+      void this.#shell.run(text);
+      this.#resetInputMode();
+      return "none";
+    }
     if (isSlashLine(line)) {
       void dispatchSlashLine(line, {
         runLocal: (candidate) =>
@@ -521,26 +871,38 @@ export class App {
           this.dispatch({ type: "input-status", status }),
         notice: (message, tone) => this.#notice(message, tone),
       });
+      this.#resetInputMode();
       return "none";
     }
     // 忙判定必须在本地开回合之前取：开回合会把 inputStatus 置 running
     const busy = this.#busy();
-    if (busy) {
-      // 忙碌：不本地开回合（那条要到下一回合才算一轮），只登记排队块 + 立刻走宿主 followup
-      const channel = this.#submitter.submit(text);
-      if (channel === "none") {
-        this.dispatch({
-          type: "notice",
-          text: "消息未发出：宿主 agent 不可用",
-          tone: "warn",
-        });
-        return channel;
-      }
-      this.dispatch({ type: "queued-push", text });
+    // `!` 打断：先打断当前回合再直发（打断后无回合可插队，故不带 next-step）
+    if (mode === "interrupt") {
+      if (busy) this.#submitter.cancel();
+      const channel = this.#submitDirect(text);
+      this.#resetInputMode();
       return channel;
     }
+    // `<` followup：等下一回合（运行中进排队块并走 next-turn；空闲直发）
+    if (mode === "followup") {
+      const channel = busy
+        ? this.#submitQueued(text, "next-turn", "followup")
+        : this.#submitDirect(text);
+      this.#resetInputMode();
+      return channel;
+    }
+    // `>` steer（默认）：运行中投递到最近 step 边界；空闲直发
+    const channel = busy
+      ? this.#submitQueued(text, "next-step", "steer")
+      : this.#submitDirect(text);
+    this.#resetInputMode();
+    return channel;
+  }
+
+  /** 直发一条用户消息：本地开一轮并回显用户块，再走宿主 `followup`。 */
+  #submitDirect(text: string): SubmitChannel {
     this.#bridge.onUserSubmit(text);
-    const channel = this.#submitter.submit(text);
+    const channel = this.#submitter.submit(text, "next-turn");
     if (channel === "none") {
       this.dispatch({
         type: "notice",
@@ -549,6 +911,50 @@ export class App {
       });
     }
     return channel;
+  }
+
+  /**
+   * 运行中投递：走宿主队列（next-step = steer / next-turn = followup）并登记排队块。
+   * 实际通道与请求的目标可能不同（宿主无 steer → followup），排队块类型按**实际通道**记，
+   * 这样竖线着色与两条认领路径（turn/start、step/start）都跟宿主真实队列一致。
+   */
+  #submitQueued(
+    text: string,
+    target: "next-turn" | "next-step",
+    kind: "followup" | "steer",
+  ): SubmitChannel {
+    const channel = this.#submitter.submit(text, target);
+    if (channel === "none") {
+      this.dispatch({
+        type: "notice",
+        text: "消息未发出：宿主 agent 不可用",
+        tone: "warn",
+      });
+      return channel;
+    }
+    const queuedKind = channel === "steer" ? "steer" : "followup";
+    if (kind === "steer" && queuedKind === "followup")
+      this.#noticeSteerFallback();
+    this.dispatch({ type: "queued-push", text, kind: queuedKind });
+    return channel;
+  }
+
+  /** 提交后回落到默认 `>`（steer）模式：`<` / `!` / `$` / `/` 都是一次性模式。 */
+  #resetInputMode(): void {
+    if (this.#state.inputMode !== "steer") {
+      this.dispatch({ type: "input-mode", mode: "steer" });
+    }
+  }
+
+  /** 宿主无 steer 的降级提示（每次运行只提示一次，避免每条消息都刷屏）。 */
+  #noticeSteerFallback(): void {
+    if (this.#steerFallbackNoticed) return;
+    this.#steerFallbackNoticed = true;
+    this.dispatch({
+      type: "notice",
+      text: "宿主不支持 steer，已按 followup 投递",
+      tone: "warn",
+    });
   }
 
   /** agent 是否在跑（排队判据）：状态权威 + 本地刚提交的过渡态 + 压缩中算活跃。 */
@@ -724,8 +1130,26 @@ export class App {
       continueLatestSession: () => {
         void continueRecentSession(this.#historyPanelHost());
       },
+      renameSession: (title) => {
+        void this.#renameSession(title);
+      },
       openListPanel: (command: ListPanelCommand, query: string) => {
+        this.#stopPanelKeepalive();
         openListPanel(command, query, this.#listPanelHost());
+        // 保鲜定时只在面板真的开着时起（同 kind 无过滤词的二次调用是「关闭」）
+        const panel = this.#state.commandPanel;
+        if (
+          this.#panelRefreshMs > 0 &&
+          panel !== null &&
+          panel.kind === LIST_PANEL_KIND[command]
+        ) {
+          this.#panelKeepalive = startPanelKeepalive(
+            command,
+            query,
+            this.#listPanelHost(),
+            { intervalMs: this.#panelRefreshMs },
+          );
+        }
       },
       quit: () => {
         this.dispose({ exit: true });
@@ -1003,9 +1427,10 @@ export class App {
     });
   }
 
-  /** 历史行重放：切换会话后把读到的历史行写成节缓存（内容真源）。 */
+  /** 历史行重放：把历史行写成节缓存（内容真源）。
+   *  一律标 `history`：路由层据该标记把正文与工具批归会话区（不标会被当成实时回合内容）。 */
   #replayRows(rows: readonly HistoryRow[]): void {
-    const pipeline = sectionsFromLocal(rows);
+    const pipeline = sectionsFromBuffer(rows, { history: true });
     this.#sections = pipeline;
     this.dispatch({ type: "pipeline-state", pipeline });
   }
@@ -1043,6 +1468,33 @@ export class App {
     });
     const adopted = this.#adoptHandle(handle);
     return { id: adopted ?? sessionId };
+  }
+
+  /** 停列表面板保鲜定时（开新面板 / 收尾时；幂等）。 */
+  #stopPanelKeepalive(): void {
+    this.#panelKeepalive?.();
+    this.#panelKeepalive = undefined;
+  }
+
+  /**
+   * `/rename <标题>`：写宿主 `sessionTitle.rename(live Session, title)`。
+   * 成功后续由宿主 `session/title` 事件刷新标题栏与面板标题，**不手工改 state**；
+   * 服务缺失 / 标题非法 / 会话非 live 都落一条 warn 提示（不静默）。
+   */
+  async #renameSession(title: string): Promise<void> {
+    try {
+      renameSessionTitle({
+        sessionTitle: this.#sessionTitle?.(),
+        agent: this.#agent,
+        title,
+      });
+      this.#notice(`已重命名为「${title}」`, "success");
+    } catch (error) {
+      this.#notice(
+        `重命名失败：${error instanceof Error ? error.message : String(error)}`,
+        "warn",
+      );
+    }
   }
 
   /** `/permission` 无参：读宿主预设目录后开面板；目录不可用只告警不开空面板。 */
@@ -1165,11 +1617,21 @@ export class App {
       type: "file-mention-available",
       available: asFileReferences(this.#fileReferences?.()) !== undefined,
     });
+    // 启动恢复的会话：按快照回填本地开关（无快照则保持配置默认值），首帧前完成
+    this.#restoreSessionState();
+    this.restoreSessionTitle();
+    // 状态行模型段初值（宿主会话日志末条 model/selection；读不到回落 Agent.model.current()）
+    this.#restoreSessionModel();
     this.#ticker.start();
     this.#frameLoop.paintNow();
+    // 启动即恢复（-c / --resume）：首帧后把既有消息与工具记录重放到会话区（异步，不阻塞启动）
+    if (this.#resumedAtLaunch) this.#replayResumedSession();
   }
 
   #stop(): void {
+    // 收尾前把本地开关落盘（会话目录已存在才写；写失败静默）
+    this.#sessionState.dispose();
+    this.#stopPanelKeepalive();
     this.#ticker.stop();
     this.#planProbe.dispose();
     this.#columnProbe.dispose();

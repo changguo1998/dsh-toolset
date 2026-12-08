@@ -25,6 +25,8 @@ export interface SessionUiState {
   model?: { provider: string; model: string; reasoningEffort?: string };
   /** 模型输出符号统一（/symbol-unify on|off；TUI 本地） */
   symbolUnify?: boolean;
+  /** 主题（`/theme` 的结果；TUI 本地。缺省 = 启动配置的默认主题） */
+  theme?: string;
   /** P7：垂直状态列是否显示（Ctrl+S 切换；TUI 本地。缺省 = 显示） */
   statusColumn?: boolean;
   /** #9：下半区（Turn 流 + 工具区）是否显示（Ctrl+T 切换；TUI 本地。缺省 = 显示） */
@@ -69,7 +71,10 @@ function parseSessionUiState(raw: unknown): SessionUiState | undefined {
   }
   // 2026-10-18：回合区两开关改为六开关并按缺省重置——旧快照的 collapse / verbose 读到即丢
   if (typeof o.symbolUnify === "boolean") out.symbolUnify = o.symbolUnify;
+  const theme = str(o.theme);
+  if (theme !== undefined) out.theme = theme;
   if (typeof o.statusColumn === "boolean") out.statusColumn = o.statusColumn;
+  if (typeof o.lowerPanes === "boolean") out.lowerPanes = o.lowerPanes;
   const modes = o.modes as Record<string, unknown> | undefined;
   if (modes && typeof modes === "object") {
     const plan =

@@ -336,6 +336,20 @@
 11. 2026-12-07: 7b-5 落地（左侧状态列）：新增 `app/adapter/host-{jobs,subagents}.ts` 与 `app/runtime/status-column.ts`，九块中 Goal、Todo、Jobs、Agents、Task、Flow 六块接上数据，Pin、Daemon、Group 三块因新代无对应服务面整块省略；四级折叠与 `Ctrl+S` 两态接上。`test` 1220 例全过。
 12. 2026-12-07: 7b-6 落地（清理与回写）：无孤儿文件可删（141 个 src 文件全部有引用者，旧代适配层经 `adapter/dsh.ts` 的类型面被排版层引用）；42 处不存在路径的注释就地处置（41 行、35 个文件，删句 22 处、改写 19 处），未新建 `TUI/docs/`；`TUI/README.md` 回写 7b 能力。`check` / `build` / `test` 全绿（1220 例），`check:docs` 首次归零（0 错 0 警）。
 
+## 7c 执行记录
+
+1. 2026-12-07: 7c 第一段落地：cache 段与用量统计接真实 `usage`（`ctx = input + cacheRead`、`cache% = cacheRead / (input + cacheRead)`，分母 0 给 `n/a`，窗口取 `llm.resolveModelInfo` 并按 `provider/model` 缓存）、新增 `/stats` 与 `/rename`；`steer` 提交通道（`>` 走 steer、`<` 走 followup、`!` 打断，宿主无 steer 降级 followup）；会话恢复按真实接口重写（`sessionQuery.listSessions` 与 `agents.resume({ resumeSessionId })`，旧代假设的 `sessionQuery.list()` 不存在已删除）；`tui-state.json` 快照接上主题与状态列显隐（400ms 合并写，切换会话与 `dispose` 前 flush）；列表面板 2 秒保鲜。`state/**` 两处小改：`actions.ts` 新增 `usage-window`、`reducer-tool.ts` 补该分支（只补分母，不重复累加）。`test` 1267 例全过。
+2. 2026-12-07: 7c 第二段落地（用户裁定三项）：① 启动历史重放——`readHistoryMessages` 读口链（live 内存事件 → `readSurface` → `readSession`），`surfaceToBuffer` + `history-restore` 逐条还原消息与工具批，thinking 不还原、纯空白丢弃、失败只给 warn notice；② `model/selection` 归一化为 `model-selection`，恢复会话时状态行显示宿主记录的模型；③ `$` 本地 shell 模式——`sh -c` 非交互、30 秒超时（SIGTERM 后 1 秒 SIGKILL）、单流 2 万字符截断、`guard.inspectCommand` 复查 fail-open，结果写会话目录 `shell.log`（同目录 `.1` 轮转，阈值 1 MiB，每条带时间戳 / cwd / stdout / stderr / 退出状态），notice 给绝对路径与本次记录行区间，模型按需读取。`test` 1294 例全过，`check:docs` 0 错 0 警。
+
+## 7c 收尾时的已知边界
+
+1. 状态行在窗口未知时省略百分比（渲染层既有行为），要显 `n/a` 须改 `layout/status-line.ts`。
+2. `$` 输出文件是会话目录下单一 `shell.log`，轮转只留一份 `.1`。
+3. 重放读口实际 live 内存事件优先于 `readSurface`：surface fold 不含 `turn/start` 与 `turn/end`，若严格 surface 先行会让恢复后的用户块终态全变 `?`。
+4. 空输入提交现在让所有一次性模式（含 `<` followup）一并回落默认 `>`。
+5. 模型回显合并在 App 层（`#mergeModelSelection`），换取 `state/**` 零改动。
+6. 控制器 `src/app/index.ts` 已 1751 行，旧代是靠 `runtime/*` 拆开的；拆分与否另立条目。
+
 ## 7b 收尾时的已知边界
 
 1. 旧代工厂链路 11 件（`adapter/{approval-tool-calls,context,contracts,perf,search-aggregate,session-ui-state,tool-bootstrap,dsh-events,dsh-session,dsh-panels,dsh-approval}.ts`）生产运行时已不走，但仍被 `adapter/dsh.ts` 的 `createRealDshAdapter` 与 6 个旧测试引用；要删须先拆 `dsh.ts` 的工厂与类型面。

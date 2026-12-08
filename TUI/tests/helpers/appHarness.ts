@@ -4,6 +4,12 @@
 
 import { App } from "../../src/app/index.ts";
 import type { DshUserMessageLike } from "../../src/app/adapter/types/runtime.ts";
+import type { SessionUiState } from "../../src/app/adapter/session-ui-state.ts";
+import type {
+  ShellLogRecord,
+  ShellLogWriteResult,
+} from "../../src/app/adapter/shell-log.ts";
+import type { ShellRunner } from "../../src/app/runtime/local-shell.ts";
 import type { SectionsState } from "../../src/app/layout/pipeline/sections.ts";
 import type { KeyEvent } from "../../src/renderer/index.ts";
 import type { ThemeId } from "../../src/renderer/theme.ts";
@@ -20,6 +26,10 @@ export interface FakeModelSelection {
 export interface FakeAgent {
   readonly session: { readonly id: string };
   readonly messages: DshUserMessageLike[];
+  /** 走 `followup`（next-turn）投递的消息（按顺序） */
+  readonly followups: DshUserMessageLike[];
+  /** 走 `steer`（next-step）投递的消息（按顺序） */
+  readonly steers: DshUserMessageLike[];
   readonly cancels: { kind: "user" }[];
   /** `Agent.model` 结构面：current / select 记录（模型面板提交用例用） */
   readonly model: {
@@ -37,11 +47,15 @@ export interface FakeAgent {
 
 export function createFakeAgent(sessionId = "session-1"): FakeAgent {
   const messages: DshUserMessageLike[] = [];
+  const followups: DshUserMessageLike[] = [];
+  const steers: DshUserMessageLike[] = [];
   const cancels: { kind: "user" }[] = [];
   const selections: FakeModelSelection[] = [];
   const agent: FakeAgent = {
     session: { id: sessionId },
     messages,
+    followups,
+    steers,
     cancels,
     model: {
       selection: undefined,
@@ -55,9 +69,11 @@ export function createFakeAgent(sessionId = "session-1"): FakeAgent {
       },
     },
     followup(message): void {
+      followups.push(message);
       messages.push(message);
     },
     steer(message): void {
+      steers.push(message);
       messages.push(message);
     },
     cancel(cause): void {
@@ -116,6 +132,34 @@ export interface TestAppOptions {
   jobs?: () => unknown;
   /** 宿主 `subagents` 服务惰读（状态列 Agents 块；缺省不挂载 = 整块省略） */
   subagents?: () => unknown;
+  /** `sessionTitle` 服务惰读（/rename 写路径；缺省不挂载 = 命令提示不可用） */
+  sessionTitle?: () => unknown;
+  /** 会话状态快照读写替身（缺省用内存 Map，不落盘） */
+  sessionState?: {
+    read(id: string): SessionUiState | undefined;
+    write(id: string, state: SessionUiState): void;
+  };
+  /** 快照合并写延迟（ms；缺省用 App 默认 400） */
+  sessionStateSaveMs?: number;
+  /** 列表面板保鲜间隔（ms；0 = 关闭） */
+  panelRefreshMs?: number;
+  /** 传入的 agent 不带 steer（模拟旧宿主：验证降级 followup） */
+  noSteer?: boolean;
+  /** 宿主会话已记录的模型（`agent.model.current()` 的返回值；模拟恢复会话） */
+  agentModel?: FakeModelSelection;
+  /**
+   * 启动即恢复（-c / --resume）：`true` 时首帧后补一次历史重放；
+   * 可给函数按需判定（如只在一个用例里开）。
+   */
+  resumedAtLaunch?: boolean;
+  /** `guard` 服务惰读（`$` 模式执行前复查） */
+  guard?: () => unknown;
+  /** `$` 模式执行器替身 */
+  shellRunner?: ShellRunner;
+  /** `$` 模式落文件替身 */
+  shellLog?: (sessionId: string, record: ShellLogRecord) => ShellLogWriteResult;
+  /** 装配期告警出口（缺省写 stderr；用例可收集断言「只告警一次」） */
+  warn?: (message: string) => void;
 }
 
 /** 测试装配结果。 */
@@ -134,9 +178,14 @@ export interface TestApp {
 export function createTestApp(options: TestAppOptions = {}): TestApp {
   const renderer = createFakeRenderer(options.size ?? { cols: 80, rows: 24 });
   const agent = createFakeAgent(options.sessionId ?? "session-1");
+  if (options.agentModel !== undefined)
+    agent.model.selection = options.agentModel;
+  // 旧宿主替身：不带 steer 方法（调用方据此降级 followup）
+  const agentForApp =
+    options.noSteer === true ? { ...agent, steer: undefined } : agent;
   const app = new App({
     renderer,
-    agent,
+    agent: agentForApp,
     sessionId: options.sessionId ?? "session-1",
     ...(options.now === undefined ? {} : { now: options.now }),
     tickerIntervalMs: options.tickerIntervalMs ?? 60_000,
@@ -181,6 +230,27 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     ...(options.subagents === undefined
       ? {}
       : { subagents: options.subagents }),
+    ...(options.sessionTitle === undefined
+      ? {}
+      : { sessionTitle: options.sessionTitle }),
+    ...(options.sessionState === undefined
+      ? {}
+      : { sessionState: options.sessionState }),
+    ...(options.sessionStateSaveMs === undefined
+      ? {}
+      : { sessionStateSaveMs: options.sessionStateSaveMs }),
+    ...(options.panelRefreshMs === undefined
+      ? {}
+      : { panelRefreshMs: options.panelRefreshMs }),
+    ...(options.resumedAtLaunch === undefined
+      ? {}
+      : { resumedAtLaunch: options.resumedAtLaunch }),
+    ...(options.guard === undefined ? {} : { guard: options.guard }),
+    ...(options.shellRunner === undefined
+      ? {}
+      : { shellRunner: options.shellRunner }),
+    ...(options.shellLog === undefined ? {} : { shellLog: options.shellLog }),
+    ...(options.warn === undefined ? {} : { warn: options.warn }),
   });
   app.start();
   return {

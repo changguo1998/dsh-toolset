@@ -295,6 +295,8 @@ export type SlashRoute =
   | "session"
   | "new"
   | "continue"
+  | "stats"
+  | "rename"
   | "task"
   | "guard"
   | "agents"
@@ -375,6 +377,18 @@ export const LOCAL_COMMANDS: readonly {
     name: "continue",
     route: "continue",
     desc: "切到当前目录下最新的会话（已是最新则不切换）",
+  },
+  {
+    name: "stats",
+    route: "stats",
+    desc: "token 用量：最近一次 + 会话累计（同 /usage /context）",
+  },
+  { name: "usage", route: "stats", desc: "同上（同 /stats）" },
+  { name: "context", route: "stats", desc: "同上（同 /stats）" },
+  {
+    name: "rename",
+    route: "rename",
+    desc: "重命名当前会话标题：/rename <标题>",
   },
   {
     name: "task",

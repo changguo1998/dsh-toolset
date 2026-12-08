@@ -107,6 +107,15 @@ export function reduceTool(
         },
       };
     }
+    case "usage-window": {
+      // 上下文窗口读数迟到（`llm.resolveModelInfo` 异步）：只补分母，不动 input/output 与累计。
+      // 无 usage（会话已切换 / 尚未调用模型）时丢弃——旧会话的分母不该落到新会话状态行上。
+      if (state.usage === undefined) return state;
+      return {
+        ...state,
+        usage: { ...state.usage, contextWindow: action.window },
+      };
+    }
     case "performance":
       // B1/B2（模型性能）: 与 usage 同频更新最近一次调用的性能指标（状态行性能槽位）。
       return {

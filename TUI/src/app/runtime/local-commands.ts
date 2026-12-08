@@ -13,6 +13,7 @@ import {
   formatActivitySwitches,
   LOCAL_COMMANDS,
   routeSlashCommand,
+  renameCommandDecision,
   slashCommandArg,
   themeCommandDecision,
   verboseLevelSwitch,
@@ -55,6 +56,8 @@ export interface LocalCommandHost {
   createNewSession(): void;
   /** 切到当前目录最新会话（/continue） */
   continueLatestSession(): void;
+  /** 重命名当前会话标题（/rename；写宿主 sessionTitle，成功由事件刷新标题栏） */
+  renameSession(title: string): void;
   /** 打开共享列表面板（/task /guard /agents /memory /files） */
   openListPanel(command: ListPanelCommand, query: string): void;
   /** 收尾后退出进程 */
@@ -265,6 +268,56 @@ function runListPanel(
 }
 
 /**
+ * `/stats`（别名 `/usage`、`/context`）：token 用量**双口径**——「最近一次调用」
+ * （`state.usage`，状态行 ctx / cache 段同源）与本会话累计（`state.usageTotals`）。
+ * 上下文窗口未知时只显绝对量；缓存分母（input + cacheRead）为 0 时命中率给 `n/a`。
+ */
+function runStats(host: LocalCommandHost): LocalReceipt {
+  const state = host.getState();
+  const usage = state.usage;
+  const totals = state.usageTotals;
+  const totalsLine = `本会话累计：输入 ${totals.input} · 输出 ${totals.output} · 缓存读 ${totals.cacheRead}`;
+  const lines =
+    usage === undefined
+      ? ["最近一次调用：—", totalsLine, "上下文：—", "缓存命中率：n/a"]
+      : [
+          `最近一次调用：输入 ${usage.input} · 输出 ${usage.output} · 缓存读 ${usage.cacheRead}`,
+          totalsLine,
+          // 上下文口径与状态行 ctx 段一致：input + cacheRead（均为最近一次调用）
+          usage.contextWindow !== undefined && usage.contextWindow > 0
+            ? `上下文：${usage.input + usage.cacheRead} / ${usage.contextWindow}（${Math.min(100, Math.round(((usage.input + usage.cacheRead) / usage.contextWindow) * 100))}%）`
+            : `上下文：${usage.input + usage.cacheRead}`,
+          `缓存命中率：${
+            usage.input + usage.cacheRead > 0
+              ? `${Math.round((usage.cacheRead / (usage.input + usage.cacheRead)) * 100)}%`
+              : "n/a"
+          }（最近一次）`,
+        ];
+  const text = lines.join("\n");
+  host.notice(text, "info");
+  return { kind: "success" };
+}
+
+/**
+ * `/rename <标题>`：参数决策在 `commands.ts`（无参 → 用法、空/含换行 → 本地拒绝），
+ * 合法标题交宿主 `sessionTitle.rename`；标题栏由既有 `session/title` 事件链路刷新。
+ */
+function runRename(line: string, host: LocalCommandHost): LocalReceipt {
+  const decision = renameCommandDecision(line);
+  if (decision.kind === "usage") {
+    const usage = "用法：/rename <标题>";
+    host.notice(usage, "info");
+    return { kind: "error", text: usage };
+  }
+  if (decision.kind === "invalid") {
+    host.notice(decision.reason, "error");
+    return { kind: "error", text: decision.reason };
+  }
+  host.renameSession(decision.title);
+  return { kind: "success", text: `已重命名为「${decision.title}」` };
+}
+
+/**
  * 本地界面命令分派：命中返回回执，未命中（非本地命令 / 非法行）返回 `undefined`。
  * `/quit` 走收尾 + 退出，调用后进程不再返回。
  */
@@ -306,6 +359,10 @@ export function runLocalCommand(
       return runNew(host);
     case "continue":
       return runContinue(host);
+    case "stats":
+      return runStats(host);
+    case "rename":
+      return runRename(line, host);
     case "task":
       return runListPanel("task", line, host);
     case "guard":
@@ -366,6 +423,7 @@ const LOCAL_PARAMS: Record<string, readonly ParamSpecLike[]> = {
     },
   ],
   files: [{ name: "query", type: "string", hint: "路径关键词" }],
+  rename: [{ name: "title", type: "string", hint: "新标题" }],
   theme: [
     {
       name: "id",

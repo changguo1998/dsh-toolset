@@ -220,11 +220,11 @@ test("slash 路由：未命中本地 → 交宿主命令表，回执文本进 no
     result: { kind: "success", text: `宿主已执行 ${line}` },
   }));
   const { app, agent, press, flush } = createTestApp({ commands: host.read });
-  typeLine(press, "/rename 新标题");
+  typeLine(press, "/whatever 参数");
   press("enter");
   await flush();
   await settle();
-  assert.deepEqual(host.lines, ["/rename 新标题"]);
+  assert.deepEqual(host.lines, ["/whatever 参数"]);
   assert.equal(agent.messages.length, 0, "命令不进模型");
   assert.ok(
     app.state.local.some((line) => line.text.includes("宿主已执行")),
@@ -240,7 +240,7 @@ test("slash 路由：宿主回执 error → 失败色提示", async () => {
     result: { kind: "error", text: "参数不合法" },
   }));
   const { app, press, flush } = createTestApp({ commands: host.read });
-  typeLine(press, "/rename 空");
+  typeLine(press, "/whatever 空");
   press("enter");
   await flush();
   await settle();
@@ -282,6 +282,7 @@ test("cCommand 登记：本地界面命令全部登记，投影进补全候选",
     "agents",
     "clear",
     "collapse",
+    "context",
     "continue",
     "effort",
     "files",
@@ -294,9 +295,12 @@ test("cCommand 登记：本地界面命令全部登记，投影进补全候选",
     "policy",
     "provider",
     "quit",
+    "rename",
     "session",
+    "stats",
     "task",
     "theme",
+    "usage",
     "verbose",
   ]);
   typeLine(press, "/");

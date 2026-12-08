@@ -540,6 +540,27 @@ export class HostEventNormalizer {
         if (policy !== "ask" && policy !== "never") return EMPTY;
         return [{ type: "approval-policy", sessionId, policy }];
       }
+      case "model/selection": {
+        // 宿主把会话内生效的模型选择持久记成 `model/selection`（log-only，切换会话不重放）：
+        // 恢复会话时状态行据此显示宿主记录的模型；`/model` 切换后宿主也会落一条。
+        // provider / model 缺一即忽略整条（半条记录不能当选择）；effort 缺省 = 跟随宿主默认。
+        const provider = data["provider"];
+        const model = data["model"];
+        if (typeof provider !== "string" || provider === "") return EMPTY;
+        if (typeof model !== "string" || model === "") return EMPTY;
+        const effort = data["reasoningEffort"];
+        return [
+          {
+            type: "model-selection",
+            sessionId,
+            provider,
+            model,
+            ...(typeof effort === "string" && effort !== ""
+              ? { reasoningEffort: effort }
+              : {}),
+          },
+        ];
+      }
       case "agent-preset/selected": {
         // 标题栏 preset 段名（payload 字段为 `agentPreset`；空值视为未选中 → 省略该段）
         const preset = data["agentPreset"];

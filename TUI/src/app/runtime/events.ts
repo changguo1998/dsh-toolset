@@ -239,6 +239,19 @@ export function planEvent(
       });
       break;
     }
+    case "model-selection": {
+      // 宿主 `model/selection` → 状态层模型选择（modelBySession；状态行模型段由 App 另路刷新）
+      actions.push({
+        type: "model-selection",
+        sessionId: event.sessionId,
+        ...(event.provider === undefined ? {} : { provider: event.provider }),
+        ...(event.model === undefined ? {} : { model: event.model }),
+        ...(event.reasoningEffort === undefined
+          ? {}
+          : { reasoningEffort: event.reasoningEffort }),
+      });
+      break;
+    }
     case "mode": {
       actions.push({
         type: "mode",

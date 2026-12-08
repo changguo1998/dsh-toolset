@@ -19,11 +19,31 @@
 import type { KeyEvent } from "../../renderer/index.ts";
 import { inputLineBounds } from "../state.ts";
 import type { AppState, PanelId, StateAction } from "../state.ts";
+import type { InputMode } from "../state.ts";
 
 /** 输入编辑结果；`undefined` = 该键不参与文本编辑。 */
 export interface InputEdit {
   text: string;
   cursor: number;
+}
+
+/**
+ * 模式键（旧代口径）：光标在**整个输入的开头**时按 `<` / `!` / `$` 切模式并吞键——
+ * `<` = followup（排队等下一回合）、`!` = interrupt（打断并发送）、`$` = shell（本地执行）；
+ * 同符号幂等。
+ *
+ * 判据是「光标在开头」而非「输入为空」：已有内容时把光标移到最前也能切模式。
+ * `/` 不在此列：它是普通输入字符（补全由输入内容驱动）。
+ */
+export function modeKeyOf(
+  cursor: number,
+  key: KeyEvent,
+): InputMode | undefined {
+  if (key.ctrl || key.meta || cursor !== 0) return undefined;
+  if (key.name === "<") return "followup";
+  if (key.name === "!") return "interrupt";
+  if (key.name === "$") return "shell";
+  return undefined;
 }
 
 /** 补全候选是否打开（命令或文件提及两类共用一套键位）。 */
@@ -231,6 +251,14 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
   }
   const edit = editInput(state.inputText, state.inputCursor, key);
   if (edit !== undefined) {
+    // 模式键优先于文本插入：光标在开头时 `<` / `!` / `$` 只切模式，不落入输入区
+    const mode = modeKeyOf(state.inputCursor, key);
+    if (mode !== undefined) {
+      if (state.inputMode !== mode) {
+        options.dispatch({ type: "input-mode", mode });
+      }
+      return;
+    }
     options.dispatch({ type: "input", text: edit.text, cursor: edit.cursor });
   }
 }

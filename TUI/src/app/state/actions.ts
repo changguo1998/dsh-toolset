@@ -239,6 +239,9 @@ export type StateAction =
       cacheRead: number;
       contextWindow?: number | undefined;
     }
+  /** 迟到的模型上下文窗口读数（`llm.resolveModelInfo` 异步解析后补）：只补分母，
+   *  **不重算累计**（`usage` 事件才是真值来源；同一调用的 input/output 不变）。 */
+  | { type: "usage-window"; window: number }
   /** B1/B2（模型性能）: 最近一步的实时读数（首块到达即投递; 该步收尾投递一次归零值）。
    *  `streamed` 为保留字段（当前投递恒为 true）。 */
   | {
