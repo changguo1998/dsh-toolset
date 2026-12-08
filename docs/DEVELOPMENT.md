@@ -18,7 +18,10 @@ pnpm run test:tui          # TUI 单包测试（开发迭代常用，避免全�
 pnpm run check:docs        # 文档与注释标准检查（dev/standard/；改动文档后跑，--strict 警告也算失败）
 pnpm run test:e2e          # 真宿主端到端用例（scripts/test-e2e.sh；新代用例随批次补齐）
 pnpm run test:smoke        # 真机 smoke（scripts/run-smoke.sh；包名显式传入，缺省不跑）
+sh scripts/run-new-gen.sh  # 人工验收：临时 DSH_HOME + 临时 profile 里起新代 TUI（不碰 ~/.dsh）
 ```
+
+`scripts/run-new-gen.sh` 是人工验收入口：它先按拓扑序构建全部子包（`--skip-build` 可跳过）、把 21 个包装进 `profiles/new-gen-batch7/`（link 到仓内目录，不改根工作区），再把该 profile 软链进临时 `DSH_HOME`（缺省 `tmp/dsh-home`，可用 `NEWGEN_DSH_HOME` 覆盖；脚本拒绝使用 `~/.dsh`），最后把 dsh 领进当前终端。退出后临时物留在该目录，可自行检查或删除；`dsh --profile new-gen-batch7 --dump-config` 可复核登录条目。宿主当前版本没有 `@deepseek-ai/dsh/profile-boot`，故 `test:e2e` 仍是空面，真宿主验收先走这个入口。
 
 构建序不写死包名：`scripts/pkg-order.sh <包名...>` 读各包 `package.json` 的 `@dsh-toolset/*` 依赖做拓扑分波，`scripts/test-parallel.sh` 与 `scripts/install.sh` 共用同一份逻辑。
 

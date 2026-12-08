@@ -143,7 +143,7 @@ export function titleBarSegments(
   pushTo(mainSegs, TITLE_ICON.verbose, switches.verbose ? on : off);
   pushTo(mainSegs, TITLE_ICON.symbolUnify, switches.symbolUnify ? on : off);
   pushTo(mainSegs, TITLE_ICON.bell, switches.notifyEnabled ? on : off);
-  // plan 段位（plan-mode 服务面 `planStage.current(sessionId)` 懒读）：未进模式 / 未读到
+  // plan 段位（取自状态层 planStage，数据源是本仓 cFlow 服务面的阶段）：未进模式 / 未读到
   // 服务 → 灰；已选中未建树 → 绿；探索 / 计划 → 青（两段合并同一色，2026-11-16 用户裁定）；
   // 实施 → 黄（2026-11-16 用户裁定）。
   const planStage = state.planStage;

@@ -92,7 +92,7 @@ export function reduceView(
       // 缓存命中率判定（A5：懒读 cache-hit-monitor 服务面；无判定时 undefined → 不着色）
       return { ...state, cacheJudge: action.judge };
     case "plan-stage":
-      // plan 当前段（懒读 plan-mode 服务面；null = 未进模式 → 标题栏 symbol 按关灰）
+      // plan 当前段（数据源为本仓 cFlow 服务面的阶段；null = 未进模式 → 标题栏 symbol 按关灰）
       return { ...state, planStage: action.stage };
     case "team-enabled":
       // Agent Teams 生效开关（懒读 agentTeams.isEnabled(root)；undefined = 未读到 → 按灰）
