@@ -48,8 +48,12 @@ export interface FrameLoop {
   pageDialogue(dir: 1 | -1): void;
   /** 会话区翻到最旧（Home）：按本帧视口顶行号一次滚到 0 */
   scrollDialogueToOldest(): void;
-  /** 回合区翻页（PgUp / PgDn，固定行数） */
+  /** 回合区翻页（PgUp / PgDn）：按 Step 跳（会话区整 Turn、回合区整 Step 的等级错开）。 */
   pageActivity(dir: 1 | -1): void;
+  /** 会话区半屏滚动（Ctrl+↑/↓；旧代 dialogueHalfPage 同口径） */
+  scrollDialogueHalfPage(dir: 1 | -1): void;
+  /** 回合区 Home：一次到顶，已到顶则无操作 */
+  scrollActivityHome(): void;
   dispose(): void;
 }
 
@@ -117,7 +121,24 @@ export function createFrameLoop(options: FrameLoopOptions): FrameLoop {
 
   const scrollDialogue = (delta: number): void => {
     if (delta === 0) return;
-    const r = paneReport();
+    // 先扩窗、再按扩窗后的段表施加位移（旧代口径）：位置按段键表达，扩窗只在视口上方插段，
+    // 画面不动，故位移量恒等于 delta（撞窗口顶那次只是多物化，不多滚）
+    let r = paneReport();
+    for (let guard = 0; delta > 0 && guard < 4; guard += 1) {
+      const state = options.getState();
+      if (state.windowGroups >= sectionGroupCount(sectionsOf(state))) break;
+      const margin = Math.max(1, Math.floor(r.dialogueViewportH / 2));
+      const needMore = r.dialogueTopIdx - delta < 0;
+      const nearTop = r.dialogueTopIdx <= margin;
+      if (!needMore && !nearTop) break;
+      const before = r.dialogueTotal;
+      options.dispatch({
+        type: "window-grow",
+        groups: state.windowGroups + WINDOW_GROW_STEP,
+      });
+      r = paneReport();
+      if (r.dialogueTotal <= before) break;
+    }
     const max = Math.max(0, r.dialogueMaxScroll);
     // 内容不足一屏：没有可滚动的行，保持跟随最新（不出假位置）
     if (max <= 0) return;
@@ -275,9 +296,93 @@ export function createFrameLoop(options: FrameLoopOptions): FrameLoop {
       );
       scrollDialogueTo(target);
     },
-    /** 回合区翻页（PgUp / PgDn：固定行数，回合区没有稳定可视高回填） */
+    /** 回合区翻页（PgUp / PgDn）：按 Step 跳，与文档「会话区整 Turn、回合区整 Step」的层级错开一致 */
     pageActivity(dir: 1 | -1): void {
-      scrollActivity(dir * ACTIVITY_PAGE_LINES);
+      const r = paneReport();
+      const keys = r.activityKeys ?? [];
+      const counts = r.activityCounts ?? [];
+      if (keys.length === 0) return;
+      const max = Math.max(0, r.activityMaxScroll);
+      const table = createLineTable(counts);
+      const cur = Math.max(0, Math.min(r.activityTopIdx ?? 0, max));
+      // 当前所在段（按行号落段）
+      let seg = keys.length - 1;
+      for (let i = 0; i < keys.length; i += 1) {
+        if (cur < (table.prefix[i] ?? 0)) {
+          seg = i - 1;
+          break;
+        }
+      }
+      seg = Math.max(0, seg);
+      const prefixOf = (index: number): string =>
+        (keys[index] ?? "").split(":").slice(0, 2).join(":");
+      const curPrefix = prefixOf(seg);
+      let target: number | undefined;
+      if (dir === 1) {
+        for (let i = seg - 1; i >= 0; i -= 1) {
+          if (prefixOf(i) !== curPrefix) {
+            target = table.prefix[i] ?? 0;
+            break;
+          }
+        }
+        // 已在最旧 Step → 顶部
+        if (target === undefined) target = 0;
+      } else {
+        for (let i = seg + 1; i < keys.length; i += 1) {
+          if (prefixOf(i) !== curPrefix) {
+            target = table.prefix[i] ?? 0;
+            break;
+          }
+        }
+        // 无下一个 Step → 跟随最新
+        if (target === undefined) {
+          options.dispatch({
+            type: "activity-scroll",
+            delta: 0,
+            top: null,
+            offset: 0,
+          });
+          return;
+        }
+      }
+      if (target >= max) {
+        options.dispatch({
+          type: "activity-scroll",
+          delta: 0,
+          top: null,
+          offset: 0,
+        });
+        return;
+      }
+      options.dispatch({
+        type: "activity-scroll",
+        delta: 0,
+        top: positionAt(table, keys, target),
+        offset: max - target,
+      });
+    },
+    /** 会话区半屏滚动（Ctrl+↑/↓）：位移 = 可视行数一半，至少 1 行 */
+    scrollDialogueHalfPage(dir: 1 | -1): void {
+      const r = paneReport();
+      scrollDialogue(dir * Math.max(1, Math.floor(r.dialogueViewportH / 2)));
+    },
+    /** 回合区 Home：一次到顶；已到顶则无操作（回合区不加载更旧历史） */
+    scrollActivityHome(): void {
+      const r = paneReport();
+      const max = Math.max(0, r.activityMaxScroll);
+      const cur = r.activityTopIdx ?? 0;
+      if (r.activityKeys === undefined || r.activityKeys.length === 0) return;
+      if (cur <= 0) return;
+      options.dispatch({
+        type: "activity-scroll",
+        delta: 0,
+        top: positionAt(
+          createLineTable(r.activityCounts ?? []),
+          r.activityKeys,
+          0,
+        ),
+        offset: max,
+      });
     },
     dispose(): void {
       if (disposed) return;

@@ -127,10 +127,12 @@ export interface KeyOptions {
   /** Home / End：面板有焦点时翻到最旧 / 最新（无焦点时归编辑键，走光标） */
   scrollToOldest?: (() => void) | undefined;
   scrollToBottom?: (() => void) | undefined;
-  /** Tab：输入区为空且无补全候选时按「会话区 → 回合区 → 状态列 → 无焦点」循环 */
-  cycleFocus?: (() => void) | undefined;
+  /** 回合区 Home：一次到顶 */
+  scrollActivityHome?: (() => void) | undefined;
   /** 无面板焦点时 ↑/↓：输入区按行上下移光标（-1 = 上一行） */
   moveInputLine?: ((dir: 1 | -1) => void) | undefined;
+  /** Ctrl+↑/↓ 在有会话区焦点（或无焦点）时按半屏滚动会话区 */
+  halfPageDialogue?: ((dir: 1 | -1) => void) | undefined;
   /** 无面板焦点时 PgUp/PgDn：光标跳到本行行首 / 行尾 */
   inputLineEdge?: ((edge: "start" | "end") => void) | undefined;
   /** Tab：接受补全候选（候选未打开时不动作；缺省 = 不接补全） */
@@ -221,7 +223,7 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
   if (key.ctrl && (key.name === "up" || key.name === "down")) {
     const dir = key.name === "up" ? 1 : -1;
     if (state.focusedPanel === "activity") options.pageActivity(dir);
-    else options.pageDialogue(dir);
+    else options.halfPageDialogue?.(dir);
     return;
   }
   // Ctrl+S：状态列「一键一区域」两态——未聚焦则聚焦；已聚焦则收起（列宽归 0）+ 焦点回会话区。
@@ -240,31 +242,30 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
       options.closeCompletion();
       return;
     }
-    // 取消当前输入（审批面板已在上面分支处理）
-    if (state.inputText !== "") {
-      options.dispatch({ type: "input", text: "", cursor: 0 });
+    // 旧代口径：Esc 不丢已输入正文；空输入时退出区域焦点（回到跟随最新）
+    if (state.inputText === "" && state.focusedPanel !== null) {
+      options.dispatch({ type: "focus-panel", panel: state.focusedPanel });
     }
     return;
   }
   if (key.name === "tab") {
-    // 补全候选打开时 Tab 接受焦点候选
+    // Tab 只有「接受补全候选」一个语义（旧代 2026-10-14 裁定取消焦点循环）
     if (completionOpen(state) && options.acceptCompletion !== undefined) {
       options.acceptCompletion();
-      return;
-    }
-    // 输入区为空且无候选时 Tab 循环焦点（会话区 → 回合区 → 状态列 → 无焦点）
-    if (state.inputText === "" && options.cycleFocus !== undefined) {
-      options.cycleFocus();
     }
     return;
   }
-  // 面板有焦点时 Home / End 翻到最旧 / 最新；无焦点时留给编辑键（光标跳首尾）
+  // 面板有焦点时 Home / End：回合区 Home 到顶，其余翻到最旧 / 最新
   if (
     state.focusedPanel !== null &&
     (key.name === "home" || key.name === "end")
   ) {
-    if (key.name === "home") options.scrollToOldest?.();
-    else options.scrollToBottom?.();
+    if (key.name === "home") {
+      if (state.focusedPanel === "activity") options.scrollActivityHome?.();
+      else options.scrollToOldest?.();
+    } else {
+      options.scrollToBottom?.();
+    }
     return;
   }
   if (key.name === "up") {
@@ -333,7 +334,7 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
   }
   const edit = editInput(state.inputText, state.inputCursor, key);
   if (edit !== undefined) {
-    // 模式键优先于文本插入：光标在开头时 `<` / `!` / `$` 只切模式，不落入输入区
+    // 模式键优先于文本插入：光标在开头时 `<` / `!` / `$` / `/` 只切模式，不落入输入区
     const mode = modeKeyOf(state.inputCursor, key);
     if (mode !== undefined) {
       if (state.inputMode !== mode) {
@@ -342,6 +343,16 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
       return;
     }
     options.dispatch({ type: "input", text: edit.text, cursor: edit.cursor });
+    return;
+  }
+  // Backspace 在输入开头 = 回退输入模式到默认 steer（旧代口径）
+  if (
+    key.name === "backspace" &&
+    state.inputCursor === 0 &&
+    state.inputText === "" &&
+    state.inputMode !== "steer"
+  ) {
+    options.dispatch({ type: "input-mode", mode: "steer" });
   }
 }
 

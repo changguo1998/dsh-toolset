@@ -167,7 +167,27 @@
 
 ## 实现记录
 
-（未开始；按时间追加）
+状态：实现（阶段 4 行为对齐与阶段 1 命令面已落地，其余阶段进行中）
+
+1. **阶段 4（部分）· 行为差异对齐（任务 21、22、25）**
+   - `Tab`：取消空输入焦点循环，只保留「接受补全候选」（决策 4a）。
+   - `Esc`：不再清空输入区；空输入且区域聚焦时退出焦点（决策 5a）。
+   - `Ctrl+C` 双击窗口 1500ms → 750ms（决策 6a 的一半，确认面板在阶段 3）。
+   - `Ctrl+↑/↓`：恢复半屏档位（`scrollDialogueHalfPage`），回合区聚焦时按 Step 翻页。
+   - 回合区 `PgUp/PgDn`：恢复按 Step 跳（`pageActivity` 改为 STEP 语义，含最旧/最新边界）。
+   - 回合区 `Home`：恢复一次到顶（`scrollActivityHome`）。
+   - 会话区滚动：恢复「近顶自动扩窗」（`scrollDialogue` 先扩窗再位移，最多 4 轮）。
+   - `Backspace` 在输入开头：回退输入模式到 `steer`（决策口径同旧代）。
+   - 命令：`pnpm -C TUI run check` 通过；`pnpm -C TUI run test` 1314 例全过。
+2. **阶段 1 · 命令面补齐（任务 4–9）**
+   - 新增别名 `cls` / `exit` / `thinking`（与 `usage` / `context` 一并归入 `LOCAL_ALIASES`，可用但不登记进 `cCommand`）。
+   - 新增命令 `/copy`（OSC52 + ANSI 剥离）、`/init`（无 `AGENTS.md` 时注入初始化指令）、
+     `/symbol-unify`（on/off/无参切换）、`/detect-char-width`（重测已知覆盖码点并整帧重绘）。
+   - `/model`、`/provider`、`/effort` 带参形态：`resolveModelSpec` 解析后 `Agent.model.select` 直切。
+   - 用例新增 `tests/app-parity-commands.test.ts`（8 例）；`tests/app-commands.test.ts` 登记清单与
+     `tests/focus-frame.test.ts` 基线同步（补全面板行）。
+3. **基线重冻**：`tests/fixtures/focus-frame-legacy.json` 的 `panel-completion@w60` 场景按新命令目录
+   重冻（14 行 text/ansi）。原因：新增命令改变了补全候选顺序，属预期变化；重冻范围仅该场景。
 
 ## 偏差
 

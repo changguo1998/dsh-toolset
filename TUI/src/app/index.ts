@@ -17,6 +17,8 @@
 // slash 行绝不发给模型：本地目录命中即本地执行，未命中交宿主命令表，两侧都未命中给未知命令提示。
 // 插件入口（`TUI/src/main.ts`）只做「取宿主服务 → 建 App → 接事件 → 挂卸载」。
 
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { DEFAULT_THEME, type ThemeId } from "../renderer/theme.ts";
 import type { KeyEvent, Renderer } from "../renderer/index.ts";
 import type { DshEvent } from "./adapter/types/events.ts";
@@ -108,6 +110,7 @@ import type {
   SessionInfo,
 } from "./adapter/types.ts";
 import type { CommandCandidate } from "./commands.ts";
+import { buildOsc52, INIT_PROMPT, resolveModelSpec } from "./commands.ts";
 import type { TuiLayoutConfig } from "./config.ts";
 import { appendShellRecord } from "./adapter/shell-log.ts";
 import { maxDescScrollFor } from "./components/QuestionPrompt.ts";
@@ -115,6 +118,12 @@ import { frameGeometry } from "./layout/geometry.ts";
 import { modelLabel } from "./layout/status-line.ts";
 import { sectionsFromBuffer } from "./layout/pipeline/replay.ts";
 import { applyDelivery, createSections } from "./layout/pipeline/sections.ts";
+import { joinedLastTextBySource } from "./layout/pipeline/sections.ts";
+import {
+  resetWidthProbeTries,
+  setWidthOverrides,
+  widthOverrideCodePoints,
+} from "./layout/markdown.ts";
 import type { SectionsState } from "./layout/pipeline/sections.ts";
 import type { BlockDelivery } from "./layout/pipeline/types.ts";
 import {
@@ -204,19 +213,13 @@ import {
   isCompacting,
   reduceState,
 } from "./state.ts";
-import type {
-  AppState,
-  HistoryRow,
-  NoticeLine,
-  PanelId,
-  StateAction,
-} from "./state.ts";
+import type { AppState, HistoryRow, NoticeLine, StateAction } from "./state.ts";
 
 /** `cMemory` 三级库（G 全局 / P 项目 / S 会话）：`/memory` 面板一次性列三级。 */
 const MEMORY_LEVELS = ["G", "P", "S"] as const;
 
-/** 连按两次 Ctrl+C 的判定窗口（ms）。 */
-export const EXIT_CONFIRM_WINDOW_MS = 1500;
+/** 连按两次 Ctrl+C 的判定窗口（ms；与旧代 `CTRL_C_DOUBLE_MS` 一致）。 */
+export const EXIT_CONFIRM_WINDOW_MS = 750;
 
 /**
  * 落快照的四项本地开关是否变化（主题 / 状态列显隐 / 下半区显隐 / 符号统一）。
@@ -1051,6 +1054,8 @@ export class App {
       scrollActivity: (delta) => this.#frameLoop.scrollActivity(delta),
       pageDialogue: (dir) => this.#frameLoop.pageDialogue(dir),
       pageActivity: (dir) => this.#frameLoop.pageActivity(dir),
+      halfPageDialogue: (dir) => this.#frameLoop.scrollDialogueHalfPage(dir),
+      scrollActivityHome: () => this.#frameLoop.scrollActivityHome(),
       answerApproval: (allow) => this.#answerApproval(allow),
       closeApproval: () => this.#closeApproval(),
       requestExit: () => this.#requestExit(),
@@ -1079,19 +1084,6 @@ export class App {
           type: "input-history",
           action: dir === "prev" ? "prev" : "next",
         }),
-      // Tab 循环焦点：会话区 → 回合区 → 状态列 → 无焦点（reducer 对同区再按即收起）
-      cycleFocus: () => {
-        const current = this.#state.focusedPanel;
-        const next: PanelId =
-          current === null
-            ? "history"
-            : current === "history"
-              ? "activity"
-              : current === "activity"
-                ? "status"
-                : "status";
-        this.dispatch({ type: "focus-panel", panel: next });
-      },
       // 无面板焦点时 ↑/↓：输入区按行上下移光标（尽量落在同一显示列）
       moveInputLine: (dir) => {
         const text = this.#state.inputText;
@@ -1321,6 +1313,10 @@ export class App {
         this.dispose({ exit: true });
         this.#exit(0);
       },
+      copyLastReply: () => this.#copyLastReply(),
+      sendInitPrompt: () => this.#sendInitPrompt(),
+      reprobeCharWidth: () => this.#reprobeCharWidth(),
+      selectModelSpec: (spec) => this.#selectModelSpec(spec),
     };
   }
 
@@ -1656,6 +1652,97 @@ export class App {
     });
     const adopted = this.#adoptHandle(handle);
     return { id: adopted ?? sessionId };
+  }
+
+  /** `/copy`：最后一条模型回复经 OSC52 写入系统剪贴板（ANSI 已剥离） */
+  #copyLastReply(): void {
+    const text = (
+      joinedLastTextBySource(this.#sections, "assistant") ?? ""
+    ).trim();
+    if (text === "") {
+      this.#notice("没有可复制的模型回复", "warn");
+      return;
+    }
+    process.stdout.write(buildOsc52(text));
+    this.#notice("已复制最后一条回复到剪贴板", "success");
+  }
+
+  /** `/init`：当前目录已有 AGENTS.md → 提示跳过；否则把初始化指令作为一轮消息发出 */
+  #sendInitPrompt(): void {
+    if (existsSync(join(process.cwd(), "AGENTS.md"))) {
+      this.#notice("当前目录已有 AGENTS.md，跳过初始化指令", "info");
+      return;
+    }
+    // 先回落 steer 模式：调用点在 slash 派发中，模式仍是 slash 会被当成未知命令
+    this.dispatch({ type: "input-mode", mode: "steer" });
+    this.dispatch({
+      type: "input",
+      text: INIT_PROMPT,
+      cursor: INIT_PROMPT.length,
+    });
+    void this.submit();
+  }
+
+  /** `/detect-char-width`：清尝试次数后重测已知覆盖码点的宽度，命中即整帧重绘 */
+  #reprobeCharWidth(): void {
+    resetWidthProbeTries();
+    const chars = widthOverrideCodePoints().map((cp) =>
+      String.fromCodePoint(cp),
+    );
+    if (chars.length === 0) {
+      this.#notice("暂无可重测的符号（排版尚未遇到宽度不确定字符）", "info");
+      return;
+    }
+    const probe = this.#renderer.probeSymbolWidths;
+    if (probe === undefined) {
+      this.#notice("当前渲染器不支持宽度实测（无 CPR 探针）", "warn");
+      return;
+    }
+    void probe.call(this.#renderer, chars).then(
+      (widths) => {
+        const changed = setWidthOverrides(widths);
+        this.#notice(
+          `已重测 ${widths.size} 个符号宽度${changed ? "（已生效）" : "（无变化）"}`,
+          widths.size === 0 ? "warn" : "success",
+        );
+        if (changed) this.refresh();
+      },
+      () => this.#notice("宽度重测失败：终端未回 CPR 应答", "warn"),
+    );
+  }
+
+  /** 带参直切模型（`/model`、`/provider`、`/effort`）：目录 → 解析 → `Agent.model.select` */
+  #selectModelSpec(spec: string): void {
+    void readModelCatalog({
+      llm: this.#llm?.(),
+      defaultModel: this.#agentDefaultModel?.(),
+      agent: this.#agent,
+    }).then(
+      (catalog) => {
+        const result = resolveModelSpec(catalog, spec);
+        if ("error" in result) {
+          this.#notice(result.error, "warn");
+          return;
+        }
+        if (result.same) {
+          this.#notice("已在目标模型上", "info");
+          return;
+        }
+        try {
+          selectAgentModel(this.#agent, result.selection);
+          this.#notice(
+            `已切换模型：${modelLabel(result.selection)}`,
+            "success",
+          );
+        } catch (error) {
+          this.#notice(
+            error instanceof Error ? error.message : String(error),
+            "warn",
+          );
+        }
+      },
+      () => this.#notice("模型目录不可用，无法直切", "warn"),
+    );
   }
 
   /** 停列表面板保鲜定时（开新面板 / 收尾时；幂等）。 */

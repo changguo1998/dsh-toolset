@@ -278,16 +278,19 @@ test("slash 路由：宿主侧未解析 / 服务不可用 → 未知命令 fail-
 test("cCommand 登记：本地界面命令全部登记，投影进补全候选", async () => {
   const ccommand = fakeCCommand();
   const { app, press } = createTestApp({ cCommand: ccommand.read });
+  // 别名（cls / exit / thinking / usage / context）只在 TUI 内可用，不登记进 cCommand
   assert.deepEqual(ccommand.registered.map((spec) => spec.name).sort(), [
     "agents",
     "clear",
     "collapse",
-    "context",
     "continue",
+    "copy",
+    "detect-char-width",
     "effort",
     "files",
     "guard",
     "help",
+    "init",
     "memory",
     "model",
     "new",
@@ -298,9 +301,9 @@ test("cCommand 登记：本地界面命令全部登记，投影进补全候选",
     "rename",
     "session",
     "stats",
+    "symbol-unify",
     "task",
     "theme",
-    "usage",
     "verbose",
   ]);
   typeLine(press, "/");

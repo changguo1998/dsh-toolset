@@ -302,6 +302,10 @@ export type SlashRoute =
   | "agents"
   | "memory"
   | "files"
+  | "copy"
+  | "init"
+  | "symbol-unify"
+  | "detect-char-width"
   | "registry";
 
 /**
@@ -415,12 +419,45 @@ export const LOCAL_COMMANDS: readonly {
     route: "files",
     desc: "文件查询面板：/files [关键词]（宿主 fileReferences；Enter 展示路径）",
   },
+  {
+    name: "copy",
+    route: "copy",
+    desc: "复制最后一条模型回复到系统剪贴板（OSC52）",
+  },
+  {
+    name: "init",
+    route: "init",
+    desc: "当前目录无 AGENTS.md 时注入初始化指令（模型据此写 AGENTS.md）",
+  },
+  {
+    name: "symbol-unify",
+    route: "symbol-unify",
+    desc: "模型输出符号统一：/symbol-unify [on|off]（无参即切换）",
+  },
+  {
+    name: "detect-char-width",
+    route: "detect-char-width",
+    desc: "重新实测终端字符宽度（覆盖静态表并落盘）",
+  },
+  // 旧代别名（路由与主体命令相同）
+  { name: "cls", route: "clear", desc: "同 /clear（清会话区缓冲）" },
+  { name: "exit", route: "quit", desc: "同 /quit（退出 TUI）" },
+  { name: "thinking", route: "effort", desc: "同 /effort（思考等级）" },
 ];
 
-/** 命令名 → 路由（模块加载时构建一次；不在目录中的名字落 registry 转发） */
-const LOCAL_ROUTES = new Map<string, SlashRoute>(
-  LOCAL_COMMANDS.map((c): [string, SlashRoute] => [c.name, c.route]),
-);
+/** 旧代别名集合：可用但不登记进 `cCommand`（宿主侧只认主体命令名） */
+export const LOCAL_ALIASES: ReadonlySet<string> = new Set([
+  "cls",
+  "exit",
+  "thinking",
+  "usage",
+  "context",
+]);
+
+/** 命令名 → 路由（模块加载时构建一次；不在目录中的名字落 registry 转发） */ const LOCAL_ROUTES =
+  new Map<string, SlashRoute>(
+    LOCAL_COMMANDS.map((c): [string, SlashRoute] => [c.name, c.route]),
+  );
 
 export function routeSlashCommand(name: string): SlashRoute {
   return LOCAL_ROUTES.get(name) ?? "registry";

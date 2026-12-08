@@ -11,6 +11,7 @@ import {
   ACTIVITY_CATEGORIES,
   activitySwitchDecision,
   formatActivitySwitches,
+  LOCAL_ALIASES,
   LOCAL_COMMANDS,
   routeSlashCommand,
   renameCommandDecision,
@@ -60,6 +61,14 @@ export interface LocalCommandHost {
   renameSession(title: string): void;
   /** 打开共享列表面板（/task /guard /agents /memory /files） */
   openListPanel(command: ListPanelCommand, query: string): void;
+  /** 复制最后一条模型回复到剪贴板（/copy；OSC52，无正文时提示） */
+  copyLastReply(): void;
+  /** 注入 AGENTS.md 初始化指令（/init；已有 AGENTS.md 时提示跳过） */
+  sendInitPrompt(): void;
+  /** 重新实测终端字符宽度并落盘（/detect-char-width） */
+  reprobeCharWidth(): void;
+  /** 带参直切模型（/model、/provider、/effort 的带参形态） */
+  selectModelSpec(spec: string): void;
   /** 收尾后退出进程 */
   quit(): void;
 }
@@ -198,6 +207,21 @@ function runModelPicker(
   host: LocalCommandHost,
 ): LocalReceipt {
   host.openModelPicker(phase);
+  return { kind: "success" };
+}
+
+/**
+ * /model、/provider、/effort 带参与无参两种形态（旧代同形）：
+ * 带参 → 解析 `<provider>/<model>[:effort]` 直切；无参 → 打开面板并定位到对应列。
+ */
+function runModelCommand(
+  line: string,
+  phase: 0 | 1 | 2,
+  host: LocalCommandHost,
+): LocalReceipt {
+  const arg = slashCommandArg(line);
+  if (arg === "") return runModelPicker(phase, host);
+  host.selectModelSpec(arg);
   return { kind: "success" };
 }
 
@@ -344,11 +368,11 @@ export function runLocalCommand(
     case "verbose":
       return runVerbose(line, host);
     case "model":
-      return runModelPicker(1, host);
+      return runModelCommand(line, 1, host);
     case "provider":
-      return runModelPicker(0, host);
+      return runModelCommand(line, 0, host);
     case "effort":
-      return runModelPicker(2, host);
+      return runModelCommand(line, 2, host);
     case "policy":
       return runPolicy(line, host);
     case "permission":
@@ -373,7 +397,49 @@ export function runLocalCommand(
       return runListPanel("memory", line, host);
     case "files":
       return runListPanel("files", line, host);
+    case "copy":
+      return runCopy(host);
+    case "init":
+      return runInit(host);
+    case "symbol-unify":
+      return runSymbolUnify(line, host);
+    case "detect-char-width":
+      return runDetectCharWidth(host);
   }
+}
+
+/** /copy：最后一条模型回复经 OSC52 写入剪贴板（无正文只提示） */
+function runCopy(host: LocalCommandHost): LocalReceipt {
+  host.copyLastReply();
+  return { kind: "success" };
+}
+
+/** /init：当前目录已有 AGENTS.md → 提示跳过；否则把初始化指令作为一轮消息发出 */
+function runInit(host: LocalCommandHost): LocalReceipt {
+  host.sendInitPrompt();
+  return { kind: "success" };
+}
+
+/** /symbol-unify [on|off]：无参切换 */
+function runSymbolUnify(line: string, host: LocalCommandHost): LocalReceipt {
+  const arg = slashCommandArg(line).toLowerCase();
+  const current = host.getState().symbolUnify;
+  if (arg === "") {
+    host.dispatch({ type: "symbol-unify", on: !current });
+    return { kind: "success", text: `符号统一：${current ? "off" : "on"}` };
+  }
+  if (arg !== "on" && arg !== "off") {
+    return { kind: "error", text: "用法：/symbol-unify [on|off]" };
+  }
+  const on = arg === "on";
+  if (on !== current) host.dispatch({ type: "symbol-unify", on });
+  return { kind: "success", text: `符号统一：${arg}` };
+}
+
+/** /detect-char-width：重测宽度符号表并落盘，结果由 App 提示 */
+function runDetectCharWidth(host: LocalCommandHost): LocalReceipt {
+  host.reprobeCharWidth();
+  return { kind: "success" };
 }
 
 // ── 登记进 cCommand ───────────────────────────────────────────
@@ -483,6 +549,8 @@ export function registerLocalCommands(options: {
   }
   const offs: (() => void)[] = [];
   for (const command of LOCAL_COMMANDS) {
+    // 别名不登记（宿主侧只认主体命令名；别名仍可在本 TUI 内使用）
+    if (LOCAL_ALIASES.has(command.name)) continue;
     const params = LOCAL_PARAMS[command.name] ?? [];
     const spec: CommandSpecLike = {
       name: command.name,

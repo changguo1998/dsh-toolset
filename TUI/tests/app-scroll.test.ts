@@ -34,7 +34,8 @@ test("会话区上滚后位置锚定到段键，下滚到底回到跟随最新",
   fillDialogue(app);
   await flush();
   // 翻页与滚动键只在区域聚焦时生效（无焦点时 ↑/↓ 与 PgUp/PgDn 归编辑键）
-  press("tab");
+  press("e", { ctrl: true });
+  assert.equal(app.state.focusedPanel, "history");
   for (let i = 0; i < 5; i += 1) press("up");
   await flush();
   assert.notEqual(app.state.dialogueTop, null);

@@ -104,7 +104,8 @@ function harness(state: AppState = initialState()): {
     inputHistory: (dir) => calls.push(`history:${dir}`),
     scrollToOldest: () => calls.push("oldest"),
     scrollToBottom: () => calls.push("bottom"),
-    cycleFocus: () => calls.push("cycle-focus"),
+    halfPageDialogue: (dir) => calls.push(`half-dialogue:${dir}`),
+    scrollActivityHome: () => calls.push("activity-home"),
     focusPanel: (panel) => calls.push(`focus:${panel}`),
   };
   return {
@@ -120,7 +121,7 @@ function harness(state: AppState = initialState()): {
   };
 }
 
-test("handleKey：字符写入输入区，Enter 提交，Esc 清空", () => {
+test("handleKey：字符写入输入区，Enter 提交，Esc 不清输入", () => {
   const h = harness();
   handleKey(key("你"), h.options);
   handleKey(key("好"), h.options);
@@ -128,8 +129,9 @@ test("handleKey：字符写入输入区，Enter 提交，Esc 清空", () => {
   assert.equal(h.state.inputCursor, 2);
   handleKey(key("enter"), h.options);
   assert.deepEqual(h.calls, ["submit"]);
+  // 旧代口径：Esc 只收面板 / 退焦点，不丢已输入正文
   handleKey(key("escape"), h.options);
-  assert.equal(h.state.inputText, "");
+  assert.equal(h.state.inputText, "你好");
 });
 
 test("handleKey：光标在开头时 `/` `<` `!` `$` 切模式并吞键", () => {
@@ -163,8 +165,8 @@ test("handleKey：Ctrl 组合键按旧代口径分派", () => {
     [key("s", { ctrl: true }), "focus:status"],
     [key("l", { ctrl: true }), "refresh"],
     [key("c", { ctrl: true }), "exit"],
-    [key("up", { ctrl: true }), "page-dialogue:1"],
-    [key("down", { ctrl: true }), "page-dialogue:-1"],
+    [key("up", { ctrl: true }), "half-dialogue:1"],
+    [key("down", { ctrl: true }), "half-dialogue:-1"],
   ];
   for (const [event, expected] of cases) {
     const h = harness();
@@ -177,10 +179,11 @@ test("handleKey：Ctrl 组合键按旧代口径分派", () => {
   }
 });
 
-test("handleKey：Tab 在输入区为空时循环焦点，Home/End 在有焦点时翻到最旧与最新", () => {
+test("handleKey：Tab 只接补全，Home/End 在有焦点时翻最旧与最新（回合区 Home 到顶）", () => {
+  // 旧代 2026-10-14 裁定：Tab 不再循环焦点
   const empty = harness();
   handleKey(key("tab"), empty.options);
-  assert.deepEqual(empty.calls, ["cycle-focus"]);
+  assert.deepEqual(empty.calls, []);
 
   const focused = harness(
     reduceState(initialState(), { type: "focus-panel", panel: "history" }),
@@ -188,6 +191,12 @@ test("handleKey：Tab 在输入区为空时循环焦点，Home/End 在有焦点�
   handleKey(key("home"), focused.options);
   handleKey(key("end"), focused.options);
   assert.deepEqual(focused.calls, ["oldest", "bottom"]);
+
+  const activity = harness(
+    reduceState(initialState(), { type: "focus-panel", panel: "activity" }),
+  );
+  handleKey(key("home"), activity.options);
+  assert.deepEqual(activity.calls, ["activity-home"]);
 
   // 无面板焦点时 Home / End 归编辑键（光标跳首尾），不触发滚动
   const editing = harness();
