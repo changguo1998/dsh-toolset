@@ -6,7 +6,11 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeConfig, loadTuiConfig } from "../src/app/config.ts";
+import {
+  normalizeConfig,
+  loadTuiConfig,
+  mergeTuiConfig,
+} from "../src/app/config.ts";
 import {
   metricsFor,
   activityHeight,
@@ -85,6 +89,26 @@ test("loadTuiConfig：缺省路径读取真实文件；缺失路径回落默认�
   assert.equal(c.layout?.activityPlacement, undefined);
   const missing = loadTuiConfig("/nonexistent/tui.config.json");
   assert.deepEqual(missing, { layout: {} }, "缺失文件回落默认");
+});
+
+test("mergeTuiConfig：profile patch 段优先于包内文件段（逐键覆盖）", () => {
+  const merged = mergeTuiConfig(
+    { layout: { statusColumnDivisor: 3, footerHeight: 4 } },
+    {
+      layout: { statusColumnDivisor: 5 },
+      colorschema: { active: "light" },
+    },
+  );
+  assert.equal(merged.layout?.statusColumnDivisor, 5, "patch 覆盖同名键");
+  assert.equal(merged.layout?.footerHeight, 4, "文件段其余键保留");
+  assert.equal(merged.theme?.active, "light", "colorschema 段并入主题");
+
+  // 真机口径：statusColumnDivisor=5 时 120 列下状态列 24 列（旧代 1/5）
+  // 配置键名是 statusColumnDivisor，状态字段名是 statusDivisor（App 在装配时映射）
+  const metrics = metricsFor({ rows: 40, cols: 120 }, 1, 1, {
+    statusDivisor: merged.layout?.statusColumnDivisor,
+  });
+  assert.equal(metrics.statusColWidth, 24);
 });
 
 test("metricsFor：footerHeight 绝对行数生效；statusDivisor 控制状态列宽（最低 20 列、会话区保底 10）", () => {

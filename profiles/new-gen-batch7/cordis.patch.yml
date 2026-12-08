@@ -16,3 +16,17 @@
 - id: agent-team
   config:
     defaultEnabled: false
+
+# 复刻在用 profile（`~/.dsh/profiles/fff`）的 tui 配置段：layout 五项 + 主题。
+# 用途：同一窗口大小下的版式与真机一致（状态列宽取自 statusColumnDivisor，旧代是 1/5）。
+# 不含 provider / 模型 / 凭据 / 端点等个人配置。
+- id: tui
+  config:
+    theme: dark
+    layout:
+      activityHeightDivisor: 2
+      activityTopRow: half
+      activityPlacement: auto
+      statusColumnDivisor: 5
+    colorschema:
+      active: dark

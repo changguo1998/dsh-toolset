@@ -29,16 +29,26 @@ dsh --profile <profile> -c                   # 启动即加载最近会话
 | 4    | `config.approvalTimeoutMs`                    | 审批超时（缺省 60s，到点按拒绝裁定）                                      |
 | 5    | `config.frameIntervalMs`                      | 跨帧帧率上限（0/缺省 = 立即出帧）                                         |
 
-## 配置（tui.config.json）
+## 配置（tui.config.json 与 profile patch）
 
-`TUI/tui.config.json` 是随包发布的中性默认值（不含任何机器路径），当前被消费的段：
+配置三源，优先级 **profile patch > 包内 `TUI/tui.config.json` > 内置默认**（段内逐键浅合并，
+见 `src/app/config.ts` 的 `mergeTuiConfig`）。profile patch 指 `cordis.patch.yml` 里 `- id: tui`
+的 `config` 段；其中 TUI 配置段与文件同名（主题段叫 `colorschema`），另加本插件运行项
+（`resume` / `continueLatest` / `cwd` / `approvalTimeoutMs` / `frameIntervalMs`，见上表）。
 
-| 编号 | 段                    | 说明                                                                      |
-| ---- | --------------------- | ------------------------------------------------------------------------- |
-| 1    | `theme.active`        | 启动默认主题（`dark` / `light`，非法回落 `dark`）                         |
-| 2    | `theme.paletteDir`    | 调色板目录；`""` 显式禁用文件查找，直接用内置兜底快照                     |
-| 3    | `theme.palettes.<id>` | 内联调色板覆盖（优先级：内联 > `paletteDir` 文件 > 内置快照，逐字段回退） |
-| 4    | `notify.enabled`      | 声音提醒总开关（只决定标题栏 bell 符号取值）                              |
+`TUI/tui.config.json` 是随包发布的中性默认值（不含任何机器路径），可覆盖的段：
+
+| 编号 | 段                             | 说明                                                                      |
+| ---- | ------------------------------ | ------------------------------------------------------------------------- |
+| 1    | `theme.active`                 | 启动默认主题（`dark` / `light`，非法回落 `dark`）                         |
+| 2    | `theme.paletteDir`             | 调色板目录；`""` 显式禁用文件查找，直接用内置兜底快照                     |
+| 3    | `theme.palettes.<id>`          | 内联调色板覆盖（优先级：内联 > `paletteDir` 文件 > 内置快照，逐字段回退） |
+| 4    | `notify.enabled`               | 声音提醒总开关（只决定标题栏 bell 符号取值）                              |
+| 5    | `layout.footerHeight`          | 底部两行绝对行数（输入区 + 提示行）；缺省按终端高 1/5、上限 4             |
+| 6    | `layout.activityHeightDivisor` | 回合区高 = `contentTopH / divisor`（缺省 2 ≈ 1/2）                        |
+| 7    | `layout.activityTopRow`        | 回合区分隔行锚定（`"half"` 或绝对行号；配置后替代比例分配）               |
+| 8    | `layout.activityPlacement`     | 回合区排列（`auto` 黄金比自动 / `vertical` / `horizontal`）               |
+| 9    | `layout.statusColumnDivisor`   | 状态列宽 = `cols / divisor`（缺省 3 ≈ 1/3，最低 20 列）                   |
 
 调色板解析见 `src/renderer/theme-config.ts`：色值须 `#RRGGBB`、ansi/bright 须 8 项，
 非法字段告警后逐级回退，不抛错。

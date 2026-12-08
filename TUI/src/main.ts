@@ -8,7 +8,12 @@
 import { App } from "./app/index.ts";
 import type { QuestionAnswer } from "./app/adapter/types/session-events.ts";
 import { asAgentLike } from "./app/adapter/host-session.ts";
-import { loadTuiConfig, type TuiConfig } from "./app/config.ts";
+import {
+  loadTuiConfig,
+  mergeTuiConfig,
+  type TuiConfig,
+  type TuiConfigPatch,
+} from "./app/config.ts";
 import {
   attachEffect,
   createWarner,
@@ -27,8 +32,9 @@ export const name = "tui";
 /** 依赖声明：会话注册表与启动参数由宿主提供，其余服务按惰读处理。 */
 export const inject = ["agents", "cmdlineArgs"];
 
-/** 插件配置（profile patch 的 `config` 段；7a 只认这几项）。 */
-export interface TuiPluginConfig {
+/** 插件配置（profile patch 的 `config` 段）：既含本插件运行项，也含 TUI 配置段
+ *  （layout / notify / session / approval / localLog / colorschema，与旧代同口径并入）。 */
+export interface TuiPluginConfig extends TuiConfigPatch {
   /** 启动即恢复的会话 id（等价 `--resume <id>`） */
   resume?: string | undefined;
   /** 启动即加载最近会话（等价 `-c`） */
@@ -116,10 +122,12 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     throw new Error("ctx.agents.create 不可用（缺 dsh-agent-loop）");
   }
 
-  // 配置文件（`TUI/tui.config.json`）：本步只消费 theme 段（调色板解析）与 notify 段（bell 符号）；
-  // 文件缺失/非法一律回内置默认。主题链：内联 palettes.<id> → paletteDir 文件 → 内置快照。
+  // 配置来源（与旧代同口径）：**profile patch > 包内 `tui.config.json` > 内置默认**。
+  // patch 是 `cordis.patch.yml` 里 `- id: tui` 的 config（layout / notify / session /
+  // approval / localLog 逐段浅合并，主题段叫 `colorschema`）；文件只作开发期兜底。
   const fileConfig = loadTuiConfig();
-  const themeConfig = resolveStartupThemes(fileConfig);
+  const mergedConfig = mergeTuiConfig(fileConfig, config);
+  const themeConfig = resolveStartupThemes(mergedConfig);
   for (const message of themeConfig.warnings) {
     warnOnce(`theme:${message}`, message);
   }
@@ -168,11 +176,13 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     renderer,
     agent,
     themeId: themeConfig.active,
-    ...(fileConfig.notify?.enabled === undefined
+    ...(mergedConfig.notify?.enabled === undefined
       ? {}
-      : { notifyEnabled: fileConfig.notify.enabled }),
-    // `tui.config.json` 的 layout 段（状态列宽分母 / 回合区高与排列 / 底部两行高）
-    ...(fileConfig.layout === undefined ? {} : { layout: fileConfig.layout }),
+      : { notifyEnabled: mergedConfig.notify.enabled }),
+    // 合并后的 layout 段（patch 优先于包内文件）：状态列宽分母 / 回合区高与排列 / 底部两行高
+    ...(mergedConfig.layout === undefined
+      ? {}
+      : { layout: mergedConfig.layout }),
     ...(sessionId === undefined ? {} : { sessionId }),
     boundary: () => readService<unknown>(ctx, "cBoundary"),
     // 标题栏 plan 段位来源（本仓 cFlow 服务面；缺失时按灰）
@@ -206,9 +216,14 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     guard: () => readService<unknown>(ctx, "guard"),
     resumedAtLaunch,
     warn,
-    ...(config.approvalTimeoutMs === undefined
+    // 审批超时：patch 的 approval.timeoutMs > 旧式顶层 approvalTimeoutMs（与旧代同口径）
+    ...((mergedConfig.approval?.timeoutMs ?? config.approvalTimeoutMs) ===
+    undefined
       ? {}
-      : { approvalTimeoutMs: config.approvalTimeoutMs }),
+      : {
+          approvalTimeoutMs:
+            mergedConfig.approval?.timeoutMs ?? config.approvalTimeoutMs,
+        }),
     ...(config.frameIntervalMs === undefined
       ? {}
       : { frameIntervalMs: config.frameIntervalMs }),
