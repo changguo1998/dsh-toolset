@@ -146,6 +146,118 @@ export async function readSessionModelSelection(
   return undefined;
 }
 
+/**
+ * 恢复会话时的一次性状态回填（旧代 `restoreSessionState` 同口径）：从**同一次**日志读取里
+ * 折叠出 model / 模式（plan / sandbox / permission）/ goal / todo / 审批策略的末条值。
+ *
+ * 读口顺序与 `readSessionModelSelection` 一致（`readSession` → `readSurface`）；
+ * 读不到日志 → 返回 `undefined`（调用方保持配置默认值）。
+ */
+export interface SessionBootState {
+  model?: { provider: string; model: string; reasoningEffort?: string };
+  modes?: { plan?: string; sandbox?: string; permission?: string };
+  goal?: { operation: "replace" | "clear"; raw: Record<string, unknown> };
+  todos?: readonly unknown[];
+  policy?: "ask" | "never";
+}
+
+export async function readSessionBootState(
+  sessionQuery: SessionQueryLike | undefined,
+  sessionId: string,
+): Promise<SessionBootState | undefined> {
+  if (sessionQuery === undefined) return undefined;
+  let events: readonly Record<string, unknown>[] | undefined;
+  if (typeof sessionQuery.readSession === "function") {
+    try {
+      events = (await sessionQuery.readSession(sessionId)).events;
+    } catch {
+      events = undefined;
+    }
+  }
+  if (events === undefined && typeof sessionQuery.readSurface === "function") {
+    try {
+      events = (await sessionQuery.readSurface(sessionId)).events;
+    } catch {
+      events = undefined;
+    }
+  }
+  if (events === undefined) return undefined;
+  const out: {
+    model?: SessionBootState["model"];
+    modes: { plan?: string; sandbox?: string; permission?: string };
+    goal?: SessionBootState["goal"];
+    todos?: readonly unknown[];
+    policy?: "ask" | "never";
+  } = { modes: {} };
+  for (const event of events) {
+    const type = event["type"];
+    const data = (event["data"] ?? {}) as Record<string, unknown>;
+    if (type === "model/selection") {
+      const provider = data["provider"];
+      const model = data["model"];
+      if (
+        typeof provider === "string" &&
+        provider !== "" &&
+        typeof model === "string" &&
+        model !== ""
+      ) {
+        const effort = data["reasoningEffort"];
+        out.model = {
+          provider,
+          model,
+          ...(typeof effort === "string" && effort !== ""
+            ? { reasoningEffort: effort }
+            : {}),
+        };
+      }
+      continue;
+    }
+    if (type === "plan/mode") {
+      const active = data["active"] ?? data["mode"];
+      if (typeof active === "string") out.modes.plan = active;
+      continue;
+    }
+    if (type === "sandbox/mode") {
+      const mode = data["mode"];
+      if (typeof mode === "string") out.modes.sandbox = mode;
+      continue;
+    }
+    if (type === "permission/preset") {
+      const preset = data["preset"];
+      if (typeof preset === "string") out.modes.permission = preset;
+      continue;
+    }
+    if (type === "approval/policy") {
+      const policy = data["policy"];
+      if (policy === "ask" || policy === "never") out.policy = policy;
+      continue;
+    }
+    if (type === "goal/change") {
+      const operation = data["operation"];
+      out.goal = {
+        operation: operation === "clear" ? "clear" : "replace",
+        raw: data,
+      };
+      continue;
+    }
+    if (type === "todo/write") {
+      const todos = data["todos"];
+      if (Array.isArray(todos)) out.todos = todos;
+    }
+  }
+  const result: SessionBootState = {};
+  const hasModes =
+    out.modes.plan !== undefined ||
+    out.modes.sandbox !== undefined ||
+    out.modes.permission !== undefined;
+  if (out.model !== undefined) result.model = out.model;
+  if (hasModes) result.modes = out.modes;
+  if (out.goal !== undefined) result.goal = out.goal;
+  if (out.todos !== undefined) result.todos = out.todos;
+  if (out.policy !== undefined) result.policy = out.policy;
+  return result;
+}
+
 /** 官方标题（`sessionQuery.readTitle`；缺失 / 抛错 / 空标题都回 undefined，调用方本地兜底）。 */
 export async function readHistoryTitle(
   sessionQuery: SessionQueryLike | undefined,

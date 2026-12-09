@@ -36,6 +36,8 @@ export interface EventPlanOptions {
   onTurnEnd?: (() => void) | undefined;
   /** 需交互钩子（审批 / 问答弹出：响铃并按阈值催促） */
   onInteraction?: (() => void) | undefined;
+  /** 子代理活动钩子（即时刷新状态列 Agents 块与 /agents 面板） */
+  onSubagentActivity?: (() => void) | undefined;
 }
 
 /** 内容类事件在作用域未知时的判据：`turn = 0` 的交付会开出 0/0 假节，直接丢弃。 */
@@ -294,6 +296,105 @@ export function planEvent(
       });
       break;
     }
+    case "subagent": {
+      actions.push({
+        type: "subagent",
+        sessionId: event.sessionId,
+        label: event.label,
+        mode: event.mode,
+      });
+      break;
+    }
+    case "subagent-activity": {
+      // 即时刷新状态列 Agents 块与 /agents 面板（旧代同口径；事件面不可靠时轮询兜底）
+      options.onSubagentActivity?.();
+      break;
+    }
+    case "command": {
+      actions.push({
+        type: "command",
+        sessionId: event.sessionId,
+        phase: event.phase,
+        name: event.name,
+        ...(event.text === undefined ? {} : { text: event.text }),
+        ...(event.ok === undefined ? {} : { ok: event.ok }),
+      });
+      break;
+    }
+    case "hook": {
+      actions.push({
+        type: "hook",
+        sessionId: event.sessionId,
+        phase: event.phase,
+        point: event.point,
+        ...(event.decision === undefined ? {} : { decision: event.decision }),
+        ok: event.ok,
+      });
+      break;
+    }
+    case "workflow": {
+      actions.push({
+        type: "workflow",
+        sessionId: event.sessionId,
+        phase: event.phase,
+        label: event.label,
+        ...(event.detail === undefined ? {} : { detail: event.detail }),
+      });
+      break;
+    }
+    case "compaction-prune": {
+      actions.push({
+        type: "compaction-prune",
+        sessionId: event.sessionId,
+        nodeCount: event.nodeCount,
+        tokenCount: event.tokenCount,
+      });
+      break;
+    }
+    case "feedback": {
+      actions.push({
+        type: "feedback",
+        sessionId: event.sessionId,
+        text: event.text,
+      });
+      break;
+    }
+    case "retry-started": {
+      actions.push({
+        type: "retry-started",
+        sessionId: event.sessionId,
+        attempt: event.attempt,
+      });
+      break;
+    }
+    case "jobs-changed": {
+      actions.push({
+        type: "jobs-changed",
+        sessionId: event.sessionId,
+        jobs: event.jobs,
+      });
+      break;
+    }
+    case "agents-changed": {
+      actions.push({
+        type: "agents-changed",
+        sessionId: event.sessionId,
+        agents: event.agents,
+      });
+      break;
+    }
+    case "inbox-claim": {
+      // 核心摘除已认领的排队项：本地排队块在 `user/message` 认领路径已转正，这里不重复派发
+      break;
+    }
+    case "rule-injection": {
+      actions.push({
+        type: "notice",
+        text: `规则注入：${event.text.split("\n")[0] ?? ""}`,
+        tone: "info",
+      });
+      break;
+    }
     case "usage": {
       actions.push({
         type: "usage",
@@ -385,6 +486,8 @@ export interface EventBridgeOptions {
   onTurnEnd?: (() => void) | undefined;
   /** 需交互钩子（审批 / 问答面板弹出：响一声并按阈值开始催促） */
   onInteraction?: (() => void) | undefined;
+  /** 子代理活动钩子（状态列 Agents 块与 /agents 面板即时刷新） */
+  onSubagentActivity?: (() => void) | undefined;
 }
 
 /** 事件是否触发排队认领（回合开始认领 followup、step 开始认领 steer）。 */
@@ -435,6 +538,9 @@ export function createEventBridge(options: EventBridgeOptions): EventBridge {
         ...(options.onInteraction === undefined
           ? {}
           : { onInteraction: options.onInteraction }),
+        ...(options.onSubagentActivity === undefined
+          ? {}
+          : { onSubagentActivity: options.onSubagentActivity }),
         ...(options.approvalTimeoutMs === undefined
           ? {}
           : { approvalDeadline: now() + options.approvalTimeoutMs }),

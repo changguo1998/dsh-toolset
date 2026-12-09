@@ -113,7 +113,7 @@ import {
   readHistoryMessages,
   readHistoryRecords,
   readHistoryTitle,
-  readSessionModelSelection,
+  readSessionBootState,
 } from "./adapter/host-history.ts";
 import {
   asCBoundary,
@@ -587,6 +587,8 @@ export class App {
       claimQueued: (target) => this.#claimQueued(target),
       onTurnEnd: () => this.#bell.turnEnded(),
       onInteraction: () => this.#bell.beginInteractive(),
+      // 子代理活动：立即刷新状态列 Agents 块（事件面不可靠时轮询兜底）
+      onSubagentActivity: () => this.#columnProbe.tick(),
       ...(deps.approvalTimeoutMs === undefined
         ? {}
         : { approvalTimeoutMs: deps.approvalTimeoutMs }),
@@ -824,8 +826,9 @@ export class App {
   }
 
   /**
-   * 启动时会话模型的显示初值：**宿主会话日志末条 `model/selection`** 优先（log-only 事件，
-   * 恢复时不重放，须回读），读不到再回落宿主 `Agent.model.current()`；都没有保持占位（`—`）。
+   * 启动时会话状态回填（旧代 `restoreSessionState` 同口径）：**一次日志读取**折叠出
+   * model / 模式（plan / sandbox / permission）/ goal / todo / 审批策略的末条值。
+   * 读不到日志 → 模型回落宿主 `Agent.model.current()`，其余保持配置默认值。
    */
   #restoreSessionModel(): void {
     const sessionId = this.#state.activeSessionId;
@@ -834,17 +837,70 @@ export class App {
       this.#applySessionModel();
       return;
     }
-    void readSessionModelSelection(sessionQuery, sessionId).then(
-      (selection) => {
+    void readSessionBootState(sessionQuery, sessionId).then(
+      (boot) => {
         if (this.#lifecycle.disposed) return;
         if (this.#state.activeSessionId !== sessionId) return;
-        if (selection === undefined) {
+        if (boot === undefined) {
           this.#applySessionModel();
           return;
         }
-        this.applyEvent({ type: "model-selection", sessionId, ...selection });
+        if (boot.model !== undefined) {
+          this.applyEvent({
+            type: "model-selection",
+            sessionId,
+            ...boot.model,
+          });
+        } else {
+          this.#applySessionModel();
+        }
+        // 模式：plan / sandbox / permission 三类各自末条值
+        for (const [kind, value] of [
+          ["plan", boot.modes?.plan],
+          ["sandbox", boot.modes?.sandbox],
+          ["permission", boot.modes?.permission],
+        ] as const) {
+          if (value === undefined) continue;
+          this.applyEvent({ type: "mode", sessionId, kind, value });
+        }
+        if (boot.policy !== undefined) {
+          this.applyEvent({
+            type: "approval-policy",
+            sessionId,
+            policy: boot.policy,
+          });
+        }
+        if (boot.todos !== undefined) {
+          this.applyEvent({
+            type: "todo-write",
+            sessionId,
+            todos: [...boot.todos] as never,
+          });
+        }
+        if (boot.goal !== undefined) {
+          this.#restoreGoal(boot.goal);
+        }
       },
+      () => this.#applySessionModel(),
     );
+  }
+
+  /** 启动回填 goal 快照（`replace` 走常规 goal-change；`clear` 走 clear 变体）。 */
+  #restoreGoal(goal: {
+    operation: "replace" | "clear";
+    raw: Record<string, unknown>;
+  }): void {
+    if (goal.operation === "clear") return;
+    const snapshot = goal.raw["goal"] ?? goal.raw["snapshot"];
+    if (snapshot === null || typeof snapshot !== "object") return;
+    const sessionId = this.#state.activeSessionId;
+    if (sessionId === null) return;
+    this.applyEvent({
+      type: "goal-change",
+      sessionId,
+      operation: "replace",
+      goal: snapshot as Record<string, unknown>,
+    } as never);
   }
 
   /**

@@ -567,6 +567,59 @@ export class HostEventNormalizer {
         if (typeof preset !== "string" || preset === "") return EMPTY;
         return [{ type: "agent-preset", sessionId, preset }];
       }
+      case "subagent/descriptor": {
+        const label = data["label"];
+        const provider = data["provider"];
+        return [
+          {
+            type: "subagent",
+            sessionId,
+            label:
+              typeof label === "string" && label !== ""
+                ? label
+                : typeof provider === "string"
+                  ? provider
+                  : "subagent",
+            mode: data["mode"] === "continuable" ? "continuable" : "one-shot",
+          },
+        ];
+      }
+      case "subagent/start":
+      case "subagent/end": {
+        // 子代理生命周期变化：状态列 Agents 块与 /agents 面板即时刷新
+        return [{ type: "subagent-activity" }];
+      }
+      case "command/run":
+      case "command/done": {
+        const name = data["name"];
+        return [
+          {
+            type: "command",
+            sessionId,
+            phase: type === "command/run" ? "run" : "done",
+            name: typeof name === "string" ? name : "",
+            ...(typeof data["text"] === "string" ? { text: data["text"] } : {}),
+            ...(type === "command/done"
+              ? { ok: data["kind"] === "success" }
+              : {}),
+          },
+        ];
+      }
+      case "hook/invoked":
+      case "hook/result": {
+        return [
+          {
+            type: "hook",
+            sessionId,
+            phase: type === "hook/invoked" ? "invoked" : "result",
+            point: typeof data["point"] === "string" ? data["point"] : "hook",
+            ...(typeof data["decision"] === "string"
+              ? { decision: data["decision"] }
+              : {}),
+            ok: data["ok"] !== false && data["kind"] !== "blocked",
+          },
+        ];
+      }
       case "compaction/start":
       case "compaction/end": {
         return [
