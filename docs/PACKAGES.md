@@ -8,7 +8,7 @@
 
 新代按层构建（`docs/new-generation/IMPLEMENTATION.md` 第 3 节）：L1 底座甲（`c-parse` / `c-command` / `c-path` / `c-cascade` / `c-boundary` / `c-sync`）→ L2 底座乙（`c-tool` / `c-memory` / `c-spawn`）→ L3 组合与执行（`c-constrain` / `c-run` / `c-channel` / `c-guide` / `c-push`）→ L4 流程（`c-flow`）→ L5 固定模式（`c-flow-plan` / `c-flow-pipeline8`）→ L6 工具面（`c-file` / `c-group`）→ L7 业务级（`preference-analysis` / `TUI`）。层内允许互相引用，依赖只向下或同层。
 
-构建进度：L1 至 L3 共 14 个包的目录已落地（批次 0 至 3，见 `docs/BACKLOG.md` §1），其余包目录随批次 4 至 7 出现；本文件仍按规划列出全部 21 名，尚未建目录的包属目标态而非现状。
+构建进度：21 个包目录已全部落地（批次 0 至 7，见 `docs/BACKLOG.md` §1），批次 8 做收尾。
 
 ## TUI
 
@@ -31,7 +31,7 @@
 | c-guide             | 注入引导：按配置对会话节点文本做字符串匹配，命中即注入；同一规则多处命中按内容去重合并只注入一次                                    |
 | c-constrain         | 约束：静态拦截规则的汇总处（工具名单 + 固定提示），在 c-boundary 的「工具执行前」判别里按名单拦                                     |
 | c-push              | 自主推进：回合结束与定时到期两个时机调上层判定回调并按结果注入，`advance` / `pause` 由上层切换                                      |
-| c-file              | 文件交互：结构 / 搜索 / 引用三类模型工具（经 c-parse），并包装宿主 `read` / `edit`（补行锚点、整批原子）                            |
+| c-file              | 文件交互：结构 / 搜索 / 引用三类模型工具（经 c-parse）；宿主 `read` / `edit` 不包装，原地读写仍走宿主原名与行为                     |
 | c-flow              | 流程控制：任务树（目标 / 执行规划 / 验收命令 / 验收标准 / 执行后端）+ 自动验收 + 变更日志 + 回滚，固定模式经服务面注册              |
 | c-flow-plan         | 三段固定模式（规划-执行-验收，模式名 `plan`）的注册与入口，只注册模式骨架                                                           |
 | c-flow-pipeline8    | 八段固定模式（目标-调研-决策-规划-任务-执行-验收-收尾，模式名 `pipeline8`）的注册与入口                                             |

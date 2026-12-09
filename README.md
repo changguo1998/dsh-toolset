@@ -4,19 +4,19 @@ English | [中文](README.zh.md)
 
 An in-process plugin toolset for DSH (DeepSeek Harness): a set of TypeScript plugins mounted into the DSH session process as cordis bundles. It ships the cross-session base layer (sync, memory, events, boundaries, tool and command registration), the composition and execution layer (channels, guidance, constraints, autonomous advance, script execution), a flow engine with fixed decomposition modes, the file/orchestration tool surfaces, and a homegrown terminal UI (TUI) — a third way to interact with DSH alongside the Web UI and the CLI.
 
-The current branch is the **new generation**: the previous 41 packages were removed and 21 packages are being rebuilt batch by batch from the empty tree. The plan of record lives in `docs/new-generation/` (`PACKAGES.md` = requirements, `IMPLEMENTATION.md` = interfaces and batches); this README describes the target state of that plan.
+The current branch is the **new generation**: the previous 41 packages were removed and 21 packages were rebuilt batch by batch from the empty tree. The plan of record lives in `docs/new-generation/` (`PACKAGES.md` = requirements, `IMPLEMENTATION.md` = interfaces and batches); this README describes the new generation as built.
 
-Progress: batches 0–3 are done, so 14 packages exist today (L1 `c-parse` / `c-command` / `c-path` / `c-cascade` / `c-boundary` / `c-sync`, L2 `c-memory` / `c-tool` / `c-spawn`, L3 `c-channel` / `c-guide` / `c-constrain` / `c-push` / `c-run`); layers 4–7 and the wrap-up land in batches 4–8. Passed batches are listed in `docs/BACKLOG.md` §1.
+Progress: batches 0–7 are done, so all 21 packages exist today (seven layers below); batch 8 is the wrap-up (full acceptance and documentation write-back). Passed batches are listed in `docs/BACKLOG.md` §1.
 
 For agent-facing collaboration rules, see `AGENTS.md` in the repository root. For DSH contract notes shared across plugins, see `docs/host/DSH-CTX-API.md` (read-only reference; the latest comparison is `docs/host/HOST-UPGRADE-0.2.2-rc.5.md`).
 
 ## Composition
 
-The repository contains the `TUI/` terminal UI package and 21 in-process plugins, all standalone npm packages (`@dsh-toolset/*`). Packages are built bottom-up in seven layers; a package only depends on packages below it or in the same layer.
+The repository contains the `TUI/` terminal UI package and 20 in-process plugins (21 packages in total), all standalone npm packages (`@dsh-toolset/*`). Packages are built bottom-up in seven layers; a package only depends on packages below it or in the same layer.
 
 | Layer | Package                              | What it does                                                                                                                                                                                                                                                                               |
 | ----- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| UI    | **TUI** (`TUI/`, `@dsh-toolset/tui`) | Terminal UI: four-region layout (session area / turn area / status column / input area), event-driven rendering, 21 local slash commands, panels, session restore with history replay, usage and cache segment on the status line, local shell mode; zero third-party runtime dependencies |
+| UI    | **TUI** (`TUI/`, `@dsh-toolset/tui`) | Terminal UI: four-region layout (session area / turn area / status column / input area), event-driven rendering, 29 local slash commands, panels, session restore with history replay, usage and cache segment on the status line, local shell mode; zero third-party runtime dependencies |
 | L1    | **c-sync**                           | Shared-resource management across sessions: registration, numbered allocation with waiting, wake, cross-process exclusive lease, clock and timers, session alias map (dedicated Redis + in-process base)                                                                                   |
 | L1    | **c-boundary**                       | Gathers every step of a tool call (before execution / at approval / after execution) into one context per `callId` and hands it wholesale to decision makers (allow / deny / escalate) and observers                                                                                       |
 | L1    | **c-cascade**                        | One subscription surface for host events: notify (forwarded as-is) and hook (passes `(payload, next)` through with `prepend` and rewrite semantics)                                                                                                                                        |
@@ -34,7 +34,7 @@ The repository contains the `TUI/` terminal UI package and 21 in-process plugins
 | L4    | **c-flow**                           | Flow engine: task tree (goal / execution plan / acceptance command / acceptance criteria / execution backend), automatic acceptance, change log and rollback; fixed modes register through its service surface                                                                             |
 | L5    | **c-flow-plan**                      | Three-stage fixed mode (plan / execute / accept, mode name `plan`)                                                                                                                                                                                                                         |
 | L5    | **c-flow-pipeline8**                 | Eight-stage fixed mode (goal / research / decision / planning / tasks / execute / accept / wrap-up, mode name `pipeline8`)                                                                                                                                                                 |
-| L6    | **c-file**                           | File semantics: structure, search and reference tools on top of c-parse, plus host `read` / `edit` wrappers (line anchors, atomic batches)                                                                                                                                                 |
+| L6    | **c-file**                           | File semantics: structure, search and reference tools on top of c-parse (host `read` / `edit` stay unwrapped, so plain reads and edits keep the host names and behaviour)                                                                                                                  |
 | L6    | **c-group**                          | Multi-agent group orchestration in one tool: create, add member, connect, instruct with wait, broadcast, settle, remove, close                                                                                                                                                             |
 | L7    | **preference-analysis**              | Preference extraction from user input analysed in the background (skeleton only on this branch, feature deferred)                                                                                                                                                                          |
 
@@ -81,7 +81,7 @@ scripts/install.sh                 # profile name defaults to fff; also creates 
 scripts/install.sh --help          # --profile/--profile-test/--no-test-profile/--mode/--plugins/--dsh-version/--skip-dsh/--skip-build/--force/--sync/--dry-run/--skip-verify
 ```
 
-During the rebuild most package directories do not exist yet, so install a subset with `--plugins <列表>`; the default `all` becomes usable once all 21 packages are in place.
+All 21 packages are in place, so the default (`--plugins all`) is usable; `--plugins <列表>` still selects a subset for partial installs.
 
 One run produces **two** profiles that differ only in how plugins are linked:
 
