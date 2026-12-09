@@ -221,6 +221,8 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     skills: () => readService<unknown>(ctx, "skills"),
     tools: () => readService<unknown>(ctx, "tools"),
     web: () => readService<unknown>(ctx, "web"),
+    // 状态行 cache 段判定着色（宿主缓存命中监控；缺面不着色）
+    cacheHitMonitor: () => readService<unknown>(ctx, "cacheHitMonitor"),
     // `$` 模式执行前复查面（security-guard；缺失时 fail-open 放行并告警一次）
     guard: () => readService<unknown>(ctx, "guard"),
     resumedAtLaunch,

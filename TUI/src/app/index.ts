@@ -52,6 +52,7 @@ import {
   type HostCommandResult,
 } from "./adapter/host-command.ts";
 import { asFileReferences } from "./adapter/host-files.ts";
+import { asCacheHitMonitor, readCacheJudge } from "./adapter/host-cache.ts";
 import {
   asJobs,
   asSkills,
@@ -152,6 +153,8 @@ import { joinedLastTextBySource } from "./layout/pipeline/sections.ts";
 import {
   resetWidthProbeTries,
   setWidthOverrides,
+  setWidthProbeEnabled,
+  takePendingWidthProbes,
   widthOverrideCodePoints,
 } from "./layout/markdown.ts";
 import type { SectionsState } from "./layout/pipeline/sections.ts";
@@ -356,6 +359,8 @@ export interface AppDependencies {
   skills?: (() => unknown) | undefined;
   tools?: (() => unknown) | undefined;
   web?: (() => unknown) | undefined;
+  /** 宿主 `cacheHitMonitor` 惰读（状态行 cache 段判定着色；缺面不着色） */
+  cacheHitMonitor?: (() => unknown) | undefined;
   /** `$` 模式本地执行器替身（测试注入；缺省真实 spawn） */
   shellRunner?: ShellRunner | undefined;
   /** `$` 模式落文件替身（测试注入；缺省写会话目录下的 `shell.log`） */
@@ -409,6 +414,8 @@ export class App {
   #aliasCache: string | undefined;
   /** 别名读取单飞 */
   #aliasBusy = false;
+  /** 宽度实测在途（同一时刻只发一批） */
+  #widthProbeBusy = false;
   /** 运行指示闪烁定时器（250ms；`#start` 起、`#stop` 停） */
   #virtTimer: ReturnType<typeof setInterval> | undefined;
   /** 声音提醒（任务结束一声 / 需交互催促；`notify.enabled` 控制） */
@@ -436,6 +443,8 @@ export class App {
   readonly #skills: (() => unknown) | undefined;
   readonly #tools: (() => unknown) | undefined;
   readonly #web: (() => unknown) | undefined;
+  /** 宿主缓存命中监控（状态行 cache 段着色；缺面不着色） */
+  readonly #cacheHitMonitor: (() => unknown) | undefined;
   readonly #questionBridge: QuestionBridge;
   readonly #warnOnce: (key: string, message: string) => void;
   #state: AppState;
@@ -495,6 +504,7 @@ export class App {
     this.#skills = deps.skills;
     this.#tools = deps.tools;
     this.#web = deps.web;
+    this.#cacheHitMonitor = deps.cacheHitMonitor;
     const warn =
       deps.warn ??
       ((message: string): void => {
@@ -631,10 +641,14 @@ export class App {
         void this.#refreshStatusSources();
         // 会话别名（cSync.aliasList，值变化才落状态；缺面静默跳过）
         void this.#refreshSessionAlias();
+        // 缓存命中判定（cacheHitMonitor，值变化才落状态；缺面不着色）
+        this.#refreshCacheJudge();
         // 标题栏 plan 段位：与时间槽位同节拍惰读（异步回执到达才重绘）
         this.#planProbe.tick();
         // 状态列九块：同一 1 秒节拍刷新（单飞、值变化才落状态）
         this.#columnProbe.tick();
+        // 排版期登记的宽度不确定字符：补一批终端实测
+        void this.#probePendingWidths();
       },
       ...(deps.tickerIntervalMs === undefined
         ? {}
@@ -1209,6 +1223,8 @@ export class App {
     });
     // 按键后立即出帧：同 tick 的微任务合并仍然生效，视觉上无延迟
     this.#frameLoop.paint();
+    // 排版若遇到「呈现不确定」字符，补一批宽度实测（异步，不阻塞按键）
+    void this.#probePendingWidths();
   }
 
   /**
@@ -1261,6 +1277,43 @@ export class App {
       // 增强项：读取异常静默跳过
     } finally {
       this.#aliasBusy = false;
+    }
+  }
+
+  /** 缓存命中判定刷新（随状态行节拍）：值变化才落状态，缺面 / 形状不符不动状态 */
+  #refreshCacheJudge(): void {
+    const sessionId = this.#state.activeSessionId ?? "";
+    const next = readCacheJudge(
+      asCacheHitMonitor(this.#cacheHitMonitor?.()),
+      sessionId,
+    );
+    if (next === undefined) return;
+    if (
+      JSON.stringify(this.#state.cacheJudge ?? null) === JSON.stringify(next)
+    ) {
+      return;
+    }
+    this.dispatch({ type: "cache-judge", judge: next });
+  }
+
+  /**
+   * 宽度实测：取走排版期间登记的「呈现不确定」字符，交给终端量宽并写覆盖表。
+   * 实测值变化即整帧重绘；`TUI_WIDTH_PROBE=0` 时不登记（`setWidthProbeEnabled(false)`）。
+   */
+  async #probePendingWidths(): Promise<void> {
+    if (this.#widthProbeBusy) return;
+    const chars = takePendingWidthProbes();
+    if (chars.length === 0) return;
+    const probe = this.#renderer.probeSymbolWidths;
+    if (probe === undefined) return;
+    this.#widthProbeBusy = true;
+    try {
+      const widths = await probe.call(this.#renderer, chars);
+      if (setWidthOverrides(widths)) this.refresh();
+    } catch {
+      // 终端未回 CPR / 探测失败：保留静态表宽度，不再重试本次字符
+    } finally {
+      this.#widthProbeBusy = false;
     }
   }
 
@@ -2026,6 +2079,8 @@ export class App {
   #start(): void {
     // 主题：配置解析结果可能不是渲染器初值（dark），首帧前同步一次
     this.#renderer.setTheme(this.#state.themeId);
+    // 宽度按需实测总开关：TUI_WIDTH_PROBE=0 → 只用静态表（对照排查「静态表基线」）
+    if (process.env["TUI_WIDTH_PROBE"] === "0") setWidthProbeEnabled(false);
     this.#renderer.onKey((key: KeyEvent) => this.handleKey(key));
     this.#renderer.onResize(() => this.#frameLoop.paint());
     const cwd = process.cwd();
@@ -2065,6 +2120,8 @@ export class App {
     // 运行中闪烁时间驱动（250ms tick）：仅「运行中」或「有运行中子代理」时推进虚拟状态
     this.#virtTimer = setInterval(() => this.#virtTick(), VIRT_TICK_MS);
     this.#virtTimer.unref?.();
+    // 首帧后补一批宽度实测（排版期已登记的「呈现不确定」字符）
+    void this.#probePendingWidths();
     // 运行期 stderr 桥：宿主/插件的裸写按行进回合区（旧代 stderr-bridge 同口径）
     this.#stderrBridge = installStderrBridge((line, tone) => {
       this.#notice(line, tone);

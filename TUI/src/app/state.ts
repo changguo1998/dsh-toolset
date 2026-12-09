@@ -36,6 +36,7 @@ export type {
   Buffer,
   BufferKind,
   BufferLine,
+  CacheHitJudge,
   CommandPanelState,
   CompletionState,
   GoalEntry,
