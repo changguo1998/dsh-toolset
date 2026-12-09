@@ -480,7 +480,6 @@ export function buildTopRegion(
             state,
             { mode, policy, preset },
             {
-              verbose: !Object.values(state.activityCompact).some(Boolean),
               symbolUnify: state.symbolUnify,
               notifyEnabled: state.notifyEnabled,
               flowTrack: state.flowTrackEnabled,

@@ -35,11 +35,10 @@ const MODE_SHORT: Record<string, string> = {
   "workspace-write": "wr",
   "danger-full-access": "full",
 };
-/** P7 起：会话开关态（verbose / symbol-unify / 声音提醒）不再由状态列 Mode 块展示，
- *  而是作为**标题栏状态符号**的取值来源（on = 默认前景，off = 灰）。 */
+/** P7 起：会话开关态（symbol-unify / 声音提醒）不再由状态列 Mode 块展示，
+ *  而是作为**标题栏状态符号**的取值来源（on = 默认前景，off = 灰）。
+ *  2026-12-12：回合区详略（`/collapse`）符号已去掉，该项不再进 `StatusSwitches`。 */
 export interface StatusSwitches {
-  /** 回合区详略（`/collapse on|off`） */
-  verbose: boolean;
   /** 输出符号统一（`/symbol-unify on|off`） */
   symbolUnify: boolean;
   /** 声音提醒总开关（`notify.enabled`，配置项：只读显示当前值） */
@@ -62,7 +61,7 @@ function statusStartFor(len: number, offset: number, rows: number): number {
 /** P7：标题栏状态符号（Nerd Font 私有区字形，宽度实测各 1 列；写成转义便于核对码位）。
  *  - 沙箱：`md-package_variant_closed` U+F03D7（只读）/ `md-package_variant` U+F03D6（可写、全权、其它）
  *  - 审批策略：`md-chat_question_outline` U+F1739（ask）/ `md-chat_remove_outline` U+F1414（never）
- *  - 开关：`fa-route` U+EDA6（plan 段位）/ `md-text_long` U+F09AA（verbose）/
+ *  - 开关：`fa-route` U+EDA6（plan 段位）/
  *    `md-spellcheck` U+F04C6（符号统一）/ `md-bell_ring_outline` U+F009F（声音提醒）/
  *    `fa-tasks` U+F0AE（flow-track 注入开关）/ `fa-clock_o` U+F017（c-push 定时）/
  *    `fa-users` U+F0C0（Agent Teams 生效开关）
@@ -73,7 +72,6 @@ export const TITLE_ICON = {
   policyAsk: "\u{F1739}",
   policyNever: "\u{F1414}",
   plan: "\u{EDA6}",
-  verbose: "\u{F09AA}",
   symbolUnify: "\u{F04C6}",
   bell: "\u{F009F}",
   flowTrack: "\u{F0AE}",
@@ -103,7 +101,7 @@ export function titleBarSegments(
       ? [seg(TITLE_ICON.preset), seg(" "), seg(fields.preset)]
       : [];
   // 状态符号分两组（2026-11-15 用户裁定：工作流符号放最右, 与其余用 `•` 隔开）：
-  //   环境/行为组: sandbox / policy / verbose / 符号统一 / 声音 / daemon / team（顺序固定;
+  //   环境/行为组: sandbox / policy / 符号统一 / 声音 / daemon / team（顺序固定;
   //     team 2026-11-16 用户裁定居 `•` 左侧最末）
   //   工作流组: plan / flow-track
   const mainSegs: FrameSegment[] = [];
@@ -137,12 +135,11 @@ export function titleBarSegments(
       never ? "green" : "yellow",
     );
   }
-  // 四个开关（verbose / 符号统一 / 声音提醒）在环境组；plan 属工作流组（段位四态:
+  // 开关（符号统一 / 声音提醒 / 定时 / 团队）在环境组；plan 属工作流组（段位四态:
   // 未进模式灰 / 选中未建树绿 / 探索与计划青 / 实施黄），flow-track 也属工作流组——
   // 颜色即取值, on 绿 / off 灰
   const on: ColorName = "green";
   const off: ColorName = "gray";
-  pushTo(mainSegs, TITLE_ICON.verbose, switches.verbose ? on : off);
   pushTo(mainSegs, TITLE_ICON.symbolUnify, switches.symbolUnify ? on : off);
   pushTo(mainSegs, TITLE_ICON.bell, switches.notifyEnabled ? on : off);
   // plan 段位（取自状态层 planStage，数据源是本仓 cFlow 服务面的阶段）：未进模式 / 未读到

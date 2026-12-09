@@ -4,7 +4,7 @@
 //  - sandbox：`sandbox/mode` 事件（7a 已接）→ 沙箱符号字形与颜色（ro 绿 / wr 黄）；
 //  - 审批策略：`approval/policy` 事件 → ask 黄 / never 绿；
 //  - preset 段名：`agent-preset/selected` 事件 → 拼图符号 + 预设名；
-//  - 开关态：verbose / symbol-unify / bell 取本包状态与配置（配置关 → 灰）；
+//  - 开关态：symbol-unify / bell 取本包状态与配置（配置关 → 灰）；
 //  - plan 段位：`ctx.get("cFlow").status({sessionId})` 惰读（服务未挂载 → 灰；有树 → 按阶段着色）；
 //  - 事件归一化器对新增两类事件的窄化（非法值丢弃）。
 
@@ -119,7 +119,7 @@ test("agent-preset/selected 事件 → preset 段（符号 + 预设名）；空�
   empty.app.dispose({ exit: false });
 });
 
-test("开关态：verbose / symbol-unify / bell 取状态与配置（配置关 bell → 灰）", () => {
+test("开关态：symbol-unify / bell 取状态与配置（配置关 bell → 灰）", () => {
   const off = createTestApp({
     notifyEnabled: false,
     size: { cols: 120, rows: 24 },
@@ -127,11 +127,6 @@ test("开关态：verbose / symbol-unify / bell 取状态与配置（配置关 b
   off.app.paintNow();
   const rows = off.renderer.frames.at(-1)?.rows ?? [];
   assert.equal(fgOf(rows, TITLE_ICON.bell), "gray", "配置关 → bell 灰");
-  assert.equal(
-    fgOf(rows, TITLE_ICON.verbose),
-    "green",
-    "缺省完整折行 → verbose 绿",
-  );
   assert.equal(
     fgOf(rows, TITLE_ICON.symbolUnify),
     "green",

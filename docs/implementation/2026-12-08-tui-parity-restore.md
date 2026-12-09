@@ -318,6 +318,14 @@
       （值变化才派发）。不额外发一次请求。
     - 用例：`tests/app-status-column.test.ts` 增 1 例（pipeline8 → true；无模式名 → false）。
 
+16. **去掉标题栏详略符号（2026-12-12 用户裁定）**
+    - `md-text_long`（U+F09AA，`/collapse` 详略态）从标题栏移除：`TITLE_ICON.verbose`、
+      `StatusSwitches.verbose` 与渲染行一并删除，`top-region` 不再计算该项。
+    - 环境/行为组现为 sandbox / policy / 符号统一 / 声音 / 定时 / 团队；`/collapse` 与 `/verbose`
+      命令本身不变，只是不再有符号指示。
+    - 夹具：`tests/fixtures/focus-frame-legacy.json` 的 11 个含标题栏场景按新符号组重冻
+      （diff 只有标题栏那一行）；`tests/title-bar-status.test.ts` 去掉 verbose 断言。
+
 ## 偏差
 
 未完成项（截至本批提交，明细见审计文档）：
