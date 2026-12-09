@@ -236,6 +236,19 @@
    - `state.ts` 补导出 `CacheHitJudge`；`main.ts` 接 `ctx.get("cacheHitMonitor")`。
    - 用例：新增 `tests/host-cache.test.ts` 3 例。
 
+8. **阶段 5（第一批）· 事件子集与恢复回填（任务 26、27）**
+   - `adapter/host-events.ts` 补归一化：`subagent/descriptor` → `subagent` 行、
+     `subagent/start` · `subagent/end` → `subagent-activity`、`command/run` · `command/done`、
+     `hook/invoked` · `hook/result`。
+   - `runtime/events.ts` 补映射：`subagent` / `subagent-activity`（新钩子即时刷状态列 Agents 块）/
+     `command` / `hook` / `workflow` / `compaction-prune` / `feedback` / `retry-started` /
+     `jobs-changed` / `agents-changed`；`inbox-claim` 显式忽略（本地排队块已由认领路径转正）、
+     `rule-injection` 落一条 notice。
+   - 新增 `readSessionBootState`（`adapter/host-history.ts`）：一次日志读取折叠 model / 模式 /
+     策略 / todo / goal 末条值；`#restoreSessionModel` 改用它，恢复会话的标题栏与状态列回填到
+     日志末态。
+   - 用例：新增 `tests/session-boot-state.test.ts` 2 例。
+
 ## 偏差
 
 未完成项（截至本批提交，明细见审计文档）：
@@ -249,10 +262,20 @@
    （现为 stderr 提示，未渲染到回合区，也未做 5s 超时兜底）。
 3. **阶段 4 余项**：`virt-tick`、缓存命中判定与宽度按需实测**均已完成**（实现记录第 8、9 条）；
    宽度部分只差「符号列表落盘」（需 profile 目录来源）与 `TUI_WIDTH_DUMP` 诊断开关。
-4. **阶段 5 全部未开始**：事件子集补全（`inbox-claim` / `rule-injection` / `subagent-activity` /
-   `ui-flags` / `workflow` / `command` / `hook` / `retry` / `compaction-prune`）、
-   切换与 `/new` 后 goal/todo/mode/policy 回填、定时器统一面。
-5. **阶段 0 任务 2（死副本删除）未做**：读面尚未搬迁，删副本会让面板族彻底不可达，故推迟到阶段 2。
+4. **阶段 5 部分完成**：事件子集第一批（`subagent` / `subagent-activity` / `command` / `hook` /
+   `workflow` / `compaction-prune` / `feedback` / `retry-started` / `jobs-changed` /
+   `agents-changed`；`inbox-claim` 显式忽略、`rule-injection` 落 notice）与恢复会话状态回填
+   （model / 模式 / 策略 / todo / goal）**已完成**（实现记录第 10 条）。剩余：
+   `ui-flags`（标题栏开关，服务面变更后跳过）、切换与 `/new` 时的**再次**回填（现只在启动做）、
+   定时器统一面（时钟基座变更后跳过）。
+5. **按「服务面发生变更可暂时跳过」跳过的项**：`/workflows` `/loop` `/group` `/contract`
+   `/council` 五个面板（依赖 `workflow` 运行集合、`metricLoop`、`agentGroup`、goal-contract、
+   `subagents.startActivation`，本仓无对应服务面）、宽度符号列表落盘与 `TUI_WIDTH_DUMP`
+   （需 profile 目录来源）、`ui-flags` 标题栏开关、定时器统一面。
+6. **阶段 3 最后一项**：退出清理的「上屏提示 + 等待完成」形态仍是 stderr 提示（改它要重排
+   退出顺序，风险大于收益，留待后续条目）。
+7. **阶段 0 任务 2（死副本删除）未做**：面板族有一半读面仍只存在于副本（跳过的五项），
+   删副本会让这些能力彻底不可达；另有 7 个测试文件引用副本。留待面板族补齐后按决策 1a 删。
 
 ## 测试与证据
 
