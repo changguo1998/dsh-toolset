@@ -52,6 +52,8 @@
 
 2026-12-08 用户裁定「按推荐方案」：决策 1–7 取 a，决策 8、9 取 b。
 
+2026-12-12 用户裁定新计划：模型面只保留单工具 `c_log`（按来源取 shell / notice），取代旧代 `tui_local_log` / `notice_history` 两个工具；决策 9 的「拆独立任务、逐一移植两个工具」口径作废，任务 29 与「明确不做」第 6 条同步改口径，实现登记在 `docs/BACKLOG.md` 的 `c_log` 条目。
+
 ## 规划 （任务拆分 + 计划改动文件清单 + 明确不做的部分）
 
 ### 阶段划分
@@ -136,12 +138,12 @@
 
 #### 阶段 5 事件面与回填（补遗）
 
-| 编号 | 任务                                              | 做法                                                                                                                                                                | 涉及文件                                                           | 验收命令                                        |
-| ---- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------- |
-| 26   | 事件子集补全                                      | 归一化缺失事件（`inbox-claim` / `rule-injection` / `subagent-activity` / `ui-flags` / `workflow` / `command` / `hook` / `retry` / `compaction-prune`），含 seq 守卫 | `adapter/host-events.ts`、`adapter/types/*.ts`、`state/actions.ts` | `TUI/tests/host-events.test.ts`（扩用例）       |
-| 27   | 状态回填                                          | 切换与 `/new` 后回填 model / mode / goal / todo / policy                                                                                                            | `index.ts`、`adapter/host-history.ts`、`runtime/session-state.ts`  | `TUI/tests/app-session-state.test.ts`（扩用例） |
-| 28   | 定时器统一面                                      | 若决策要求：接 `clock-base` 或统一 stop 出口；否则登记不做                                                                                                          | `runtime/lifecycle.ts`、`runtime/session-state.ts`                 | `pnpm -C TUI run test`                          |
-| 29   | 模型面工具（决策 9 拆出：本任务不做，此行为留档） | `tools.register` 接 `tui_local_log` / `notice_history` 与读面，另开任务                                                                                             | `main.ts`、`adapter/local-log.ts`、`adapter/notice-history.ts`     | —（拆出，随新任务验收）                         |
+| 编号 | 任务                                                                 | 做法                                                                                                                                                                | 涉及文件                                                           | 验收命令                                            |
+| ---- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------- |
+| 26   | 事件子集补全                                                         | 归一化缺失事件（`inbox-claim` / `rule-injection` / `subagent-activity` / `ui-flags` / `workflow` / `command` / `hook` / `retry` / `compaction-prune`），含 seq 守卫 | `adapter/host-events.ts`、`adapter/types/*.ts`、`state/actions.ts` | `TUI/tests/host-events.test.ts`（扩用例）           |
+| 27   | 状态回填                                                             | 切换与 `/new` 后回填 model / mode / goal / todo / policy                                                                                                            | `index.ts`、`adapter/host-history.ts`、`runtime/session-state.ts`  | `TUI/tests/app-session-state.test.ts`（扩用例）     |
+| 28   | 定时器统一面                                                         | 若决策要求：接 `clock-base` 或统一 stop 出口；否则登记不做                                                                                                          | `runtime/lifecycle.ts`、`runtime/session-state.ts`                 | `pnpm -C TUI run test`                              |
+| 29   | 模型面工具 `c_log`（2026-12-12 裁定：本任务不做，另随 BACKLOG 实现） | 单工具 `c_log` 按来源取 shell 本地输出旁路日志或 notice 历史原文，取代旧代两个工具；登记走 `tools.register`                                                         | `main.ts`、`adapter/local-log.ts`、`adapter/notice-history.ts`     | —（拆出，随 `docs/BACKLOG.md` 的 `c_log` 条目验收） |
 
 ### 明确不做
 
@@ -152,7 +154,7 @@
 4. 不在本任务内改 `STATUS.md`、`ROADMAP.md`（由用户择时更新）。
 5. 不做 Pin / Daemon / Group 三块与标题栏 flow / daemon / team 开关（决策 8：本仓无对应服务面，
    已登记 BACKLOG 另行处理）。
-6. 不做模型面工具 `tui_local_log` / `notice_history`（决策 9：拆独立任务，已登记 BACKLOG）。
+6. 不在本任务内实现模型面工具：按 2026-12-12 裁定改为单工具 `c_log`（取代旧代两个工具），已登记 BACKLOG 另行接取。
 
 ## 阶段与项目验收命令
 

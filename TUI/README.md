@@ -2,7 +2,7 @@
 
 ## 定位
 
-DSH（DeepSeek Harness）进程内集成终端界面包，按 7a / 7b / 7c 分段重建中。
+DSH（DeepSeek Harness）进程内集成终端界面包，按批次 7 的 7a / 7b / 7c 三段重建完成，后续按旧代对照补齐到当前形态。
 
 ## 怎么起
 
@@ -175,12 +175,13 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
   在途取消，迟到的回执按 token 丢弃），`Tab` 就地插入提及（目录保持 `@"dir/` 续开下一级）；
   未挂载时**整特性关闭**：`@` 按普通字符输入，不弹面板、不报错。
 
-## 当前能力（7a + 7b-1 至 7b-5 + 7c）
+## 当前能力
 
 - 界面：起界面（备用屏 + raw mode）、输入编辑与提交、流式上屏、工具行、审批面板、状态行、
-  标题栏状态符号组（沙箱 / 审批策略 / verbose / 符号统一 / bell / plan 段位 / preset 名）、
-  按键提示行（随状态切换，恒 1 至 2 行）、左侧状态列九块（+ `Ctrl+S` 两态与折叠四级）、
-  问答 / 模型选择 / 状态选项 / 历史会话 / 共享列表五类面板。
+  标题栏状态符号组（沙箱 / 审批策略 / 符号统一 / 声音 / 定时 / 团队，`•` 右侧 plan 段位与
+  flow-track，预设名另起一段）、按键提示行（随状态切换，恒 1 至 2 行）、左侧状态列
+  （Goal / Todo / Jobs / Agents / Task / Flow 六块，另带 `Ctrl+S` 两态与折叠四级；Pin / Daemon /
+  Group 三块因无服务面整块省略）、问答 / 模型选择 / 状态选项 / 历史会话 / 共享列表五类面板。
 - 列表族：`/task` `/guard` `/agents` `/memory` `/files` 打开共享列表面板，数据面缺哪一块就只提示
   不开面板；面板打开期间按 2 秒间隔保鲜重拉（面板关了定时器自行退场）；`/files` 与 `@` 提及
   共用宿主 `fileReferences`。
@@ -190,8 +191,10 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
   （thinking 不还原、整条纯空白丢弃；读取失败只给 warn 提示，不阻塞启动）。
 - 事件：`session/event` 的 turn / step / tool / assistant/message / user/message / session-title /
   goal / todo / sandbox / approval-policy / agent-preset / model-selection / compaction 子集，另有
-  `agent/assistant-stream`（流式增量）、`agent/status`、`goal/activation-changed`、
-  `approval/request` 与 `user-questions/request`（两条 waterfall 应答链）。
+  `subagent` / `subagent-activity` / `command` / `hook` / `workflow` / `compaction-prune` /
+  `feedback` / `retry-started` / `jobs-changed` / `agents-changed` 归一化（`rule-injection` 落一条
+  notice，`inbox-claim` 显式忽略），以及 `agent/assistant-stream`（流式增量）、`agent/status`、
+  `goal/activation-changed`、`approval/request` 与 `user-questions/request`（两条 waterfall 应答链）。
 - 服务面：标题栏 plan 段位与状态列 Task / Flow 经 `ctx.get("cFlow")` 的 `status({ sessionId })`
   惰读（未挂载按灰）；命令目录与补全经 `ctx.get("cCommand")`；slash 行派发经
   `ctx.get("commands")`；`@` 提及经 `ctx.get("fileReferences")`；模型面板经 `ctx.get("llm")` 与
