@@ -4,22 +4,63 @@
 # （每个 bundle 由自己 package.json 的 `dsh.bundle.patch` 声明）→ 本文件（用户层）
 # → 命令行 `--patch <文件>` 覆盖层。后层按 id 命中前层条目。
 #
-# 本文件只做冒烟所需的最少覆盖，不复刻在用 profile 的个人配置（不含 provider /
-# 模型 / 凭据 / 端点）。要复刻完整用户层，见 profiles/new-gen-batch4/cordis.patch.yml。
+# 本文件复刻在用 profile（`~/.dsh/profiles/fff`）里**与个人无关的宿主侧配置**，让冒烟行
+# 与真机一致：Agent Teams 默认开、子代理容量、任务引擎超时、标题条主题与版式、hmr 监听面。
+# 刻意不含 provider / 模型 / 凭据 / 端点 / 规则表 / 授权白名单（那些属个人配置）。
 #
 # LSP 会把本文件误按 JSON Patch schema 校验；`insert` 是 dsh 官方 patch DSL，
 # 下一行内联抑制该误报（与各插件包自带的 cordis.patch.yml 同一写法）。
 # pi-lens-ignore: yaml-schema: JSONPatch:0, yaml-schema: JSONPatch:513
 
-# Agent Teams 缺省关（defaultEnabled: false），冒烟时保持缺省即可；此处显式写出，
-# 既留一条可命中条目，也避免本文件只剩注释（空 patch 会让 dsh 解析失败）。
+# Agent Teams（宿主 `dsh-agent-team` + `dsh-tool-agent-team` 随 dsh-base 挂载）：
+# 与在用 profile 一致——默认开、任务上限 256。标题栏 team 符号据此亮绿（只读指示）。
 - id: agent-team
   config:
-    defaultEnabled: false
+    maxTasks: 256
+    defaultEnabled: true
 
-# 复刻在用 profile（`~/.dsh/profiles/fff`）的 tui 配置段：layout 五项 + 主题。
+# 宿主子代理容量：在用 profile 抬到 16，递归深度钉住 1。
+- id: subagent
+  config:
+    maxActiveSubagents: 16
+    maxDepth: 1
+
+# 子代理模型自选：与在用 profile 同款（provider=spawn、工具名 subagent）。
+- id: tool-subagent
+  config:
+    provider: spawn
+    toolName: subagent
+    modelSelection: true
+
+# goal 默认回合上限：宿主缺省 256，在用 profile 抬到 999。
+- id: goal
+  config:
+    defaultMaxGoalRounds: 999
+
+# 任务引擎：验收命令超时与打回重试上限，与在用 profile 一致。
+- id: task-engine
+  config:
+    commandTimeoutMs: 300000
+    maxRetries: 10
+
+# 配置热重载：只监听 profile 配置（root 空数组不监听仓库），与在用 profile 一致。
+- id: hmr
+  config:
+    root: []
+
+# 官方账号登录链：与在用 profile 一致禁用（Linux CLI 只用 API key）。
+- id: deepseek-account
+  disabled: true
+
+- id: llm-deepseek-account
+  disabled: true
+
+# 官方 plan-mode：与在用 profile 一致停挂（等本仓自研实现）。
+- id: plan-mode
+  disabled: true
+
+# 复刻在用 profile 的 tui 配置段：layout 五项 + 主题 + 审批超时 + 空会话清理。
 # 用途：同一窗口大小下的版式与真机一致（状态列宽取自 statusColumnDivisor，旧代是 1/5）。
-# 不含 provider / 模型 / 凭据 / 端点等个人配置。
 - id: tui
   config:
     theme: dark
@@ -28,5 +69,9 @@
       activityTopRow: half
       activityPlacement: auto
       statusColumnDivisor: 5
+    approval:
+      timeoutMs: 60000
+    session:
+      autoCleanEmpty: true
     colorschema:
       active: dark

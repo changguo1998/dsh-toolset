@@ -223,6 +223,8 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     web: () => readService<unknown>(ctx, "web"),
     // 状态行 cache 段判定着色（宿主缓存命中监控；缺面不着色）
     cacheHitMonitor: () => readService<unknown>(ctx, "cacheHitMonitor"),
+    // Agent Teams 生效开关（标题栏 team 符号）：服务面 `agentTeams`，调用时绑定本会话 agent
+    agentTeams: () => readAgentTeams(ctx),
     // profile 目录（宽度符号列表落盘位置）：宿主 `profileContext.dir`；独立启动时无此服务 → 不落盘
     profileDir: readProfileDir(ctx),
     // `$` 模式执行前复查面（security-guard；缺失时 fail-open 放行并告警一次）
@@ -389,6 +391,18 @@ async function recentSessionId(
 /** 新会话 id 后缀（不引入额外依赖：时间戳 + 随机串足够唯一）。 */
 function randomSessionSuffix(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * 宿主 Agent Teams 服务（`ctx.get("agentTeams")`，dsh-agent-team provide）：标题栏 team 符号的
+ * 只读来源。判定时绑定本会话 agent；`isEnabled` 缺失 → undefined（App 侧保持灰）。
+ */
+function readAgentTeams(ctx: unknown): unknown {
+  const service = readService<{ isEnabled?: (agent?: unknown) => unknown }>(
+    ctx,
+    "agentTeams",
+  );
+  return typeof service?.isEnabled === "function" ? service : undefined;
 }
 
 /**

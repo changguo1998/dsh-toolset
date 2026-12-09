@@ -370,6 +370,8 @@ export interface AppDependencies {
   web?: (() => unknown) | undefined;
   /** 宿主 `cacheHitMonitor` 惰读（状态行 cache 段判定着色；缺面不着色） */
   cacheHitMonitor?: (() => unknown) | undefined;
+  /** 宿主 `agentTeams` 惰读（标题栏 team 符号：生效绿 / 未生效灰；缺面保持灰） */
+  agentTeams?: (() => unknown) | undefined;
   /** `$` 模式本地执行器替身（测试注入；缺省真实 spawn） */
   shellRunner?: ShellRunner | undefined;
   /** `$` 模式落文件替身（测试注入；缺省写会话目录下的 `shell.log`） */
@@ -458,6 +460,8 @@ export class App {
   readonly #web: (() => unknown) | undefined;
   /** 宿主缓存命中监控（状态行 cache 段着色；缺面不着色） */
   readonly #cacheHitMonitor: (() => unknown) | undefined;
+  /** 宿主 Agent Teams 服务（标题栏 team 符号；缺面保持灰） */
+  readonly #agentTeams: (() => unknown) | undefined;
   readonly #questionBridge: QuestionBridge;
   readonly #warnOnce: (key: string, message: string) => void;
   #state: AppState;
@@ -516,6 +520,7 @@ export class App {
     this.#tools = deps.tools;
     this.#web = deps.web;
     this.#cacheHitMonitor = deps.cacheHitMonitor;
+    this.#agentTeams = deps.agentTeams;
     const warn =
       deps.warn ??
       ((message: string): void => {
@@ -662,6 +667,8 @@ export class App {
         void this.#refreshSessionAlias();
         // 缓存命中判定（cacheHitMonitor，值变化才落状态；缺面不着色）
         this.#refreshCacheJudge();
+        // Agent Teams 生效开关（标题栏 team 符号；缺面保持灰）
+        this.#refreshTeamEnabled();
         // 标题栏 plan 段位：与时间槽位同节拍惰读（异步回执到达才重绘）
         this.#planProbe.tick();
         // 状态列九块：同一 1 秒节拍刷新（单飞、值变化才落状态）
@@ -1367,6 +1374,27 @@ export class App {
     } finally {
       this.#aliasBusy = false;
     }
+  }
+
+  /**
+   * Agent Teams 生效开关刷新（随状态行节拍，旧代 `maybeRefreshTeam` 同口径）：
+   * 懒读 `agentTeams.isEnabled(agent)`，值变化才落状态；服务未挂载 / 抛错 → 不动状态
+   * （`teamEnabled` 保持 undefined，标题栏 team 符号按关灰）。只读展示，不提供切换。
+   */
+  #refreshTeamEnabled(): void {
+    const service = this.#agentTeams?.() as
+      { isEnabled?: (agent?: unknown) => unknown } | undefined;
+    if (typeof service?.isEnabled !== "function") return;
+    let enabled: boolean | undefined;
+    try {
+      const value = service.isEnabled(this.#agent);
+      enabled = typeof value === "boolean" ? value : undefined;
+    } catch {
+      return;
+    }
+    if (enabled === undefined) return;
+    if (this.#state.teamEnabled === enabled) return;
+    this.dispatch({ type: "team-enabled", enabled });
   }
 
   /** 缓存命中判定刷新（随状态行节拍）：值变化才落状态，缺面 / 形状不符不动状态 */

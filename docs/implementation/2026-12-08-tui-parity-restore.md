@@ -286,6 +286,18 @@
       面板类命令（属预期）。
     - 用例：`tests/app-commands.test.ts` 的登记断言改为「不得登记任何本地命令 + 宿主目录并入补全」。
 
+13. **标题栏 team 符号接上真实服务（阶段 5 收尾）**
+    - `App` 增 `agentTeams` 依赖与服务字段；`#refreshTeamEnabled()` 随状态行节拍懒读
+      `agentTeams.isEnabled(agent)`（agent = 本会话），值变化才落 `team-enabled`；服务未挂载 /
+      抛错 → 不动状态（`teamEnabled` 保持 undefined，符号按关灰）。只读展示，不提供切换。
+    - `main.ts` 新增 `readAgentTeams(ctx)`（形状守卫：`isEnabled` 可调用才算挂载）。
+    - 测试 profile `profiles/new-gen-batch7/cordis.patch.yml` 对齐在用 profile 的**宿主侧**配置：
+      `agent-team`（`maxTasks 256` / `defaultEnabled true`）、`subagent`（16 / depth 1）、
+      `tool-subagent`（spawn + modelSelection）、`goal`（999）、`task-engine`（300s / 10）、
+      `hmr`（root 空）、两条账号链与 `plan-mode` 禁用、`tui` 段补 `approval.timeoutMs` 与
+      `session.autoCleanEmpty`；不含 provider / 模型 / 凭据 / 规则表等个人配置。
+    - 用例：新增 `tests/title-team-symbol.test.ts` 3 例（true / false / 抛错与未挂载）。
+
 ## 偏差
 
 未完成项（截至本批提交，明细见审计文档）：
