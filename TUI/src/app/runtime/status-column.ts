@@ -34,6 +34,12 @@ interface FlowStatusLike {
   tree?: unknown;
 }
 
+/**
+ * 八段固定模式的模式名（`c-flow-pipeline8` 的 `MODE_NAME`）：标题栏 flow-track 符号据此判定
+ * 「当前会话是否在 pipeline8 流程中」。模式名由 c-flow 的 `status.mode` 回执带出。
+ */
+const PIPELINE8_MODE = "pipeline8";
+
 /** `cFlow` 节点结构面（`c-flow/src/types.ts` 的 FlowNode 子集）。 */
 interface FlowNodeLike {
   id?: unknown;
@@ -189,6 +195,8 @@ export interface StatusColumnProbeOptions {
   applyExtras: (extras: StatusExtras | undefined) => void;
   applyJobs: (jobs: JobInfo[]) => void;
   applyAgents: (sessionId: string, agents: AgentRowInfo[]) => void;
+  /** 标题栏 flow-track 符号：同一份 `cFlow.status` 快照里的模式名 → 是否在 pipeline8 流程中 */
+  applyFlowTrack?: ((enabled: boolean) => void) | undefined;
 }
 
 /** 状态列数据保鲜句柄。 */
@@ -226,6 +234,14 @@ export function createStatusColumnProbe(
       return; // 读失败：保持既有快照，下个节拍再试
     }
     if (disposed) return;
+    // 标题栏 flow-track 符号：模式名命中 `pipeline8`（c-flow-pipeline8 注册的八段固定模式）→ 绿
+    if (options.applyFlowTrack !== undefined) {
+      const mode =
+        raw !== null && typeof raw === "object"
+          ? (raw as FlowStatusLike).mode
+          : undefined;
+      options.applyFlowTrack(mode === PIPELINE8_MODE);
+    }
     const extras: StatusExtras = {};
     const task = taskExtrasOf(raw);
     if (task !== undefined) extras.task = task;

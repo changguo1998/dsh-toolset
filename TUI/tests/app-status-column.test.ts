@@ -491,3 +491,42 @@ test("goalActivationEvent：原始边透传，非法 activation 丢弃，缺 ses
     "无会话可归属 → 忽略",
   );
 });
+
+test("标题栏 flow-track：cFlow.status().mode 为 pipeline8 时派发 flow-track=true", async () => {
+  const seen: boolean[] = [];
+  const probe = createStatusColumnProbe({
+    readCFlow: () => ({
+      status: () => Promise.resolve({ ...FLOW, mode: "pipeline8" }),
+    }),
+    sessionId: () => "session-1",
+    currentExtras: () => undefined,
+    currentJobs: () => [],
+    currentAgents: () => [],
+    applyExtras: () => undefined,
+    applyJobs: () => undefined,
+    applyAgents: () => undefined,
+    applyFlowTrack: (enabled) => seen.push(enabled),
+  });
+  probe.tick();
+  await settle(5);
+  assert.deepEqual(seen, [true], "八段固定模式 → 符号亮");
+  probe.dispose();
+
+  // 自由分解（无 mode）与其它模式都按关
+  const other: boolean[] = [];
+  const plain = createStatusColumnProbe({
+    readCFlow: () => ({ status: () => Promise.resolve(FLOW) }),
+    sessionId: () => "session-1",
+    currentExtras: () => undefined,
+    currentJobs: () => [],
+    currentAgents: () => [],
+    applyExtras: () => undefined,
+    applyJobs: () => undefined,
+    applyAgents: () => undefined,
+    applyFlowTrack: (enabled) => other.push(enabled),
+  });
+  plain.tick();
+  await settle(5);
+  assert.deepEqual(other, [false], "无模式名 → 符号按关");
+  plain.dispose();
+});

@@ -653,6 +653,11 @@ export class App {
       },
       applyAgents: (sessionId, agents) =>
         this.dispatch({ type: "agents-changed", sessionId, agents }),
+      // 标题栏 flow-track 符号：cFlow.status().mode 是否 pipeline8（八段固定模式）
+      applyFlowTrack: (enabled) => {
+        if (this.#state.flowTrackEnabled === enabled) return;
+        this.dispatch({ type: "flow-track", enabled });
+      },
     });
     this.#mention = createMentionScheduler({
       getState: () => this.#state,

@@ -309,6 +309,15 @@
     - 用例：`c-push/tests/assemble.test.ts` 增 1 例（初值 / 排期 / 撤销 / armed）；
       新增 `tests/title-timer-symbol.test.ts` 3 例（真 / 假 / 形状不符与未挂载）。
 
+15. **标题栏 flow-track 符号接上 pipeline8（2026-12-12 用户裁定）**
+    - 旧代 `flow-track` 的注入开关在新代对应 `c-flow-pipeline8`（八段固定模式）：符号口径改为
+      「当前会话的流程模式是否为 `pipeline8`」——是则绿，否则灰；仍按「未读到来源就整项省略」保留
+      （无 `cFlow` 时不渲染）。
+    - 数据面复用状态列探针的同一份 `cFlow.status({sessionId})` 快照：`status-column.ts` 增
+      `applyFlowTrack` 出口，`mode === "pipeline8"` 时派发 `flow-track` action；`App` 接该出口
+      （值变化才派发）。不额外发一次请求。
+    - 用例：`tests/app-status-column.test.ts` 增 1 例（pipeline8 → true；无模式名 → false）。
+
 ## 偏差
 
 未完成项（截至本批提交，明细见审计文档）：
