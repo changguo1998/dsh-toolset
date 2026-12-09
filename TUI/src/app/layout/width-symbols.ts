@@ -25,6 +25,26 @@ export function widthSymbolsPath(profileDir: string): string {
 }
 
 /**
+ * 把实测到的字符并入符号列表（去重；已有项保持原位，新项按出现顺序追加）。
+ * 纯函数：调用方据此判断「有没有新增」再决定是否落盘。
+ */
+export function mergeWidthSymbols(
+  existing: readonly number[],
+  chars: Iterable<string>,
+): number[] {
+  const out = [...existing];
+  const seen = new Set(existing);
+  for (const ch of chars) {
+    const cp = ch.codePointAt(0);
+    if (cp === undefined || !Number.isInteger(cp)) continue;
+    if (seen.has(cp)) continue;
+    seen.add(cp);
+    out.push(cp);
+  }
+  return out;
+}
+
+/**
  * 读符号列表（码点数组，文件顺序 = 最近出现靠后）。缺失 / 损坏 / 版本不符 → 空数组；
  * 非字符串项、非法码点、重复项一律丢弃。
  */

@@ -16,12 +16,20 @@ import { join } from "node:path";
 
 import {
   WIDTH_SYMBOLS_FILE,
+  mergeWidthSymbols,
   readWidthSymbols,
   widthSymbolsPath,
   writeWidthSymbols,
 } from "../src/app/layout/width-symbols.ts";
 
 const makeDir = (): string => mkdtempSync(join(tmpdir(), "tui-width-symbols-"));
+
+test("mergeWidthSymbols：去重、已有项保持原位、新项按出现顺序追加", () => {
+  assert.deepEqual(
+    mergeWidthSymbols([0x2713], ["✓", "✗", "✗", "△"]),
+    [0x2713, 0x2717, 0x25b3],
+  );
+});
 
 test("符号列表：写入 → 读回（去重、非法码点丢弃、原子替换无 .tmp 残留）", () => {
   const d = makeDir();

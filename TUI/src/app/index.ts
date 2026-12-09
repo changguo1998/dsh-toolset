@@ -151,7 +151,13 @@ import { sectionsFromBuffer } from "./layout/pipeline/replay.ts";
 import { applyDelivery, createSections } from "./layout/pipeline/sections.ts";
 import { joinedLastTextBySource } from "./layout/pipeline/sections.ts";
 import {
+  mergeWidthSymbols,
+  readWidthSymbols,
+  writeWidthSymbols,
+} from "./layout/width-symbols.ts";
+import {
   resetWidthProbeTries,
+  requeueUnmeasuredProbes,
   setWidthOverrides,
   setWidthProbeEnabled,
   takePendingWidthProbes,
@@ -349,6 +355,8 @@ export interface AppDependencies {
   layout?: TuiLayoutConfig | undefined;
   /** 需交互后开始催促的阈值（ms；缺省 8000） */
   notifyIdleThresholdMs?: number | undefined;
+  /** profile 目录（宽度符号列表落盘位置；缺省空串 = 不落盘，仅进程内实测） */
+  profileDir?: string | undefined;
   /** `session.autoCleanEmpty`：启动与优雅退出时清理空会话（缺省关闭） */
   autoCleanEmpty?: boolean | undefined;
   /** 启动即恢复（`-c` / `--resume`）：首帧后补一次历史重放（既有消息与工具记录逐条上屏） */
@@ -416,6 +424,8 @@ export class App {
   #aliasBusy = false;
   /** 宽度实测在途（同一时刻只发一批） */
   #widthProbeBusy = false;
+  /** 宽度符号列表（下次启动的预探测先验；`profileDir` 为空时只在内存里） */
+  widthSymbols: number[];
   /** 运行指示闪烁定时器（250ms；`#start` 起、`#stop` 停） */
   #virtTimer: ReturnType<typeof setInterval> | undefined;
   /** 声音提醒（任务结束一声 / 需交互催促；`notify.enabled` 控制） */
@@ -432,6 +442,8 @@ export class App {
   readonly #panelRefreshMs: number;
   /** `session.autoCleanEmpty`：启动与优雅退出时清理空会话 */
   readonly #autoCleanEmpty: boolean;
+  /** profile 目录（宽度符号列表落盘位置；空串 = 不落盘） */
+  readonly #profileDir: string;
   readonly #cFlow: (() => unknown) | undefined;
   readonly #cMemory: (() => unknown) | undefined;
   readonly #cGuide: (() => unknown) | undefined;
@@ -513,6 +525,12 @@ export class App {
     this.#warnOnce = createWarner(warn);
     this.#panelRefreshMs = deps.panelRefreshMs ?? 2000;
     this.#autoCleanEmpty = deps.autoCleanEmpty === true;
+    this.#profileDir = deps.profileDir ?? "";
+    // 宽度符号列表：上次会话实测过的「呈现不确定」字符（本次仍要重新实测，只借列表定顺序）
+    this.widthSymbols =
+      this.#profileDir === "" || process.env["TUI_WIDTH_PROBE"] === "0"
+        ? []
+        : readWidthSymbols(this.#profileDir);
     let state =
       deps.initialState ??
       initialState(deps.themeId ?? DEFAULT_THEME, {
@@ -1365,12 +1383,26 @@ export class App {
     this.#widthProbeBusy = true;
     try {
       const widths = await probe.call(this.#renderer, chars);
-      if (setWidthOverrides(widths)) this.refresh();
+      if (setWidthOverrides(widths)) {
+        // 实测有变化：新测到的码点并入符号列表并落盘（列表 = 下次启动的先验）
+        this.#rememberWidthSymbols(widths.keys());
+        this.refresh();
+      }
     } catch {
       // 终端未回 CPR / 探测失败：保留静态表宽度，不再重试本次字符
     } finally {
       this.#widthProbeBusy = false;
     }
+  }
+
+  /** 实测到的字符并入符号列表并落盘（列表只是下次启动的先验；`TUI_WIDTH_PROBE=0` 不写） */
+  #rememberWidthSymbols(chars: Iterable<string>): void {
+    if (process.env["TUI_WIDTH_PROBE"] === "0") return;
+    const merged = mergeWidthSymbols(this.widthSymbols, chars);
+    if (merged.length === this.widthSymbols.length) return;
+    this.widthSymbols = merged;
+    if (this.#profileDir === "") return;
+    writeWidthSymbols(this.#profileDir, merged);
   }
 
   /** 审批面板文案（调试与测试只读；面板数据来自 `approval/request` 事件） */
@@ -2176,7 +2208,10 @@ export class App {
     // 运行中闪烁时间驱动（250ms tick）：仅「运行中」或「有运行中子代理」时推进虚拟状态
     this.#virtTimer = setInterval(() => this.#virtTick(), VIRT_TICK_MS);
     this.#virtTimer.unref?.();
-    // 首帧后补一批宽度实测（排版期已登记的「呈现不确定」字符）
+    // 首帧后补一批宽度实测：先按符号列表（上次会话的先验）排队，再补排版期登记的字符
+    if (this.widthSymbols.length > 0) {
+      requeueUnmeasuredProbes(this.widthSymbols);
+    }
     void this.#probePendingWidths();
     // 运行期 stderr 桥：宿主/插件的裸写按行进回合区（旧代 stderr-bridge 同口径）
     this.#stderrBridge = installStderrBridge((line, tone) => {
