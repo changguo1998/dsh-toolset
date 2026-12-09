@@ -56,11 +56,26 @@ fi
 
 printf '[2/3] 在临时目录装配 profile（运行产物不落在仓内）…\n'
 target="$home/profiles/$profile"
+# 清掉旧形态：早先版本把仓内 profile 软链到这里，直接写会穿透软链改到仓内文件
+if [ -L "$target" ]; then
+    rm -f "$target" || exit 1
+fi
+if [ -e "$target" ] && [ ! -d "$target" ]; then
+    printf '临时 profile 位置已被非目录占用：%s\n' "$target" >&2
+    exit 1
+fi
+rm -rf "$target" || exit 1
 mkdir -p "$target" "$store" || exit 1
+if [ "$target" -ef "$src_profile" ]; then
+    printf '拒绝在仓内 profile 目录上装配：%s 与 %s 是同一目录\n' "$target" "$src_profile" >&2
+    exit 1
+fi
 # link:../../x → link:<仓内绝对路径>/x，避免临时目录里的相对路径指错
-sed "s|link:\.\./\.\./|link:$root/|g" "$src_profile/package.json" > "$target/package.json" || exit 1
-[ -f "$src_profile/cordis.patch.yml" ] && cp "$src_profile/cordis.patch.yml" "$target/cordis.patch.yml"
-[ -f "$src_profile/pnpm-workspace.yaml" ] && cp "$src_profile/pnpm-workspace.yaml" "$target/pnpm-workspace.yaml"
+# 先写临时文件再改名：源与目标在同一目录时也不会把源截断
+sed "s|link:\.\./\.\./|link:$root/|g" "$src_profile/package.json" >"$target/.package.json.tmp" || exit 1
+mv "$target/.package.json.tmp" "$target/package.json" || exit 1
+[ -f "$src_profile/cordis.patch.yml" ] && cp "$src_profile/cordis.patch.yml" "$target/cordis.patch.yml" || exit 1
+[ -f "$src_profile/pnpm-workspace.yaml" ] && cp "$src_profile/pnpm-workspace.yaml" "$target/pnpm-workspace.yaml" || exit 1
 pnpm --dir "$target" install --ignore-workspace --store-dir "$store" || exit 1
 
 printf '[3/3] 起 TUI\n'
