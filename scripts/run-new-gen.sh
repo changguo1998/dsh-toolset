@@ -1,8 +1,11 @@
 #!/usr/bin/env sh
-# 在临时 DSH_HOME 与临时 profile 里起新代 TUI（人工验收用，不碰 ~/.dsh）。
+# 在临时 DSH_HOME 与临时 profile 里起新代 TUI（人工验收用，不碰 ~/.dsh，也不往仓内写运行产物）。
 #
-# 做法：先把 21 个包装进 profiles/<名字>/（link 到仓内目录），再把该 profile 软链进
-# 临时 DSH_HOME，最后把 dsh 领进当前终端；退出后临时物留在 tmp/ 下，可自行检查或删。
+# 做法：
+#   1. 把仓内 profile 的清单复制到 `<临时 home>/profiles/<名字>/`，`link:../../x` 重写成仓内绝对
+#      路径（于是 node_modules 与宿主生成的 cordis.yml、宽度符号列表全部落在临时目录里）；
+#   2. 在该临时 profile 里装依赖（--ignore-workspace，不污染根工作区）；
+#   3. 把 dsh 领进当前终端。
 #
 # 用法：
 #   sh scripts/run-new-gen.sh                 # 起 new-gen-batch7 profile
@@ -19,10 +22,13 @@ set -u
 root="$(cd "$(dirname "$0")/.." && pwd)" || exit 1
 profile="${PROFILE:-new-gen-batch7}"
 home="${NEWGEN_DSH_HOME:-$root/tmp/dsh-home}"
+store="$root/tmp/pnpm-store"
 skip_build=0
+rest=""
 for arg in "$@"; do
     case "$arg" in
         --skip-build) skip_build=1 ;;
+        *) rest="$rest $arg" ;;
     esac
 done
 
@@ -33,30 +39,34 @@ case "$home" in
         ;;
 esac
 
-if ! command -v dsh >/dev/null 2>&1; then
+if ! command -v dsh > /dev/null 2>&1; then
     printf '找不到 dsh 命令：先把宿主 dsh 装好（见 docs/DEVELOPMENT.md 的「一键安装」）\n' >&2
     exit 1
 fi
-if [ ! -f "$root/profiles/$profile/package.json" ]; then
-    printf 'profile 不存在：%s\n可用的：%s\n' "$root/profiles/$profile" "$(ls "$root/profiles" | tr '\n' ' ')" >&2
+src_profile="$root/profiles/$profile"
+if [ ! -f "$src_profile/package.json" ]; then
+    printf 'profile 不存在：%s\n可用的：%s\n' "$src_profile" "$(ls "$root/profiles" | tr '\n' ' ')" >&2
     exit 1
 fi
 
 if [ "$skip_build" = 0 ]; then
     printf '[1/3] 构建全部子包 …\n'
-    ( cd "$root" && pnpm run build ) || exit 1
+    (cd "$root" && pnpm run build) || exit 1
 fi
 
-printf '[2/3] 装 profile 依赖（--ignore-workspace，不污染根工作区）…\n'
-pnpm --dir "$root/profiles/$profile" install --ignore-workspace --store-dir "$root/.pnpm-store" || exit 1
-
-mkdir -p "$home/profiles" || exit 1
-ln -sfn "$root/profiles/$profile" "$home/profiles/$profile" || exit 1
+printf '[2/3] 在临时目录装配 profile（运行产物不落在仓内）…\n'
+target="$home/profiles/$profile"
+mkdir -p "$target" "$store" || exit 1
+# link:../../x → link:<仓内绝对路径>/x，避免临时目录里的相对路径指错
+sed "s|link:\.\./\.\./|link:$root/|g" "$src_profile/package.json" > "$target/package.json" || exit 1
+[ -f "$src_profile/cordis.patch.yml" ] && cp "$src_profile/cordis.patch.yml" "$target/cordis.patch.yml"
+[ -f "$src_profile/pnpm-workspace.yaml" ] && cp "$src_profile/pnpm-workspace.yaml" "$target/pnpm-workspace.yaml"
+pnpm --dir "$target" install --ignore-workspace --store-dir "$store" || exit 1
 
 printf '[3/3] 起 TUI\n'
 printf '  DSH_HOME = %s\n  profile  = %s\n  仓库     = %s\n' "$home" "$profile" "$root"
-printf '  提示：退出后临时物留在 %s，看配置用 dsh --profile %s --dump-config\n\n' "$home" "$profile"
+printf '  提示：退出后临时物留在 %s（已被 .gitignore 忽略），看配置用 dsh --profile %s --dump-config\n\n' "$home" "$profile"
 
-env DSH_HOME="$home" dsh --profile "$profile" "$@"
+env DSH_HOME="$home" dsh --profile "$profile" $rest
 code=$?
 exit "$code"
