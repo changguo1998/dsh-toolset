@@ -6,6 +6,7 @@
 // 本模块被 import 时不得有顶层副作用（否则 loader 阶段就会抢占 TTY）。
 
 import { App } from "./app/index.ts";
+import { registerCLogTool } from "./app/adapter/c-log-tool.ts";
 import type { QuestionAnswer } from "./app/adapter/types/session-events.ts";
 import { asAgentLike } from "./app/adapter/host-session.ts";
 import {
@@ -287,10 +288,17 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
   );
 
   app.start();
+  // 模型面工具 `c_log`（$ 命令记录 / 宿主 notice 历史）：经 cTool 登记，缺面只告警一次
+  const disposeCLogTool = registerCLogTool({
+    ctx,
+    ...(sessionId === undefined ? {} : { sessionId }),
+    warn: warnOnce,
+  });
   let disposed = false;
   const dispose = (teardown?: { exit?: boolean }): void => {
     if (disposed) return;
     disposed = true;
+    disposeCLogTool();
     for (const unbind of unbinds) unbind();
     app.dispose(teardown);
     const disposeHandle = (handle as AgentHandleFace | undefined)?.dispose;

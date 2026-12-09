@@ -921,7 +921,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 
 - 接口:
   - 服务: 无
-  - 模型: 无(目标为单工具 `c_log`: 按来源取 shell / notice, 取代旧代 `tui_local_log` / `notice_history`, 2026-12-12 用户裁定; 本代未实现, 见落地要点第 9 条, 缺口已登记到 `docs/BACKLOG.md`)
+  - 模型: `c_log` 读日志原文(来源 shell / notice; shell 读会话目录 `shell.log` 与 `.1` 轮转副本, notice 读宿主会话事件里的 notice 原文; 参数 `source` / `limit` / `since`; 经 `cTool.register` 登记, 取代旧代 `tui_local_log` / `notice_history`, 2026-12-12 落地)
   - 库: 无
   - 宿主包装: 无
   - slash 命令(本地处理, 不注册宿主): 已落地 36 条 —— `help` / `quit` / `theme` / `clear` / `collapse` / `verbose` / `model` / `provider` / `effort` / `policy` / `permission` / `session` / `new` / `continue` / `stats` / `rename` / `task` / `guard` / `agents` / `memory` / `files` / `jobs` / `skills` / `tools` / `search` / `copy` / `init` / `symbol-unify` / `detect-char-width` / `cleanquit` / `restart`, 另含别名 `cls` / `exit` / `thinking` / `usage` / `context`(路由与主体命令相同); 原清单里的 `clearscreen` / `fork` / `settings` / `config` / `workflows` / `loop` / `group` / `contract` / `council` 本代未接(数据面或宿主能力缺失, 见落地要点第 7 条与 `docs/BACKLOG.md`)
@@ -934,7 +934,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   6. 用量统计: `/stats` 双口径(最近一次调用与本会话累计), 取自 `usage` 事件求和, 上下文 = `input + cacheRead`; 原定的「折叠会话日志产出 token 分桶」未采用。
   7. 命令面: 36 条界面命令本地处理; 自 2026-12-12 起不再登记进 `cCommand`(按旧代口径只读宿主命令目录, 供 `/help` 与补全第二来源); 其余 slash 行交宿主命令表, 宿主侧未命中即 fail-close 提示未知命令, 不再把该行当用户消息发给模型。未接的 9 条见「接口」小节。
   8. 状态恢复: 模型按「宿主日志 `model/selection` → `Agent.model.current()` 兜底」恢复; 显示开关(主题、状态列显隐、下半区、符号统一)落 `<会话目录>/tui-state.json`, 400ms 合并写, 切换会话与 `dispose` 前 flush。
-  9. 只读回读: `c_log` 工具与本地旁路日志未实现(见「接口」小节的模型一行); `$` 模式改为把命令与输出写会话目录 `shell.log`(1 MiB 轮转 `.1`), notice 给路径与行区间供模型按需读。2026-12-12 用户裁定: 模型面只保留单工具 `c_log`(按来源取 shell / notice), 取代旧代 `tui_local_log` / `notice_history` 两个工具, 实现随 `docs/BACKLOG.md` 的 `c_log` 条目推进。
+  9. 只读回读: `c_log` 已实现(见「接口」小节模型一行)——shell 读会话目录 `shell.log` 与 `.1` 轮转副本, notice 走宿主读取链(live `sessions.get` → `readSession` → `readSurface`)抽 `source.form='notice'` 消息, 不直读 zstd 日志; `$` 模式仍把命令与输出写 `shell.log`(1 MiB 轮转 `.1`), notice 给路径与行区间。
   10. 服务数据面只读: 已接 `cFlow`(任务树与阶段)、`cBoundary` / `cConstrain` / `cGuide`(守卫面板与观察者)、`cMemory`(记忆面板)、`cSync`(会话别名)、`cCommand`(命令登记与补全)、宿主 `jobs`、`subagents`、`llm`、`agentDefaultModel`、`approval`、`permissionPresets`、`sessionQuery`、`sessions`、`sessionTitle`、`fileReferences`; 仅登记 cBoundary 观察者与命令, 其余只读。
   11. 复用边界: 排版与渲染层连同状态层共 110 件 / 30936 行从 `main` 原样复制(`renderer/`、`app/layout/` 含 `pipeline/`、`layout.ts`、`app/components/`、`app/state/`); 适配层与控制器按新架构重写, 现为 `adapter/host-*.ts` 与 `runtime/*`。
   12. 交付分段: 7a 输入 / 流式渲染 / 工具区 / 审批面板 / 状态行(提交 `48992096`); 7b 命令 / 面板 / 主题(提交 `0cf63ed3`); 7c cache 段 / 标题 / 用量统计加会话恢复、历史重放与 `$` 模式(提交 `1df2dccb`)。

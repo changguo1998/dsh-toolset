@@ -471,15 +471,15 @@
   - cache 段: 取 `assistant/message` 的 `usage`, 上下文 = `input + cacheRead`、命中率 = `cacheRead / (input + cacheRead)`, 分母 0 给 `n/a`; 窗口上限取 `llm.resolveModelInfo` 并按 `provider/model` 缓存。
   - 标题: 不改宿主标题 provider 配置, 用 `sessionTitle.rename(live Session, title)` 写路径与 `session/title` 事件链路刷新, `/rename` 为唯一入口。
   - 用量统计: `/stats` 双口径(最近一次调用与本会话累计), 取自 `usage` 事件求和, 上下文 = `input + cacheRead`。
-  - 命令面: 界面自身的命令本地处理并登记进 `cCommand`, 其余转发宿主命令注册表; 宿主侧未命中即 fail-close, 不把 slash 行当用户消息发给模型。
+  - 命令面: 界面自身的命令本地处理(不再登记进 `cCommand`, 只读其补全投影), 其余转发宿主命令注册表; 宿主侧未命中即 fail-close, 不把 slash 行当用户消息发给模型。
   - 状态恢复: 模型按「宿主日志 `model/selection` → `Agent.model.current()` 兜底」恢复; 显示开关落会话目录 `tui-state.json`(400ms 合并写)。
-  - 额外能力: `$` 模式在本地执行 shell 命令并把命令与输出写入会话目录 `shell.log`(1 MiB 轮转为 `.1`), notice 给出路径与行区间, 模型按需读; 启动恢复会话时逐条重放历史消息与工具批。
+  - 额外能力: `$` 模式在本地执行 shell 命令并把命令与输出写入会话目录 `shell.log`(1 MiB 轮转为 `.1`), notice 给出路径与行区间, 模型经 `c_log` 按需读; 启动恢复会话时逐条重放历史消息与工具批。
 - 接口工具
   - 服务: 无
-  - 模型: 无(`c_log` 日志回读工具未实现, 缺口已登记 `docs/BACKLOG.md`)
+  - 模型: `c_log` 日志回读(按来源取原文: `shell` = 会话目录 `shell.log` 与 `.1` 轮转副本, `notice` = 宿主会话事件里的 notice 原文; 参数 `source` 必填 / `limit` / `since`; 经 `cTool.register` 登记)
   - 库: 无
   - 宿主包装: 无
-  - slash 命令(本地处理, 不注册宿主): 已落地 21 条
+  - slash 命令(本地处理, 不注册宿主): 已落地 36 条(含 `cls` / `exit` / `thinking` / `usage` / `context` 五个别名)
     - `help` / `quit` / `clear` / `stats` / `rename`: 帮助、退出、清缓冲、用量、会话标题
     - `theme` / `collapse` / `verbose`: 主题与显示开关
     - `model` / `provider` / `effort` / `policy` / `permission`: 模型与权限

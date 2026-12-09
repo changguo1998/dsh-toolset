@@ -45,11 +45,17 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 - 本地命令与宿主同名时保留宿主命令（`c-command` 侧告警 `host-name-conflict`）。
 - 补全候选来自 `cCommand.completions()` 投影；`@` 文件提及走宿主 `fileReferences`（60ms 去抖 + 在途取消），服务缺失即整特性关闭。
 
+### 4.1 模型面工具 `c_log`
+
+- 单个工具按来源读日志：`shell`（会话目录 `shell.log` 与 `.1` 轮转副本，`adapter/c-log.ts` 的 `parseShellLogBlocks`）与 `notice`（宿主会话事件里 `source.form='notice'` 的消息，`parseNoticeEvents` 去重后按时间取最近 N 条）。
+- 登记走 `cTool.register`（`adapter/c-log-tool.ts`，`source: "TUI"`）；缺 `cTool` 只告警一次、不登记，TUI 其余功能不受影响。参数只有 `source` / `limit` / `since` 三项，非法值回明确失败回执，不抛错。
+- notice 不直读 zstd 日志：读取链与历史面板同源（live `sessions.get` → `sessionQuery.readSession` → `readSurface`），因此本包仍无第三方运行时依赖。
+
 ## 5. 会话恢复与本地能力
 
 - 启动恢复：`--resume <id>` / `-c` 经 `agents.resume({ resumeSessionId })`；恢复后由 `runtime/session-replay.ts` 逐条重放历史（读口链：live 内存事件 → `readSurface` → `readSession`），`thinking` 不还原、纯空白丢弃。
 - 显示开关（主题、状态列显隐、下半区、符号统一）落 `<会话目录>/tui-state.json`，400ms 合并写，切换会话与 `dispose` 前 flush。
-- `>` 走 `steer`、`<` 走 `followup` 排队、`!` 打断并发送、`$` 本地 shell：`sh -c` 非交互、30 秒超时、单流 2 万字符截断、`guard.inspectCommand` 复查 fail-open；命令与输出写会话目录 `shell.log`（1 MiB 轮转为 `.1`），notice 给路径与行区间供模型按需读。
+- `>` 走 `steer`、`<` 走 `followup` 排队、`!` 打断并发送、`$` 本地 shell：`sh -c` 非交互、30 秒超时、单流 2 万字符截断、`guard.inspectCommand` 复查 fail-open；命令与输出写会话目录 `shell.log`（1 MiB 轮转为 `.1`），notice 给路径与行区间，模型经 `c_log` 工具按来源读取。
 
 ## 6. 装配与降级
 
@@ -59,8 +65,8 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 
 ## 7. 已知边界
 
-1. 控制器 `src/app/index.ts` 约 1750 行，未按旧代那样拆回多个模块。
+1. 控制器 `src/app/index.ts` 约 2590 行，未按旧代那样拆回多个模块。
 2. 旧代适配层 11 件仍留在 `src/app/adapter/`（生产运行时不走，经 `dsh.ts` 的旧工厂与 6 个旧用例引用）。
 3. 状态列只接 Goal、Todo、Jobs、Agents、Task、Flow 六块；Pin、Daemon、Group 三块因新代无对应服务面整块省略。
-4. `c_log` 日志回读工具未实现（`$` 模式改为落文件供模型按需读）。
+4. `c_log` 的两个来源按需读取：shell 依赖会话目录已落盘（会话尚未持久化时回明确失败），notice 依赖宿主读取面可用（缺失时回明确失败）。
 5. 词条与取舍的由来见 `docs/archived/2026-12-07-new-gen-batch7.md`（批次 7 追踪文档）。
