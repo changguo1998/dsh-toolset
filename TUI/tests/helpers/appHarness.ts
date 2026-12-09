@@ -136,6 +136,10 @@ export interface TestAppOptions {
   tools?: () => unknown;
   /** 宿主 `web` 搜索服务惰读（/search 面板；缺省不挂载 = 命令只 warn） */
   web?: () => unknown;
+  /** `session.autoCleanEmpty`（启动与退出时清理空会话；缺省关闭） */
+  autoCleanEmpty?: boolean;
+  /** profile 目录（宽度符号列表落盘；缺省不落盘） */
+  profileDir?: string;
   /** 宿主 `subagents` 服务惰读（状态列 Agents 块；缺省不挂载 = 整块省略） */
   subagents?: () => unknown;
   /** `sessionTitle` 服务惰读（/rename 写路径；缺省不挂载 = 命令提示不可用） */
@@ -236,6 +240,12 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     ...(options.skills === undefined ? {} : { skills: options.skills }),
     ...(options.tools === undefined ? {} : { tools: options.tools }),
     ...(options.web === undefined ? {} : { web: options.web }),
+    ...(options.autoCleanEmpty === undefined
+      ? {}
+      : { autoCleanEmpty: options.autoCleanEmpty }),
+    ...(options.profileDir === undefined
+      ? {}
+      : { profileDir: options.profileDir }),
     ...(options.subagents === undefined
       ? {}
       : { subagents: options.subagents }),

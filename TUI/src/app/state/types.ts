@@ -182,7 +182,7 @@ export interface SystemStatus {
   /** 无数据源时的占位符（上下文长度/缓存命中率；model 默认占位、切换会话模型后更新） */
   model: string;
   /** 思考后缀：none=不支持、off=支持但未开启、on=单等级开启、实际等级名=多等级开启（缺失=未知，按 none 渲染） */
-  modelThinking?: string;
+  modelThinking?: string | undefined;
   contextLen: string;
   cacheHit: string;
   /** 会话别名（session-channel 插件的 `alias`；缺省不显示。TUI#48） */

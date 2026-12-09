@@ -735,6 +735,10 @@ export class App {
       this.#sessionState.flush();
       this.#restoreSessionState();
       this.restoreSessionTitle();
+      // 宿主日志末态回填（model / 模式 / 策略 / todo / goal）：切换后立即重读，
+      // 否则新会话要等第一条事件才更正标题栏与状态列
+      this.#resetSessionDisplayFacts();
+      this.#restoreSessionModel();
     } else if (!this.#restoring && localSwitchesChanged(prev, next)) {
       this.#sessionState.schedule(next.activeSessionId, next);
     }
@@ -841,6 +845,18 @@ export class App {
         });
       },
     );
+  }
+
+  /**
+   * 会话切换时清掉**不属于新会话**的显示事实（模型段与思考后缀是全局字段，
+   * 其余 goal/todo/模式/策略/预设都按 sessionId 隔离，无需清）。
+   * 清理后由 `#restoreSessionModel` 按新会话日志末态回填。
+   */
+  #resetSessionDisplayFacts(): void {
+    this.dispatch({
+      type: "status",
+      status: { model: "—", modelThinking: undefined },
+    });
   }
 
   /**
@@ -2263,15 +2279,19 @@ export class App {
       (id: string) => id !== this.#state.activeSessionId && !live.has(id),
     );
     if (ids.length === 0) return;
-    if (phase === "exit")
-      process.stderr.write(`[tui] 正在清理 ${ids.length} 个空会话…\n`);
+    if (phase === "exit") {
+      // 退出阶段：进度上屏（回合区 notice + 立即一帧），绝不裸写 stderr 到输入区
+      this.#notice(`正在清理 ${ids.length} 个空会话…`, "info");
+      this.#frameLoop.paint();
+    }
     let removed = 0;
     for (const id of ids) {
       if (deleteSessionDir(id).ok) removed += 1;
     }
     if (removed === 0) return;
     if (phase === "exit") {
-      process.stderr.write(`[tui] 已清理 ${removed} 个空会话\n`);
+      this.#notice(`已清理 ${removed} 个空会话`, "success");
+      this.#frameLoop.paint();
       return;
     }
     this.#notice(`已自动清理 ${removed} 个空会话`, "success");
@@ -2429,12 +2449,11 @@ export class App {
   #answerExitConfirm(answer: QuestionAnswer): void {
     const label = answer.answers[0]?.selected?.[0];
     if (label === EXIT_CONFIRM_EXIT_LABEL) {
-      this.dispose({ exit: true });
-      this.#exit(0);
+      void this.#finishExit({ cleanCurrent: false });
       return;
     }
     if (label === EXIT_CONFIRM_CLEAN_LABEL) {
-      this.#quitClean();
+      void this.#finishExit({ cleanCurrent: true });
       return;
     }
     if (label === EXIT_CONFIRM_RESTART_LABEL) {
@@ -2445,13 +2464,16 @@ export class App {
   }
 
   /**
-   * 「清理并退出」：先收尾（释放句柄、关渲染器之外的资源），再删本会话目录 ——
-   * 删除必须发生在句柄释放之后、进程退出之前（旧代 `deleteSessionForExit` 同序）。
+   * 退出流程（旧代同口径）：先跑退出阶段空会话清理并**把进度渲染到回合区**（不是裸写
+   * stderr），清理完成后再释放句柄与渲染器；`cleanCurrent` 时随后删本会话目录。
    */
-  #quitClean(): void {
+  async #finishExit(options: { cleanCurrent: boolean }): Promise<void> {
+    if (this.#lifecycle.disposed) return;
+    if (this.#autoCleanEmpty) await this.#cleanEmptySessions("exit");
+    if (this.#lifecycle.disposed) return;
     const sessionId = this.#state.activeSessionId ?? "";
     this.dispose({ exit: true });
-    if (sessionId !== "") {
+    if (options.cleanCurrent && sessionId !== "") {
       const outcome = deleteSessionDir(sessionId);
       if (!outcome.ok) {
         process.stderr.write(`[tui] warn: 清理会话失败：${outcome.reason}\n`);

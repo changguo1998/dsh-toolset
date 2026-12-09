@@ -249,6 +249,24 @@
      日志末态。
    - 用例：新增 `tests/session-boot-state.test.ts` 2 例。
 
+9. **阶段 4（收尾）· 宽度符号列表落盘（任务 24 续）**
+   - `main.ts` 新增 `readProfileDir(ctx)`：取宿主 `ctx.get("profileContext").dir`（与旧代同来源），
+     缺失 / 取值异常 → 不落盘；作为 `profileDir` 依赖传入 App。
+   - App 启动时按 `profileDir` 与 `TUI_WIDTH_PROBE` 读列表，首帧后先按列表排队实测、再补排版期
+     登记的字符；每批实测使覆盖表变化时把新码点经 `mergeWidthSymbols` 并入列表并
+     `writeWidthSymbols` 落盘（`TUI_WIDTH_PROBE=0` 不写，`profileDir` 为空只留内存）。
+   - 用例：`tests/width-symbols.test.ts` 增 1 例（原有 2 例保留）。
+
+10. **阶段 5（第二批）· 切换会话回填与退出清理上屏（任务 27、28）**
+    - 会话切换（`session-switch` / resume / `/new`）后立即重跑宿主日志末态回填：先清掉
+      全局显示事实（状态行模型段与思考后缀），再按新会话日志填 model / 模式 / 策略 / todo /
+      goal；不等第一条事件。`SystemStatus.modelThinking` 放开 `undefined`（清值需要）。
+    - 退出流程改为「先清理、后释放」：新增 `#finishExit({cleanCurrent})`，退出确认面板的
+      「退出」与「清理并退出」共用；退出阶段空会话清理的进度与结果改为回合区 notice +
+      立即一帧（不再是裸写 stderr），清理完成后才 `dispose` 并退出。
+    - 用例：新增 `tests/app-session-switch-backfill.test.ts` 2 例；测试替身补
+      `autoCleanEmpty` 与 `profileDir` 两个选项。
+
 ## 偏差
 
 未完成项（截至本批提交，明细见审计文档）：
@@ -258,23 +276,20 @@
    `workflow` 事件归一化、`metricLoop`、`agentGroup`、goal-contract 与 `subagents.startActivation`，
    前四项属阶段 5 的事件面，后两项需服务面（本仓无 `agentGroup`）→ 已在 BACKLOG 登记。
 2. **阶段 3 余项**：stderr 桥与噪声过滤、notice 时间来源前缀、声音提醒与按键停铃、终端过小
-   警告**已完成**（见实现记录第 6、7 条）；仍缺退出清理的「上屏提示 + 等待完成」形态
-   （现为 stderr 提示，未渲染到回合区，也未做 5s 超时兜底）。
-3. **阶段 4 余项**：`virt-tick`、缓存命中判定与宽度按需实测**均已完成**（实现记录第 8、9 条）；
-   宽度部分只差「符号列表落盘」（需 profile 目录来源）与 `TUI_WIDTH_DUMP` 诊断开关。
+   警告、退出清理的「上屏提示 + 等待完成」**均已完成**（见实现记录第 6、7、10 条）。
+3. **阶段 4 余项**：`virt-tick`、缓存命中判定、宽度按需实测与**符号列表落盘**均已完成
+   （实现记录第 7、9 条）；只差 `TUI_WIDTH_DUMP` 诊断开关未接（渲染器侧已收集被丢弃的
+   探测样本，缺 App 侧写文件）。
 4. **阶段 5 部分完成**：事件子集第一批（`subagent` / `subagent-activity` / `command` / `hook` /
    `workflow` / `compaction-prune` / `feedback` / `retry-started` / `jobs-changed` /
    `agents-changed`；`inbox-claim` 显式忽略、`rule-injection` 落 notice）与恢复会话状态回填
-   （model / 模式 / 策略 / todo / goal）**已完成**（实现记录第 10 条）。剩余：
-   `ui-flags`（标题栏开关，服务面变更后跳过）、切换与 `/new` 时的**再次**回填（现只在启动做）、
-   定时器统一面（时钟基座变更后跳过）。
+   （model / 模式 / 策略 / todo / goal，启动**与切换会话**两处）**已完成**（实现记录第 8、10 条）。
+   剩余：`ui-flags`（标题栏开关，服务面变更后跳过）、定时器统一面（时钟基座变更后跳过）。
 5. **按「服务面发生变更可暂时跳过」跳过的项**：`/workflows` `/loop` `/group` `/contract`
    `/council` 五个面板（依赖 `workflow` 运行集合、`metricLoop`、`agentGroup`、goal-contract、
-   `subagents.startActivation`，本仓无对应服务面）、宽度符号列表落盘与 `TUI_WIDTH_DUMP`
-   （需 profile 目录来源）、`ui-flags` 标题栏开关、定时器统一面。
-6. **阶段 3 最后一项**：退出清理的「上屏提示 + 等待完成」形态仍是 stderr 提示（改它要重排
-   退出顺序，风险大于收益，留待后续条目）。
-7. **阶段 0 任务 2（死副本删除）未做**：面板族有一半读面仍只存在于副本（跳过的五项），
+   `subagents.startActivation`，本仓无对应服务面）、`ui-flags` 标题栏开关、定时器统一面、
+   `TUI_WIDTH_DUMP` 诊断落盘。
+6. **阶段 0 任务 2（死副本删除）未做**：面板族有一半读面仍只存在于副本（跳过的五项），
    删副本会让这些能力彻底不可达；另有 7 个测试文件引用副本。留待面板族补齐后按决策 1a 删。
 
 ## 测试与证据
