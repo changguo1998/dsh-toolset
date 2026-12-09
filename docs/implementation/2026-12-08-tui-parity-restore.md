@@ -1,6 +1,6 @@
 # TUI 旧代功能对齐（接取条目：`docs/BACKLOG.md`「TUI 旧代↔新代功能对照缺口：批次 A 命令面补齐」；「批次 B 面板族接线」；「批次 C 退出与日志链」；「批次 D 状态面与滚动档次」；「TUI 旧代↔新代行为差异待裁定」）
 
-状态：规划　　开启：2026-12-08　　关闭：（未关）
+状态：实现　　开启：2026-12-08　　关闭：（未关）
 本文件是本任务唯一的追踪文档与文档改动位置；计划外的文件不改。
 
 ## 目标
@@ -227,6 +227,15 @@
    - 用例：新增 `tests/stderr-bridge.test.ts` 5 例（前缀、tone、噪声过滤、按行交付与残行透传、
      回调形态）。
 
+7. **阶段 4（收尾）· 缓存命中判定与宽度按需实测（任务 23、24）**
+   - 新增 `adapter/host-cache.ts`：`cacheJudgeOf` 形状守卫 + `readCacheJudge`；状态行节拍读
+     `cacheHitMonitor.summary(sessionId)`，判定值变化才落 `cache-judge`（缺面不着色）。
+   - 宽度按需实测：`#start` 尊重 `TUI_WIDTH_PROBE=0`；首帧、按键后与每秒节拍各补一批
+     `takePendingWidthProbes()` → `renderer.probeSymbolWidths` → `setWidthOverrides`（值变整帧重绘）；
+     `/detect-char-width` 走同一通道（先清尝试次数再取已知覆盖码点）。
+   - `state.ts` 补导出 `CacheHitJudge`；`main.ts` 接 `ctx.get("cacheHitMonitor")`。
+   - 用例：新增 `tests/host-cache.test.ts` 3 例。
+
 ## 偏差
 
 未完成项（截至本批提交，明细见审计文档）：
@@ -238,10 +247,8 @@
 2. **阶段 3 余项**：stderr 桥与噪声过滤、notice 时间来源前缀、声音提醒与按键停铃、终端过小
    警告**已完成**（见实现记录第 6、7 条）；仍缺退出清理的「上屏提示 + 等待完成」形态
    （现为 stderr 提示，未渲染到回合区，也未做 5s 超时兜底）。
-3. **阶段 4 余项**：`virt-tick` 运行指示闪烁**已完成**（实现记录第 8 条）；仍缺缓存命中率判定
-   （缺宿主缓存统计事件面）与宽度自校正接线（首帧预探测 + 帧前 CPR 批测 + 符号列表落盘 +
-   `TUI_WIDTH_PROBE`/`TUI_WIDTH_DUMP` 诊断开关；`setWidthOverrides` / `takePendingWidthProbes`
-   等 API 已在 `layout/markdown.ts`，缺的是 App 侧调度与 profile 目录来源）。
+3. **阶段 4 余项**：`virt-tick`、缓存命中判定与宽度按需实测**均已完成**（实现记录第 8、9 条）；
+   宽度部分只差「符号列表落盘」（需 profile 目录来源）与 `TUI_WIDTH_DUMP` 诊断开关。
 4. **阶段 5 全部未开始**：事件子集补全（`inbox-claim` / `rule-injection` / `subagent-activity` /
    `ui-flags` / `workflow` / `command` / `hook` / `retry` / `compaction-prune`）、
    切换与 `/new` 后 goal/todo/mode/policy 回填、定时器统一面。
