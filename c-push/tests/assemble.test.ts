@@ -161,3 +161,24 @@ test("ctx.effect 缺面：告警一次，返回的卸载函数仍可用", () => 
   dispose();
   dispose();
 });
+
+test("status：初值未设置定时；schedule 后 scheduled 为真，撤销后回假", () => {
+  const app = makeApp();
+  assert.deepEqual(app.service.status(), {
+    scheduled: false,
+    armed: false,
+    mode: "paused",
+  });
+  const off = app.service.schedule({ intervalMs: 1000 });
+  assert.equal(app.service.status().scheduled, true);
+  assert.equal(app.service.status().armed, false, "暂停态不排期");
+  app.service.advance();
+  assert.equal(app.service.status().armed, true, "自动推进后已排期");
+  assert.equal(app.service.status().mode, "automatic");
+  off();
+  assert.deepEqual(app.service.status(), {
+    scheduled: false,
+    armed: false,
+    mode: "automatic",
+  });
+});

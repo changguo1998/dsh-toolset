@@ -37,6 +37,16 @@ export interface PushScheduleInput {
 /** 推进模式：暂停与自动推进两态（`c-push/PLAN.md` 第 2 节）。 */
 export type PushMode = "paused" | "automatic";
 
+/** 服务面只读快照（TUI 标题栏定时符号等只读展示用）。 */
+export interface PushStatus {
+  /** 是否设置过定时（最近一次 `schedule` 入参仍在，撤销后回 false）。 */
+  scheduled: boolean;
+  /** 定时是否已按当前参数实际排期（暂停态下为 false）。 */
+  armed: boolean;
+  /** 当前推进模式。 */
+  mode: PushMode;
+}
+
 /**
  * 服务面：其他包经 `ctx.get("cPush")` 取用；方法名与 5.0.1 草案一致。
  *
@@ -55,4 +65,6 @@ export interface CPush {
    * 延时与间隔都不给时抛 `TypeError` 并给出可用入参示例；返回只撤本次排期的注销函数。
    */
   schedule(input?: PushScheduleInput): () => void;
+  /** 只读快照：定时是否已设置 / 已排期、当前模式（不改状态）。 */
+  status(): PushStatus;
 }

@@ -200,7 +200,7 @@ export type StateAction =
   | { type: "symbol-unify"; on: boolean }
   /** flow-track 注入开关态（`flowTrack.enabled(activeSessionId)` 懒读；标题栏符号用） */
   | { type: "flow-track"; enabled: boolean }
-  /** background-daemon 开关态（`daemon.status().enabled` 懒读；标题栏符号用） */
+  /** c-push 定时状态（`cPush.status().scheduled` 懒读；标题栏定时符号用） */
   | { type: "daemon"; enabled: boolean }
   | { type: "status-extras"; extras: StatusExtras | undefined }
   /** 缓存命中率判定（A5：懒读 cache-hit-monitor 服务面；无判定时 undefined） */

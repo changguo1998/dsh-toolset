@@ -298,6 +298,17 @@
       `session.autoCleanEmpty`；不含 provider / 模型 / 凭据 / 规则表等个人配置。
     - 用例：新增 `tests/title-team-symbol.test.ts` 3 例（true / false / 抛错与未挂载）。
 
+14. **标题栏定时符号改指 c-push 状态（2026-12-12 用户裁定）**
+    - 新代没有 `background-daemon` 包：该符号（`fa-clock_o` U+F017）改为显示 **c-push 的定时
+      状态**——已设置定时绿、否则灰；位置与「始终显示」口径不变。
+    - `c-push` 服务面新增只读 `status(): { scheduled, armed, mode }`（`c-push/src/types.ts` 的
+      `PushStatus`；`index.ts` 实现，不读不写状态机）。
+    - TUI：`App` 增 `cPush` 依赖与 `#refreshPushScheduled()`（随状态行节拍懒读
+      `cPush.status().scheduled`，值变化才派发 `daemon` action）；`main.ts` 接 `ctx.get("cPush")`；
+      `daemonEnabled` / `daemon` action / 标题栏与状态类型注释统一切到新语义。
+    - 用例：`c-push/tests/assemble.test.ts` 增 1 例（初值 / 排期 / 撤销 / armed）；
+      新增 `tests/title-timer-symbol.test.ts` 3 例（真 / 假 / 形状不符与未挂载）。
+
 ## 偏差
 
 未完成项（截至本批提交，明细见审计文档）：

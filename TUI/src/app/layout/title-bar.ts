@@ -46,8 +46,10 @@ export interface StatusSwitches {
   notifyEnabled: boolean;
   /** flow-track 注入开关（服务面 `flowTrack.enabled(activeSessionId)` 懒读）；undefined = 未读到 → 不渲染 */
   flowTrack?: boolean | undefined;
-  /** background-daemon 开关（服务面 `daemon.status().enabled` 懒读）；**始终渲染**,
-   *  undefined（服务未挂载 / 读不到）按关（灰）显示 —— 2026-11-08 用户裁定「该符号始终显示」 */
+  /** c-push 定时状态（服务面 `cPush.status().scheduled` 懒读）；**始终渲染**,
+   *  true = 已设置定时（绿）/ false 或 undefined（服务未挂载）按关（灰）。
+   *  2026-11-08 裁定「该符号始终显示」；2026-12-12 起语义改为 c-push 定时（新代无
+   *  `background-daemon`）。 */
   daemon?: boolean | undefined;
 }
 
@@ -62,7 +64,7 @@ function statusStartFor(len: number, offset: number, rows: number): number {
  *  - 审批策略：`md-chat_question_outline` U+F1739（ask）/ `md-chat_remove_outline` U+F1414（never）
  *  - 开关：`fa-route` U+EDA6（plan 段位）/ `md-text_long` U+F09AA（verbose）/
  *    `md-spellcheck` U+F04C6（符号统一）/ `md-bell_ring_outline` U+F009F（声音提醒）/
- *    `fa-tasks` U+F0AE（flow-track 注入开关）/ `fa-clock_o` U+F017（background-daemon 开关）/
+ *    `fa-tasks` U+F0AE（flow-track 注入开关）/ `fa-clock_o` U+F017（c-push 定时）/
  *    `fa-users` U+F0C0（Agent Teams 生效开关）
  *  - 预设：`md-puzzle_outline` U+F0A66（后接预设名） */
 export const TITLE_ICON = {
@@ -161,7 +163,7 @@ export function titleBarSegments(
   // flow-track 注入开关：未读到服务（undefined）时整项省略，避免在没装插件的 profile 里常灰
   if (switches.flowTrack !== undefined)
     pushTo(flowSegs, TITLE_ICON.flowTrack, switches.flowTrack ? on : off);
-  // daemon 开关：**始终显示**（未读到服务时按关灰），开关语义只在这里表达，状态列不再写「开/关」
+  // c-push 定时：**始终显示**（未挂载 / 未设置定时按关灰），已设置定时绿
   pushTo(mainSegs, TITLE_ICON.daemon, switches.daemon === true ? on : off);
   // Agent Teams 生效开关：**始终显示**（未读到服务 undefined 时按关灰），只读不切换
   // （2026-11-16 裁定: 默认开、不提供关闭、无 TUI 切换命令；同日裁定符号居 `•` 左侧最末）

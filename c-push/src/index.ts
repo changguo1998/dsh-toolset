@@ -32,6 +32,7 @@ export type {
   PushJudge,
   PushMode,
   PushScheduleInput,
+  PushStatus,
   PushTrigger,
 } from "./types.ts";
 
@@ -139,6 +140,11 @@ export function apply(ctx: unknown, config?: PushConfig): () => void {
         state.schedule = undefined;
       };
     },
+    status: () => ({
+      scheduled: state.schedule !== undefined,
+      armed: state.armed,
+      mode: state.mode,
+    }),
   };
 
   const disposers: Array<() => void> = [];

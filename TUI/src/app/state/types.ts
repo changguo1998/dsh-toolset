@@ -678,8 +678,8 @@ export interface AppState {
    *  值 = 配置 enabled 且活跃会话经 flow-arbiter 选中了流程）。undefined =
    *  还没读到服务（标题栏不渲染该符号）/ true = 打开（绿）/ false = 关闭（灰） */
   flowTrackEnabled: boolean | undefined;
-  /** background-daemon 开关（`daemon.status().enabled` 懒读，随状态行 ticker 同步）。
-   *  undefined = 还没读到服务, 标题栏仍渲染该符号但按关（灰）显示（2026-11-08 用户裁定） */
+  /** c-push 定时状态（`cPush.status().scheduled` 懒读，随状态行 ticker 同步）。
+   *  true = 已设置定时（标题栏符号绿）/ false = 未设置（灰）/ undefined = 还没读到服务（仍渲染，按灰） */
   daemonEnabled: boolean | undefined;
   /** 状态列新增五块的快照（task / flow / pin / daemon / group；随状态行 ticker 刷新）。
    *  undefined = 还没读到可用来源 → 五块都不渲染 */

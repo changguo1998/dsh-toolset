@@ -225,6 +225,8 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     cacheHitMonitor: () => readService<unknown>(ctx, "cacheHitMonitor"),
     // Agent Teams 生效开关（标题栏 team 符号）：服务面 `agentTeams`，调用时绑定本会话 agent
     agentTeams: () => readAgentTeams(ctx),
+    // c-push 定时状态（标题栏定时符号：已设置定时绿 / 否则灰；缺面保持灰）
+    cPush: () => readService<unknown>(ctx, "cPush"),
     // profile 目录（宽度符号列表落盘位置）：宿主 `profileContext.dir`；独立启动时无此服务 → 不落盘
     profileDir: readProfileDir(ctx),
     // `$` 模式执行前复查面（security-guard；缺失时 fail-open 放行并告警一次）

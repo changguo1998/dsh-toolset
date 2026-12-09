@@ -372,6 +372,8 @@ export interface AppDependencies {
   cacheHitMonitor?: (() => unknown) | undefined;
   /** 宿主 `agentTeams` 惰读（标题栏 team 符号：生效绿 / 未生效灰；缺面保持灰） */
   agentTeams?: (() => unknown) | undefined;
+  /** `cPush` 惰读（标题栏定时符号：已设置定时绿 / 否则灰；缺面保持灰） */
+  cPush?: (() => unknown) | undefined;
   /** `$` 模式本地执行器替身（测试注入；缺省真实 spawn） */
   shellRunner?: ShellRunner | undefined;
   /** `$` 模式落文件替身（测试注入；缺省写会话目录下的 `shell.log`） */
@@ -462,6 +464,8 @@ export class App {
   readonly #cacheHitMonitor: (() => unknown) | undefined;
   /** 宿主 Agent Teams 服务（标题栏 team 符号；缺面保持灰） */
   readonly #agentTeams: (() => unknown) | undefined;
+  /** `cPush` 服务（标题栏定时符号；缺面保持灰） */
+  readonly #cPush: (() => unknown) | undefined;
   readonly #questionBridge: QuestionBridge;
   readonly #warnOnce: (key: string, message: string) => void;
   #state: AppState;
@@ -521,6 +525,7 @@ export class App {
     this.#web = deps.web;
     this.#cacheHitMonitor = deps.cacheHitMonitor;
     this.#agentTeams = deps.agentTeams;
+    this.#cPush = deps.cPush;
     const warn =
       deps.warn ??
       ((message: string): void => {
@@ -669,6 +674,8 @@ export class App {
         this.#refreshCacheJudge();
         // Agent Teams 生效开关（标题栏 team 符号；缺面保持灰）
         this.#refreshTeamEnabled();
+        // c-push 定时状态（标题栏定时符号：已设置定时绿；缺面保持灰）
+        this.#refreshPushScheduled();
         // 标题栏 plan 段位：与时间槽位同节拍惰读（异步回执到达才重绘）
         this.#planProbe.tick();
         // 状态列九块：同一 1 秒节拍刷新（单飞、值变化才落状态）
@@ -1395,6 +1402,29 @@ export class App {
     if (enabled === undefined) return;
     if (this.#state.teamEnabled === enabled) return;
     this.dispatch({ type: "team-enabled", enabled });
+  }
+
+  /**
+   * c-push 定时状态刷新（随状态行节拍）：`cPush.status().scheduled` 为真 → 标题栏定时符号
+   * 亮绿；未设置定时 / 服务未挂载 → 灰。只读展示，不提供切换。
+   */
+  #refreshPushScheduled(): void {
+    const service = this.#cPush?.() as { status?: () => unknown } | undefined;
+    if (typeof service?.status !== "function") return;
+    let scheduled: boolean | undefined;
+    try {
+      const raw = service.status();
+      const flag =
+        raw !== null && typeof raw === "object"
+          ? (raw as { scheduled?: unknown }).scheduled
+          : undefined;
+      scheduled = typeof flag === "boolean" ? flag : undefined;
+    } catch {
+      return;
+    }
+    if (scheduled === undefined) return;
+    if (this.#state.daemonEnabled === scheduled) return;
+    this.dispatch({ type: "daemon", enabled: scheduled });
   }
 
   /** 缓存命中判定刷新（随状态行节拍）：值变化才落状态，缺面 / 形状不符不动状态 */

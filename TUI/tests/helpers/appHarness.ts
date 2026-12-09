@@ -140,6 +140,8 @@ export interface TestAppOptions {
   cacheHitMonitor?: () => unknown;
   /** 宿主 `agentTeams` 惰读（标题栏 team 符号；缺省不挂载 = 保持灰） */
   agentTeams?: () => unknown;
+  /** `cPush` 惰读（标题栏定时符号：已设置定时绿；缺省不挂载 = 保持灰） */
+  cPush?: () => unknown;
   /** `session.autoCleanEmpty`（启动与退出时清理空会话；缺省关闭） */
   autoCleanEmpty?: boolean;
   /** profile 目录（宽度符号列表落盘；缺省不落盘） */
@@ -247,6 +249,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     ...(options.agentTeams === undefined
       ? {}
       : { agentTeams: options.agentTeams }),
+    ...(options.cPush === undefined ? {} : { cPush: options.cPush }),
     ...(options.autoCleanEmpty === undefined
       ? {}
       : { autoCleanEmpty: options.autoCleanEmpty }),
