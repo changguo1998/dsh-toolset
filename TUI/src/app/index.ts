@@ -155,6 +155,8 @@ import {
   readWidthSymbols,
   writeWidthSymbols,
 } from "./layout/width-symbols.ts";
+import { dumpWidthProbe } from "./adapter/width-dump.ts";
+import type { ProbeReject, ProbeVoid } from "../renderer/index.ts";
 import {
   resetWidthProbeTries,
   requeueUnmeasuredProbes,
@@ -1398,7 +1400,17 @@ export class App {
     if (probe === undefined) return;
     this.#widthProbeBusy = true;
     try {
-      const widths = await probe.call(this.#renderer, chars);
+      const rejects: ProbeReject[] = [];
+      const voids: ProbeVoid[] = [];
+      const widths = await probe.call(
+        this.#renderer,
+        chars,
+        500,
+        rejects,
+        voids,
+      );
+      // 诊断落盘（`TUI_WIDTH_DUMP=<文件>`；未设开关时零开销）
+      dumpWidthProbe(widths, rejects, voids);
       if (setWidthOverrides(widths)) {
         // 实测有变化：新测到的码点并入符号列表并落盘（列表 = 下次启动的先验）
         this.#rememberWidthSymbols(widths.keys());

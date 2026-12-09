@@ -267,6 +267,14 @@
     - 用例：新增 `tests/app-session-switch-backfill.test.ts` 2 例；测试替身补
       `autoCleanEmpty` 与 `profileDir` 两个选项。
 
+11. **阶段 4（收尾）· 宽度实测诊断落盘（任务 24 续）**
+    - 新增 `adapter/width-dump.ts`：`widthDumpPath()`（读 `TUI_WIDTH_DUMP`，未设 / 空串 →
+      不落盘）、`formatWidthDump()`（实测行 `U+XXXX <char> measured=N effective=M`、
+      `REJECT …` 与 `VOID reason=…` 三类）与 `dumpWidthProbe()`（写文件，0600，失败静默）。
+    - `#probePendingWidths` 调 `probeSymbolWidths` 时带上 `rejects` / `voids` 两个收集数组，
+      探完即 `dumpWidthProbe`；未设开关时零开销。
+    - 用例：新增 `tests/width-dump.test.ts` 4 例。
+
 ## 偏差
 
 未完成项（截至本批提交，明细见审计文档）：
@@ -277,9 +285,8 @@
    前四项属阶段 5 的事件面，后两项需服务面（本仓无 `agentGroup`）→ 已在 BACKLOG 登记。
 2. **阶段 3 余项**：stderr 桥与噪声过滤、notice 时间来源前缀、声音提醒与按键停铃、终端过小
    警告、退出清理的「上屏提示 + 等待完成」**均已完成**（见实现记录第 6、7、10 条）。
-3. **阶段 4 余项**：`virt-tick`、缓存命中判定、宽度按需实测与**符号列表落盘**均已完成
-   （实现记录第 7、9 条）；只差 `TUI_WIDTH_DUMP` 诊断开关未接（渲染器侧已收集被丢弃的
-   探测样本，缺 App 侧写文件）。
+3. **阶段 4 余项**：`virt-tick`、缓存命中判定、宽度按需实测、符号列表落盘与 `TUI_WIDTH_DUMP`
+   诊断落盘**均已完成**（实现记录第 7、9、11 条）。
 4. **阶段 5 部分完成**：事件子集第一批（`subagent` / `subagent-activity` / `command` / `hook` /
    `workflow` / `compaction-prune` / `feedback` / `retry-started` / `jobs-changed` /
    `agents-changed`；`inbox-claim` 显式忽略、`rule-injection` 落 notice）与恢复会话状态回填
@@ -287,8 +294,7 @@
    剩余：`ui-flags`（标题栏开关，服务面变更后跳过）、定时器统一面（时钟基座变更后跳过）。
 5. **按「服务面发生变更可暂时跳过」跳过的项**：`/workflows` `/loop` `/group` `/contract`
    `/council` 五个面板（依赖 `workflow` 运行集合、`metricLoop`、`agentGroup`、goal-contract、
-   `subagents.startActivation`，本仓无对应服务面）、`ui-flags` 标题栏开关、定时器统一面、
-   `TUI_WIDTH_DUMP` 诊断落盘。
+   `subagents.startActivation`，本仓无对应服务面）、`ui-flags` 标题栏开关、定时器统一面。
 6. **阶段 0 任务 2（死副本删除）未做**：面板族有一半读面仍只存在于副本（跳过的五项），
    删副本会让这些能力彻底不可达；另有 7 个测试文件引用副本。留待面板族补齐后按决策 1a 删。
 
