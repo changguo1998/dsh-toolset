@@ -1,18 +1,18 @@
-// TUI/src/app/runtime/local-commands.ts — TUI 自有界面命令（执行 + 登记进 `cCommand`）
+// TUI/src/app/runtime/local-commands.ts — TUI 自有界面命令（本地分派，不登记进宿主命令表）
 //
-// 两件事分开：
-//   1. `runLocalCommand`：提交路径的本地分派（纯路由 + 副作用全部经 `LocalCommandHost` 注入），
-//      命中返回回执，未命中返回 `undefined`（调用方交给宿主命令表）。
-//   2. `registerLocalCommands`：把同一批命令登记进 `cCommand`（缺面时告警一次、只留本地路由），
-//      使 `/help`、补全面板与其他客户端都能看到这些命令；命令清单只有 `commands.ts` 一处。
+// `runLocalCommand`：提交路径的本地分派（纯路由 + 副作用全部经 `LocalCommandHost` 注入），
+// 命中返回回执，未命中返回 `undefined`（调用方交给宿主命令表）。
+//
+// 口径（与旧代一致，2026-12-12 用户裁定）：TUI 自用命令**不**登记进 `cCommand`——宿主命令表
+// 只做读取（补全与 `/help` 的宿主候选）；真需要宿主处理的形式（如 `/permission <预设>`）
+// 按行转交 `host.forwardHostCommand`，其余只在 TUI 内执行。这样既不会与宿主同名命令撞车，
+// 也不会把 TUI 界面的面板类命令暴露给其他前端。
 
 import type { NoticeTone } from "../adapter/types.ts";
 import {
   ACTIVITY_CATEGORIES,
   activitySwitchDecision,
   formatActivitySwitches,
-  LOCAL_ALIASES,
-  LOCAL_COMMANDS,
   routeSlashCommand,
   renameCommandDecision,
   slashCommandArg,
@@ -455,152 +455,8 @@ function runSymbolUnify(line: string, host: LocalCommandHost): LocalReceipt {
   return { kind: "success", text: `符号统一：${arg}` };
 }
 
-/** /detect-char-width：重测宽度符号表并落盘，结果由 App 提示 */
+/** /detect-char-width：重测已知宽度覆盖码点并整帧重绘，结果由 App 提示 */
 function runDetectCharWidth(host: LocalCommandHost): LocalReceipt {
   host.reprobeCharWidth();
   return { kind: "success" };
-}
-
-// ── 登记进 cCommand ───────────────────────────────────────────
-
-/** `c-command` 的参数声明（本地结构面；只写本包用到的字段）。 */
-interface ParamSpecLike {
-  name: string;
-  type: "string" | "number" | "boolean";
-  required?: boolean;
-  enum?: readonly string[];
-  hint?: string;
-}
-
-/** `c-command` 的命令声明（本地结构面）。 */
-interface CommandSpecLike {
-  name: string;
-  description: string;
-  params?: readonly ParamSpecLike[];
-  execute?: (input: { rawInput: string }) => LocalReceipt;
-}
-
-/** `ctx.get("cCommand")` 的最小面（`c-command/src/spec.ts` 的 `CCommand`）。 */
-interface CCommandLike {
-  register(spec: CommandSpecLike): unknown;
-  completions(prefix?: string): readonly unknown[];
-}
-
-/**
- * 每条本地命令的参数表（供其他客户端按结构调用；TUI 自己按原文解析，不依赖归约结果）。
- */
-const LOCAL_PARAMS: Record<string, readonly ParamSpecLike[]> = {
-  policy: [
-    {
-      name: "value",
-      type: "string",
-      enum: ["ask", "never"],
-      hint: "ask|never",
-    },
-  ],
-  permission: [{ name: "preset", type: "string", hint: "预设名" }],
-  session: [
-    {
-      name: "action",
-      type: "string",
-      enum: ["clean"],
-      hint: "clean=清理空会话",
-    },
-  ],
-  files: [{ name: "query", type: "string", hint: "路径关键词" }],
-  rename: [{ name: "title", type: "string", hint: "新标题" }],
-  theme: [
-    {
-      name: "id",
-      type: "string",
-      enum: ["dark", "light", "toggle"],
-      hint: "dark|light|toggle",
-    },
-  ],
-  collapse: [
-    {
-      name: "category",
-      type: "string",
-      enum: ["think", "tool", "reply", "all"],
-      hint: "category",
-    },
-    { name: "state", type: "string", enum: ["on", "off"], hint: "on|off" },
-  ],
-  verbose: [
-    {
-      name: "target",
-      type: "string",
-      enum: ["think", "tool", "step", "reply", "all"],
-      hint: "think|tool|step",
-    },
-    { name: "state", type: "string", enum: ["on", "off"], hint: "on|off" },
-  ],
-};
-
-/** 形状守卫：`register` 可调用即当作 `cCommand` 服务面。 */
-function asCCommand(value: unknown): CCommandLike | undefined {
-  if (value === null || typeof value !== "object") return undefined;
-  const face = value as Record<string, unknown>;
-  if (typeof face["register"] !== "function") return undefined;
-  return value as CCommandLike;
-}
-
-/**
- * 把 TUI 自有界面命令登记进 `cCommand`（返回幂等注销）。
- *
- * 缺服务面时告警一次并返回空注销：本地路由不受影响，只是 `/help` 与补全少一段宿主命令候选。
- * 单条登记失败（重名 / 声明非法）同样告警后跳过，不掀翻整批。
- */
-export function registerLocalCommands(options: {
-  /** `ctx.get("cCommand")` 惰读结果 */
-  cCommand: unknown;
-  host: LocalCommandHost;
-  /** 同一 key 只告警一次 */
-  warn: (key: string, message: string) => void;
-}): () => void {
-  const service = asCCommand(options.cCommand);
-  if (service === undefined) {
-    options.warn(
-      "cCommand-unavailable",
-      "cCommand 服务不可用：界面命令只留本地路由（补全与 /help 少了宿主命令候选）",
-    );
-    return () => {};
-  }
-  const offs: (() => void)[] = [];
-  for (const command of LOCAL_COMMANDS) {
-    // 别名不登记（宿主侧只认主体命令名；别名仍可在本 TUI 内使用）
-    if (LOCAL_ALIASES.has(command.name)) continue;
-    const params = LOCAL_PARAMS[command.name] ?? [];
-    const spec: CommandSpecLike = {
-      name: command.name,
-      description: command.desc,
-      ...(params.length === 0 ? {} : { params }),
-      // 宿主侧（其他客户端）派发到本命令时走同一份执行逻辑：拼接原文与命令名后本地分派
-      execute: (input) =>
-        runLocalCommand(`/${command.name}${input.rawInput}`, options.host) ?? {
-          kind: "success",
-        },
-    };
-    try {
-      const off = service.register(spec);
-      if (typeof off === "function") offs.push(off as () => void);
-    } catch (error) {
-      options.warn(
-        `register-${command.name}`,
-        `登记 /${command.name} 失败（跳过）：${String(error instanceof Error ? error.message : error)}`,
-      );
-    }
-  }
-  let disposed = false;
-  return () => {
-    if (disposed) return;
-    disposed = true;
-    for (const off of offs.splice(0)) {
-      try {
-        off();
-      } catch {
-        // 注销失败不影响收尾
-      }
-    }
-  };
 }

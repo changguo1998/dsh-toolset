@@ -28,7 +28,7 @@ function settle(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 5));
 }
 
-/** 假 cCommand：记录登记项，并给一份固定补全投影。 */
+/** 假 cCommand：只提供补全投影（TUI 侧只读，不登记）。 */
 function fakeCCommand(): {
   read: () => unknown;
   registered: { name: string }[];
@@ -275,43 +275,15 @@ test("slash 路由：宿主侧未解析 / 服务不可用 → 未知命令 fail-
   second.app.dispose({ exit: false });
 });
 
-test("cCommand 登记：本地界面命令全部登记，投影进补全候选", async () => {
+test("命令面：宿主命令表只读——本地命令不登记，宿主目录并入补全候选", async () => {
   const ccommand = fakeCCommand();
   const { app, press } = createTestApp({ cCommand: ccommand.read });
-  // 别名（cls / exit / thinking / usage / context）只在 TUI 内可用，不登记进 cCommand
-  assert.deepEqual(ccommand.registered.map((spec) => spec.name).sort(), [
-    "agents",
-    "cleanquit",
-    "clear",
-    "collapse",
-    "continue",
-    "copy",
-    "detect-char-width",
-    "effort",
-    "files",
-    "guard",
-    "help",
-    "init",
-    "jobs",
-    "memory",
-    "model",
-    "new",
-    "permission",
-    "policy",
-    "provider",
-    "quit",
-    "rename",
-    "restart",
-    "search",
-    "session",
-    "skills",
-    "stats",
-    "symbol-unify",
-    "task",
-    "theme",
-    "tools",
-    "verbose",
-  ]);
+  // 旧代口径：TUI 自用命令不登记进 cCommand（避免与宿主同名命令撞车，也不暴露面板命令）
+  assert.deepEqual(
+    ccommand.registered.map((spec) => spec.name),
+    [],
+    "不得向宿主命令表登记任何本地命令",
+  );
   typeLine(press, "/");
   const completion = app.state.completion;
   assert.equal(completion?.kind, "command");
@@ -319,7 +291,7 @@ test("cCommand 登记：本地界面命令全部登记，投影进补全候选",
     completion?.kind === "command"
       ? completion.items.map((item) => item.name)
       : [];
-  assert.ok(names.includes("help"), "本地命令在候选里");
-  assert.ok(names.includes("model"), "宿主登记的命令也在候选里");
+  assert.ok(names.includes("help"), "本地目录提供候选");
+  assert.ok(names.includes("model"), "宿主目录（completions 投影）也并入");
   app.dispose({ exit: false });
 });

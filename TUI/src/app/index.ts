@@ -209,7 +209,6 @@ import {
   type StatusTicker,
 } from "./runtime/lifecycle.ts";
 import {
-  registerLocalCommands,
   runLocalCommand,
   type LocalCommandHost,
 } from "./runtime/local-commands.ts";
@@ -463,8 +462,6 @@ export class App {
   readonly #warnOnce: (key: string, message: string) => void;
   #state: AppState;
   #sections: SectionsState;
-  /** 本地界面命令在 `cCommand` 上的注销句柄（`#start` 登记、`#stop` 注销） */
-  #unregisterCommands: (() => void) | undefined;
   /** 在途的 slash 行派发（收尾时取消） */
   readonly #inflight: Set<AbortController> = new Set();
   #lastInterruptAt = Number.NEGATIVE_INFINITY;
@@ -2206,12 +2203,7 @@ export class App {
         status: { cwd: shortenHome(cwd) },
       });
     }
-    // 命令面接线：本地界面命令登记进 cCommand → 补全候选（命令目录单一来源）
-    this.#unregisterCommands = registerLocalCommands({
-      cCommand: this.#cCommand?.(),
-      host: this.#localCommandHost(),
-      warn: this.#warnOnce,
-    });
+    // 命令面：宿主命令表只读——拉目录给补全与 /help 用；TUI 自用命令不登记（旧代口径）
     this.#syncCommandCatalog();
     // `@` 文件提及：宿主 fileReferences 服务挂载才开；未挂载则 `@` 按普通字符输入
     this.dispatch({
@@ -2324,8 +2316,6 @@ export class App {
     this.#inflight.clear();
     for (const off of this.#unsubscribe) off();
     this.#unsubscribe = [];
-    this.#unregisterCommands?.();
-    this.#unregisterCommands = undefined;
     this.#frameLoop.dispose();
     if (this.#virtTimer !== undefined) {
       clearInterval(this.#virtTimer);

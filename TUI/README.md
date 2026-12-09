@@ -55,8 +55,11 @@ dsh --profile <profile> -c                   # 启动即加载最近会话
 
 ## 命令面
 
-命令目录的单一来源是 `c-command` 包提供的服务面 `cCommand`（`ctx.get("cCommand")`）：各插件经
-`cCommand.register` 自己登记，本包只登记自己的界面命令，不再维护全量命令清单。slash 行的路由是三段：
+命令目录分两层：宿主侧是 `c-command` 包的服务面 `cCommand`（`ctx.get("cCommand")`），本包**只读**
+它的补全投影（`completions()` → `state.registryCommands`），用 `/help` 与补全候选的第二来源；
+TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**不登记**进宿主命令表——与旧代同口径
+（2026-12-12 裁定：避免与宿主同名命令撞车，也不把面板类命令暴露给其他前端）。真需要宿主处理的
+形式按行转交（如 `/permission <预设>` → `commands.execute`）。slash 行的路由是三段：
 
 1. 本地界面命令目录命中 → 本地执行；
 2. 未命中 → 宿主命令表 `ctx.get("commands").execute(agent, line, [], signal)`（`c-command` 在 `apply`
@@ -100,9 +103,9 @@ dsh --profile <profile> -c                   # 启动即加载最近会话
 | 26   | `/detect-char-width`                         | 重测已知宽度覆盖码点并整帧重绘（需终端支持 CPR 应答）                                 |
 | 27   | `/cleanquit`                                 | 打开退出确认面板，「清理并退出」删本会话记录后退出（不可恢复）                        |
 | 28   | `/restart`                                   | 写交接文件（`DSH_TUI_RESTART_FILE`）后以退出码 75 退出，由启动器重启                  |
-| 29   | `/cls` `/exit` `/thinking`                   | 旧代别名：分别同 `/clear`、`/quit`、`/effort`（别名不登记进 `cCommand`）              |
+| 29   | `/cls` `/exit` `/thinking`                   | 旧代别名：分别同 `/clear`、`/quit`、`/effort`（别名只在 TUI 内可用）                  |
 
-`check`/`build` 通过后可用 `/help` 自查实际登记项；`cCommand` 缺失时告警一次，本地路由照常。
+`check`/`build` 通过后可用 `/help` 查看命令目录；`cCommand` 缺失时补全只留本地目录，本地路由照常。
 
 退出链（旧代 `adapter/exit-guards.ts` 口径）：`Ctrl+C` 首按清输入并提示、750ms 内再按打开
 退出确认面板；`Ctrl+D` 仅在输入区为空且空闲时打开同一面板；面板选项为「取消 / 退出 dsh /

@@ -275,6 +275,17 @@
       探完即 `dumpWidthProbe`；未设开关时零开销。
     - 用例：新增 `tests/width-dump.test.ts` 4 例。
 
+12. **阶段 1 更正 · 本地命令不再登记进宿主命令表（决策 10 = a）**
+    - 真机验收时发现启动打一条 `[c-command] warn: host-name-conflict:permission`。根因是新代把
+      TUI 本地命令登记进了 `cCommand`，与宿主自带的 `/permission` 撞名；旧代只**读**宿主命令目录
+      （`runtime/wiring.ts` 的 `refreshCommandCatalog`），从不登记。
+    - 按旧代口径改：删除 `registerLocalCommands` 与 `App.#unregisterCommands` 接线；宿主命令表只读
+      （`#syncCommandCatalog` → `state.registryCommands` 供 `/help` 与补全第二来源）；需要宿主的
+      形式仍按行转交（`/permission <预设>` → `forwardHostCommand`）。
+    - 影响面：TUI 补全与 `/help` 用本地目录 `LOCAL_COMMANDS`，不受影响；其他前端不再看到 TUI 的
+      面板类命令（属预期）。
+    - 用例：`tests/app-commands.test.ts` 的登记断言改为「不得登记任何本地命令 + 宿主目录并入补全」。
+
 ## 偏差
 
 未完成项（截至本批提交，明细见审计文档）：
