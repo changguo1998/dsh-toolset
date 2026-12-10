@@ -44,11 +44,8 @@ import { asFileReferences } from "./adapter/host-files.ts";
 import { asCacheHitMonitor, readCacheJudge } from "./adapter/host-cache.ts";
 import {
   readModelCatalog,
-  readModelReasoning,
-  readAgentSelection,
   createContextWindowCache,
   selectAgentModel,
-  thinkingSuffix,
   type ContextWindowCache,
 } from "./adapter/host-model.ts";
 import { renameSessionTitle } from "./adapter/host-title.ts";
@@ -82,11 +79,6 @@ import {
   resumeAgentSession,
   type AgentSessionHandle,
 } from "./adapter/host-agents.ts";
-import {
-  asSessionQuery,
-  readHistoryTitle,
-  readSessionBootState,
-} from "./adapter/host-history.ts";
 import type {
   ApprovalOutcome,
   QuestionAnswer,
@@ -117,6 +109,17 @@ import {
   virtTick,
   type LifecycleDeps,
 } from "./controller/lifecycle.ts";
+import {
+  applyModelDisplay,
+  mergeModelSelection,
+  replayResumedSessionOf,
+  resetSessionDisplayFacts,
+  resolveUsageWindow,
+  restoreSessionModel,
+  restoreSessionState,
+  restoreSessionTitle as restoreSessionTitleOf,
+  type RestoreDeps,
+} from "./controller/restore.ts";
 import { appendShellRecord } from "./adapter/shell-log.ts";
 import { frameGeometry } from "./layout/geometry.ts";
 import { modelLabel } from "./layout/status-line.ts";
@@ -186,14 +189,12 @@ import {
   type ShellOutputLine,
   type ShellRunner,
 } from "./runtime/local-shell.ts";
-import { replayResumedSession } from "./runtime/session-replay.ts";
 import {
   createProcessStatusQueries,
   type StatusQueries,
 } from "./runtime/status-queries.ts";
 import {
   createSessionStateSaver,
-  restoreOfSnapshot,
   type SessionStateIO,
   type SessionStateSaver,
 } from "./runtime/session-state.ts";
@@ -728,32 +729,9 @@ export class App {
     this.#frameLoop.paint();
   }
 
-  /**
-   * 按当前会话的快照回填 TUI 本地开关（主题 / 状态列显隐 / 下半区显隐 / 符号统一）。
-   * 无快照（新会话、文件缺失、损坏）时不动状态，保持启动配置与缺省值。
-   */
+  /** 按快照回填本地开关（`controller/restore.ts`）。 */
   #restoreSessionState(): void {
-    const sessionId = this.#state.activeSessionId;
-    if (sessionId === null) return;
-    const restore = restoreOfSnapshot(this.#sessionState.read(sessionId));
-    this.#restoring = true;
-    try {
-      if (restore.statusColumn !== undefined) {
-        this.dispatch({ type: "status-column", visible: restore.statusColumn });
-      }
-      if (restore.lowerPanes !== undefined) {
-        this.dispatch({ type: "lower-panes", visible: restore.lowerPanes });
-      }
-      if (restore.symbolUnify !== undefined) {
-        this.dispatch({ type: "symbol-unify", on: restore.symbolUnify });
-      }
-      if (restore.themeId !== undefined) {
-        this.dispatch({ type: "set-theme", themeId: restore.themeId });
-        this.#renderer.setTheme(restore.themeId);
-      }
-    } finally {
-      this.#restoring = false;
-    }
+    restoreSessionState(this.#restoreDeps());
   }
 
   /**
@@ -771,187 +749,33 @@ export class App {
     if (event.type === "usage") this.#resolveUsageWindow();
   }
 
-  /**
-   * 模型选择合并：宿主 `model/selection` 未带 `reasoningEffort` 时沿用本会话已选等级。
-   *
-   * 用途是「`/model` 切换后的回显不被冲掉」：面板提交时先落了带 effort 的选择，宿主随后
-   * 落的日志事件若省略 effort（= 跟随宿主默认），直接覆盖会把状态行的等级后缀洗掉。
-   * 只在 provider/model 同一目标时沿用；换了模型就该按新事件（跟随默认）显示。
-   */
+  /** 模型选择合并（`controller/restore.ts`）。 */
   #mergeModelSelection(
     event: Extract<DshEvent, { type: "model-selection" }>,
   ): Extract<DshEvent, { type: "model-selection" }> {
-    if (event.reasoningEffort !== undefined) return event;
-    const existing = this.#state.modelBySession[event.sessionId];
-    if (
-      existing === undefined ||
-      existing.provider !== event.provider ||
-      existing.model !== event.model ||
-      existing.reasoningEffort === undefined
-    ) {
-      return event;
-    }
-    return { ...event, reasoningEffort: existing.reasoningEffort };
+    return mergeModelSelection(this.#state, event);
   }
 
-  /**
-   * 状态行模型段刷新（provider/model[:effort]）：思考等级后缀要读宿主推理元数据（异步），
-   * 读不到时不给后缀（与旧代同口径：不臆造等级）。模型选择是显示事实，不写宿主设置。
-   */
+  /** 状态行模型段刷新（`controller/restore.ts`）。 */
   #applyModelDisplay(
     event: Extract<DshEvent, { type: "model-selection" }>,
   ): void {
-    const provider = event.provider;
-    const model = event.model;
-    if (provider === undefined || model === undefined) return;
-    const selection = {
-      provider,
-      model,
-      ...(typeof event.reasoningEffort === "string"
-        ? { reasoningEffort: event.reasoningEffort }
-        : {}),
-    };
-    const label = modelLabel(selection);
-    this.dispatch({ type: "status", status: { model: label } });
-    void readModelReasoning(this.#llm?.(), provider, model).then(
-      (reasoning) => {
-        if (this.#lifecycle.disposed) return;
-        // 迟到的回执不覆盖更新后的模型段（期间用户又切了模型）
-        if (this.#state.systemStatus.model !== label) return;
-        this.dispatch({
-          type: "status",
-          status: {
-            modelThinking: thinkingSuffix(reasoning, selection.reasoningEffort),
-          },
-        });
-      },
-    );
+    applyModelDisplay(this.#restoreDeps(), event);
   }
 
-  /**
-   * 会话切换时清掉**不属于新会话**的显示事实（模型段与思考后缀是全局字段，
-   * 其余 goal/todo/模式/策略/预设都按 sessionId 隔离，无需清）。
-   * 清理后由 `#restoreSessionModel` 按新会话日志末态回填。
-   */
+  /** 会话切换时清掉不属于新会话的显示事实（`controller/restore.ts`）。 */
   #resetSessionDisplayFacts(): void {
-    this.dispatch({
-      type: "status",
-      status: { model: "—", modelThinking: undefined },
-    });
+    resetSessionDisplayFacts(this.#restoreDeps());
   }
 
-  /**
-   * 启动时会话状态回填（旧代 `restoreSessionState` 同口径）：**一次日志读取**折叠出
-   * model / 模式（plan / sandbox / permission）/ goal / todo / 审批策略的末条值。
-   * 读不到日志 → 模型回落宿主 `Agent.model.current()`，其余保持配置默认值。
-   */
+  /** 启动时会话状态回填（`controller/restore.ts`）。 */
   #restoreSessionModel(): void {
-    const sessionId = this.#state.activeSessionId;
-    const sessionQuery = asSessionQuery(this.#sessionQuery?.());
-    if (sessionId === null || sessionQuery === undefined) {
-      this.#applySessionModel();
-      return;
-    }
-    void readSessionBootState(sessionQuery, sessionId).then(
-      (boot) => {
-        if (this.#lifecycle.disposed) return;
-        if (this.#state.activeSessionId !== sessionId) return;
-        if (boot === undefined) {
-          this.#applySessionModel();
-          return;
-        }
-        if (boot.model !== undefined) {
-          this.applyEvent({
-            type: "model-selection",
-            sessionId,
-            ...boot.model,
-          });
-        } else {
-          this.#applySessionModel();
-        }
-        // 模式：plan / sandbox / permission 三类各自末条值
-        for (const [kind, value] of [
-          ["plan", boot.modes?.plan],
-          ["sandbox", boot.modes?.sandbox],
-          ["permission", boot.modes?.permission],
-        ] as const) {
-          if (value === undefined) continue;
-          this.applyEvent({ type: "mode", sessionId, kind, value });
-        }
-        if (boot.policy !== undefined) {
-          this.applyEvent({
-            type: "approval-policy",
-            sessionId,
-            policy: boot.policy,
-          });
-        }
-        if (boot.todos !== undefined) {
-          this.applyEvent({
-            type: "todo-write",
-            sessionId,
-            todos: [...boot.todos] as never,
-          });
-        }
-        if (boot.goal !== undefined) {
-          this.#restoreGoal(boot.goal);
-        }
-      },
-      () => this.#applySessionModel(),
-    );
+    restoreSessionModel(this.#restoreDeps());
   }
 
-  /** 启动回填 goal 快照（`replace` 走常规 goal-change；`clear` 走 clear 变体）。 */
-  #restoreGoal(goal: {
-    operation: "replace" | "clear";
-    raw: Record<string, unknown>;
-  }): void {
-    if (goal.operation === "clear") return;
-    const snapshot = goal.raw["goal"] ?? goal.raw["snapshot"];
-    if (snapshot === null || typeof snapshot !== "object") return;
-    const sessionId = this.#state.activeSessionId;
-    if (sessionId === null) return;
-    this.applyEvent({
-      type: "goal-change",
-      sessionId,
-      operation: "replace",
-      goal: snapshot as Record<string, unknown>,
-    } as never);
-  }
-
-  /**
-   * 启动时会话模型的显示初值（兜底）：宿主 `Agent.model.current()`（恢复的会话已有记录）。
-   * 只补空白占位（`—`），已有取值（日志回读或模型事件先到）不覆盖。
-   */
-  #applySessionModel(): void {
-    if (this.#state.systemStatus.model !== "—") return;
-    const selection = readAgentSelection(this.#agent);
-    if (selection === undefined) return;
-    this.#applyModelDisplay({
-      type: "model-selection",
-      sessionId: this.#state.activeSessionId ?? "",
-      provider: selection.provider,
-      model: selection.model,
-      ...(selection.reasoningEffort === undefined
-        ? {}
-        : { reasoningEffort: selection.reasoningEffort }),
-    });
-  }
-
-  /**
-   * 启动即恢复的历史重放（`-c` / `--resume`）：异步读既有消息 → 折历史行 → 重放成节缓存。
-   * 不阻塞首帧；读失败或会话已切走就丢弃（warn notice 由重放器给）。
-   */
+  /** 启动即恢复的历史重放（`controller/restore.ts`）。 */
   #replayResumedSession(): void {
-    void replayResumedSession({
-      sessionId: () => this.#state.activeSessionId,
-      title: () => this.#state.sessionTitle,
-      readMessages: (id) => this.#readHistoryMessages(id),
-      dispatch: (action) => this.dispatch(action),
-      replay: (rows) => this.#replayRows(rows),
-      notice: (text, tone) => this.#notice(text, tone),
-      isCurrent: (id) =>
-        !this.#lifecycle.disposed && this.#state.activeSessionId === id,
-    });
+    replayResumedSessionOf(this.#restoreDeps());
   }
 
   /** `$` 模式上屏：状态缓冲（`shell-lines`，旧路径与 /copy 用）与节缓存（kind="shell" 行）双写。 */
@@ -969,46 +793,14 @@ export class App {
     }
   }
 
-  /**
-   * 启动 / 切换恢复时补读会话标题（宿主 `sessionQuery.readTitle` 折叠 `session/title` 日志）。
-   *
-   * 标题栏真源仍是 `session/title` 事件：读到的值经同一事件链路回填，不另立状态字段；
-   * 读不到（无标题事件 / 服务缺失 / 会话已切走）就不动，保持占位。
-   */
+  /** 启动 / 切换恢复时补读会话标题（`controller/restore.ts`）。 */
   restoreSessionTitle(): void {
-    const sessionId = this.#state.activeSessionId;
-    const sessionQuery = asSessionQuery(this.#sessionQuery?.());
-    if (sessionId === null || sessionQuery === undefined) return;
-    void readHistoryTitle(sessionQuery, sessionId).then((title) => {
-      if (title === undefined) return;
-      if (this.#state.activeSessionId !== sessionId) return;
-      this.applyEvent({ type: "session-title", sessionId, title });
-    });
+    restoreSessionTitleOf(this.#restoreDeps());
   }
 
-  /** 上下文窗口解析（`llm.resolveModelInfo`，按 provider/model 缓存；失败静默保持只显绝对量）。 */
+  /** 上下文窗口解析（`controller/restore.ts`）。 */
   #resolveUsageWindow(): void {
-    const usage = this.#state.usage;
-    if (usage === undefined || usage.contextWindow !== undefined) return;
-    const selection = readAgentSelection(this.#agent);
-    if (selection === undefined) return;
-    const known = this.#windowCache.known(selection.provider, selection.model);
-    if (known !== undefined) {
-      this.dispatch({ type: "usage-window", window: known });
-      return;
-    }
-    if (this.#windowInflight) return;
-    this.#windowInflight = true;
-    void this.#windowCache
-      .resolve(selection.provider, selection.model)
-      .then((window) => {
-        this.#windowInflight = false;
-        if (window === undefined || this.#lifecycle.disposed) return;
-        const current = this.#state.usage;
-        if (current === undefined || current.contextWindow !== undefined)
-          return;
-        this.dispatch({ type: "usage-window", window });
-      });
+    resolveUsageWindow(this.#restoreDeps());
   }
 
   /** 宿主 `session/event`（`(session, event)` 两参）。 */
@@ -1521,6 +1313,32 @@ export class App {
   }
 
   /** 本地界面命令的副作用出口（`runtime/local-commands.ts` 用）。 */
+  /** 恢复层结构面（实现在 `controller/restore.ts`）。 */
+  #restoreDeps(): RestoreDeps {
+    return {
+      getState: () => this.#state,
+      dispatch: (action) => this.dispatch(action),
+      applyEvent: (event) => this.applyEvent(event),
+      notice: (text, tone) => this.#notice(text, tone),
+      setTheme: (id) => this.#renderer.setTheme(id),
+      sessionState: this.#sessionState,
+      setRestoring: (value) => {
+        this.#restoring = value;
+      },
+      disposed: () => this.#lifecycle.disposed,
+      sessionQuery: this.#sessionQuery,
+      llm: this.#llm,
+      agent: () => this.#agent,
+      windowCache: this.#windowCache,
+      windowInflight: () => this.#windowInflight,
+      setWindowInflight: (value) => {
+        this.#windowInflight = value;
+      },
+      readHistoryMessages: (id) => this.#readHistoryMessages(id),
+      replayRows: (rows) => this.#replayRows(rows),
+    };
+  }
+
   /** 生命周期结构面（实现在 `controller/lifecycle.ts`）。 */
   #lifecycleDeps(): LifecycleDeps {
     return {

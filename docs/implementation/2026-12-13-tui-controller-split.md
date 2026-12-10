@@ -1,7 +1,7 @@
 # TUI 控制器拆分（2026-12-13）
 
 > 接取条目：**TUI: 控制器 `src/app/index.ts` 体积与旧适配层清理**（旧适配层那一半已于 `bac4883b` 完成；本次做控制器拆分）
-> 状态：第一、二步完成；第三步（会话恢复）待做
+> 状态：三步全部完成（面板层 / 启动与退出 / 会话恢复）
 > 层：模块级（`TUI`）
 
 ## 1. 目标与判据
@@ -14,7 +14,7 @@
 | ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------- |
 | 1    | 面板层     | `#localCommandHost` / `#questionPanelHost` / `#modelPanelHost` / `#statusPanelHost` / `#panelPageRows` / `#pageStatus` / `#listPanelHost` / `#enterListRow` / `#listServiceAvailable` / `#loadPanelRows` / `#historyPanelHost` / `#readHistoryRecords` / `#readHistoryMessages` | `src/app/controller/panels.ts`    | ✓ 完成                                                                                         |
 | 2    | 启动与退出 | `#virtTick` / `#syncCommandCatalog` / `#cleanEmptySessions` / `#answerApproval` / `#closeApproval` / `#requestExit` / `#requestExitConfirm` / `#answerExitConfirm` / `#finishExit` / `#quitRestart`                                                                             | `src/app/controller/lifecycle.ts` | ✓ 完成（`#start` / `#stop` 留在控制器：直接接 renderer / frameLoop / 探针 / 定时器，属装配面） |
-| 3    | 会话恢复   | `#restoreSessionState` / `#restoreSessionModel` / `#restoreGoal` / `#applySessionModel` / `#replayResumedSession` / `#mergeModelSelection` / `#applyModelDisplay` / `#resetSessionDisplayFacts` / `#resolveUsageWindow`                                                         | `src/app/controller/restore.ts`   | 待做                                                                                           |
+| 3    | 会话恢复   | `#restoreSessionState` / `#restoreSessionModel` / `#restoreGoal` / `#applySessionModel` / `#replayResumedSession` / `#mergeModelSelection` / `#applyModelDisplay` / `#resetSessionDisplayFacts` / `#resolveUsageWindow` / `restoreSessionTitle`                                 | `src/app/controller/restore.ts`   | ✓ 完成                                                                                         |
 
 搬出机制：控制器构造一个 `PanelDeps` 结构面（服务惰读 + 状态读取 + dispatch / notice / 动作回调），新模块的工厂函数只经该结构面工作，不 import App。
 
@@ -36,18 +36,27 @@
 
 行数：`index.ts` 2263 → 2103（再 −160），新增 `lifecycle.ts` 298。
 
+## 3.2 第三步实现记录
+
+1. 新增 `src/app/controller/restore.ts`（308 行）：`RestoreDeps` 结构面 + 11 个导出函数（快照回填、模型选择合并、模型段显示刷新、会话显示事实清理、启动状态回填、goal 快照回填、模型兜底、历史重放、标题补读、上下文窗口解析）。
+2. 事件一律回灌控制器 `applyEvent`（保持单一入口，不绕过 bridge）；`mergeModelSelection` 做成纯函数（只读 `AppState`）。
+3. 控制器加 `#restoreDeps()`；10 个方法改委托，`#restoreGoal` / `#applySessionModel` 只剩内部调用而随逻辑搬走。
+
+行数：`index.ts` 2103 → 1918（第三步 −185；三步累计 2602 → 1918，−684），三个新模块共 1185 行（含结构面定义）。
+
 ## 4. 测试与证据
 
-| 编号 | 命令                      | 结果                                                                                                                                     |
-| ---- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | `pnpm -C TUI run check`   | ✓ 无残留引用                                                                                                                             |
-| 2    | `pnpm -C TUI run test`    | ✓ 1116 例全过（两步各自复跑）                                                                                                            |
-| 3    | `pnpm run build` / `test` | ✓ 21 包 / 各包全绿                                                                                                                       |
-| 4    | `pnpm run check:docs`     | ✓ 97 篇 / 639 个 .ts，0 错 0 警                                                                                                          |
-| 5    | 真机（第一步）            | ✓ 首帧正常、`/jobs` 面板打开、一轮对话正常                                                                                               |
-| 6    | 真机（第二步）            | ✓ 首帧正常；连按两次 Ctrl+C 后提示行出现「再按一次 Ctrl+C 退出」并弹出退出确认面板（键位 `[↑/↓]选项 · [Esc]取消`），`Esc` 取消后留在 TUI |
+| 编号 | 命令                      | 结果                                                                                   |
+| ---- | ------------------------- | -------------------------------------------------------------------------------------- |
+| 1    | `pnpm -C TUI run check`   | ✓ 三步各一次通过（无残留引用）                                                         |
+| 2    | `pnpm -C TUI run test`    | ✓ 1116 例全过（三步各自复跑）                                                          |
+| 3    | `pnpm run build` / `test` | ✓ 21 包 / 各包全绿                                                                     |
+| 4    | `pnpm run check:docs`     | ✓ 97 篇 / 640 个 .ts，0 错 0 警                                                        |
+| 5    | 真机（第一步）            | ✓ 首帧正常、`/jobs` 面板打开、一轮对话正常                                             |
+| 6    | 真机（第二步）            | ✓ 连按两次 Ctrl+C 出现「再按一次 Ctrl+C 退出」并弹出退出确认面板，`Esc` 取消后留在 TUI |
+| 7    | 真机（第三步）            | ✓ `-c` 恢复：状态行模型段直接回填 `tg/ds41f:low`、标题回填、既有消息重放进回合区       |
 
 ## 5. 遗留
 
-1. 第三步（会话恢复 280 行）待做：`#restoreSessionState` / `#restoreSessionModel` / `#restoreGoal` / `#applySessionModel` / `#replayResumedSession` / `#mergeModelSelection` / `#applyModelDisplay` / `#resetSessionDisplayFacts` / `#resolveUsageWindow` 要读写 `#state` 与渲染尺寸，结构面仍需再定。
-2. `#start` / `#stop` / `#runHostCommand` / 两个 deps 构造器留在控制器，属装配面。
+1. 控制器剩下的装配面：构造函数与字段、`#start` / `#stop`、`#runHostCommand`、三个 deps 构造器、按键与提交入口、会话切换与新建、命令动作组，约 1900 行；后续可再拆「命令动作」与「会话切换」两块。
+2. 恢复重放会把注入过的 `system-reminder` 原文一并上屏（改动前同口径，本次未动）。
