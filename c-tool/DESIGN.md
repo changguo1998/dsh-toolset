@@ -73,6 +73,7 @@ apply
 5. 影子注册失败仍纳管（`managed` 里保留），未揭示先拒绝，宁多拦不绕过门禁。
 6. 撤销影子与静态移出即恢复原状：`dispose()` 逐个调用登记返回值，移除收编条目与 `managed` 集合；`schemas()` 与接管前逐名一致。
 7. 提示：`scope: "all"` 尚未实现，配置命中时只告警一次并按 `root` 处理（PLAN 第 5 节第 6 条）。
+8. 缺省名单沿用旧代（`main` 的 `tool-consult`）：`initialTools` 12 个（`bash` / `read` / `glob` / `grep` / `ask_user_question` / `skill` / `write` / `edit` / `read_image` / `job_output` / `job_list` / `job_kill`）；`plainWhenTools` 6 个（`web_search` / `web_fetch` / `team_task_*` 四件）。显式配置整体替换缺省，不做并集；宿主 `when` 只当适配其它环境，本部署恒真。
 
 ## 5. 冻结与被拒登记
 

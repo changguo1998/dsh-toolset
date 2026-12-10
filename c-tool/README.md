@@ -25,13 +25,19 @@ DSH（DeepSeek Harness）进程内插件：工具注册与咨询 —— 统一�
 
 profile 的 `cordis.patch.yml` 在本条目 `c-tool` 下追加 `config`：
 
-| 编号 | 键                 | 缺省     | 说明                                                     |
-| ---- | ------------------ | -------- | -------------------------------------------------------- |
-| 1    | `enabled`          | `true`   | 总开关                                                   |
-| 2    | `scope`            | `"root"` | 管理范围；`all` 尚未实现（命中时告警一次并按 `root`）    |
-| 3    | `initialTools`     | `[]`     | 初始工具通配名单（fnmatch 的 `*` / `?`），未命中模式告警 |
-| 4    | `allowedWhenTools` | `[]`     | 条件工具白名单：命中者保留宿主原样，其余一次性静态移出   |
-| 5    | `plainWhenTools`   | `[]`     | 条件豁免名单：命中者按普通工具处理（收短并揭示）         |
+| 编号 | 键                 | 缺省       | 说明                                                                 |
+| ---- | ------------------ | ---------- | -------------------------------------------------------------------- |
+| 1    | `enabled`          | `true`     | 总开关                                                               |
+| 2    | `scope`            | `"root"`   | 管理范围；`all` 尚未实现（命中时告警一次并按 `root`）                |
+| 3    | `initialTools`     | 旧代 12 个 | 初始工具通配名单（fnmatch 的 `*` / `?`），未命中模式告警；缺省见下文 |
+| 4    | `allowedWhenTools` | `[]`       | 条件工具白名单：命中者保留宿主原样，其余一次性静态移出               |
+| 5    | `plainWhenTools`   | 6 个       | 条件豁免名单：命中者按普通工具处理（收短并揭示）；缺省见下文         |
+
+缺省名单沿用旧代（`main` 的 `tool-consult`）口径，代码里是 `config.ts` 的 `DEFAULT_INITIAL_TOOLS` / `DEFAULT_PLAIN_WHEN_TOOLS`，bundle 的 `cordis.patch.yml` 也显式列了一遍：
+
+1. `initialTools`（12）：`bash` / `read` / `glob` / `grep` / `ask_user_question` / `skill` / `write` / `edit` / `read_image` / `job_output` / `job_list` / `job_kill`。
+2. `plainWhenTools`（6）：`web_search` / `web_fetch` / `team_task_create` / `team_task_list` / `team_task_get` / `team_task_update`。
+3. 显式给任一名单即整体替换缺省（不做并集）；宿主没挂的工具名只会触发一次「未命中」告警。
 
 ## 依赖与降级
 

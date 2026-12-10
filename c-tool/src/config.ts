@@ -30,17 +30,42 @@ export interface ResolvedConfig {
 }
 
 /**
- * 缺省初始集为空: 新代的初始工具以登记声明 `initial: true` 为准, 配置里的通配名单
- * 只作补充（PLAN 第 4 节第 5 条）。缺省为空时模型首屏只见短说明, 经 `c_tool_query`
- * 揭示后调用, 这正是本包的接管口径。
+ * 缺省初始集：沿用旧代（`main` 的 `tool-consult`）口径的 12 个常用工具，保留完整定义。
+ *
+ * 登记声明 `initial: true` 的工具一律也是初始工具（本名单只作补充）；未命中的模式告警一次。
  */
-export const DEFAULT_INITIAL_TOOLS: readonly string[] = [];
+export const DEFAULT_INITIAL_TOOLS: readonly string[] = [
+  "bash",
+  "read",
+  "glob",
+  "grep",
+  "ask_user_question",
+  "skill",
+  "write",
+  "edit",
+  "read_image",
+  "job_output",
+  "job_list",
+  "job_kill",
+];
 
 /** 缺省条件工具白名单为空（白名单外的条件工具一次性静态移出）。 */
 export const DEFAULT_ALLOWED_WHEN_TOOLS: readonly string[] = [];
 
-/** 缺省条件豁免名单为空。 */
-export const DEFAULT_PLAIN_WHEN_TOOLS: readonly string[] = [];
+/**
+ * 缺省条件豁免名单：带 `when` 也不当条件工具，按普通工具对待（非初始走短说明 + 揭示）。
+ *
+ * 沿用旧代口径：`web_search` / `web_fetch`（宿主 `when` 为 provider 就绪）与
+ * `team_task_*`（`when` 为 Team mode，默认开启不关闭）—— 宿主 `when` 只是适配其它环境。
+ */
+export const DEFAULT_PLAIN_WHEN_TOOLS: readonly string[] = [
+  "web_search",
+  "web_fetch",
+  "team_task_create",
+  "team_task_list",
+  "team_task_get",
+  "team_task_update",
+];
 
 /** 非空字符串列表: 非法项剔掉并记一条 notice。 */
 function nameList(
