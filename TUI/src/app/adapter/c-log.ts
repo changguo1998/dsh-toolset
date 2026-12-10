@@ -142,10 +142,7 @@ export function readShellLog(options: {
   };
   readOne(rotated);
   readOne(path);
-  const note =
-    blocks.length === 0
-      ? "无 $ 命令记录（会话目录下没有 shell.log）"
-      : undefined;
+  const note = blocks.length === 0 ? "会话目录下没有 shell.log" : undefined;
   return {
     ok: true,
     blocks,

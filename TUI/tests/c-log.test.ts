@@ -315,6 +315,21 @@ test("executeCLog：shell 来源按会话目录读取并按 since / limit 截取
   assert.doesNotMatch(receipt.text, /echo mid/);
 });
 
+test("executeCLog：shell 无记录时文案不重复", async () => {
+  const { root } = makeSessionRoot();
+  const receipt = await executeCLog(
+    { source: "shell" },
+    { sessionId: SESSION_ID },
+    { sessionRoots: () => [root] },
+  );
+  assert.equal(receipt.ok, true);
+  assert.equal(receipt.count, 0);
+  assert.equal(
+    receipt.text,
+    `会话 ${SESSION_ID}: 无 $ 命令记录（会话目录下没有 shell.log）`,
+  );
+});
+
 test("executeCLog：notice 来源经 sessionQuery 读取并渲染原文", async () => {
   const service = <T>(name: string): T | undefined => {
     if (name !== "sessionQuery") return undefined;
