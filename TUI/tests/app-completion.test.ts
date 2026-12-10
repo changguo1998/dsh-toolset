@@ -118,6 +118,67 @@ test("候选来源合并：cCommand.completions 投影进 registryCommands 并�
   app.dispose({ exit: false });
 });
 
+test("候选来源合并：宿主命令表 list 的原生命令并入 registryCommands 与补全", () => {
+  const ccommand = fakeCCommand();
+  const commands = {
+    read: () => ({
+      execute: () => undefined,
+      list: () => [
+        { name: "compact", description: "Compact older conversation history" },
+        { name: "model", description: "宿主同名项" },
+      ],
+    }),
+  };
+  const { app, press } = createTestApp({
+    cCommand: ccommand.read,
+    commands: commands.read,
+  });
+  const described = new Map(
+    app.state.registryCommands.map((item) => [item.name, item.desc]),
+  );
+  assert.deepEqual([...described.keys()].sort(), [
+    "compact",
+    "memory",
+    "model",
+  ]);
+  assert.equal(
+    described.get("compact"),
+    "Compact older conversation history",
+    "宿主原生命令带宿主描述进目录",
+  );
+  assert.equal(described.get("model"), "切换模型", "同名只留先到的插件项");
+  typeLine(press, "/com");
+  const completion = app.state.completion;
+  assert.equal(completion?.kind, "command");
+  const names =
+    completion?.kind === "command"
+      ? completion.items.map((item) => item.name)
+      : [];
+  assert.ok(names.includes("compact"), "补全候选里能看到 /compact");
+  app.dispose({ exit: false });
+});
+
+test("候选来源合并：宿主命令表 list 抛错只告警，插件目录照常生效", () => {
+  const ccommand = fakeCCommand();
+  const commands = {
+    read: () => ({
+      execute: () => undefined,
+      list: () => {
+        throw new Error("list boom");
+      },
+    }),
+  };
+  const { app } = createTestApp({
+    cCommand: ccommand.read,
+    commands: commands.read,
+  });
+  assert.deepEqual(app.state.registryCommands.map((item) => item.name).sort(), [
+    "memory",
+    "model",
+  ]);
+  app.dispose({ exit: false });
+});
+
 test("`@` 提及：服务挂载时按活动 token 去抖取候选并回填", async () => {
   const files = fakeFileReferences();
   const { app, press } = createTestApp({

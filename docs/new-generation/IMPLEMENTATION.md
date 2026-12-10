@@ -932,7 +932,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   4. cache 段: 取 `assistant/message` 的 `usage`, 口径 `ctx = input + cacheRead`、`cache% = cacheRead / (input + cacheRead)`, 分母 0 给 `n/a`; 窗口上限取 `llm.resolveModelInfo` 并按 `provider/model` 缓存。原定的「请求前上下文快照估算」未采用。
   5. 标题: 未注册宿主标题 provider, 改用宿主 `sessionTitle.rename(live Session, title)` 写路径与 `session/title` 事件链路刷新, 官方 `session-title-all-prompts-llm` 保持启用; `/rename` 是唯一入口。
   6. 用量统计: `/stats` 双口径(最近一次调用与本会话累计), 取自 `usage` 事件求和, 上下文 = `input + cacheRead`; 原定的「折叠会话日志产出 token 分桶」未采用。
-  7. 命令面: 36 条界面命令本地处理; 自 2026-12-12 起不再登记进 `cCommand`(按旧代口径只读宿主命令目录, 供 `/help` 与补全第二来源); 其余 slash 行交宿主命令表, 宿主侧未命中即 fail-close 提示未知命令, 不再把该行当用户消息发给模型。未接的 9 条见「接口」小节。
+  7. 命令面: 36 条界面命令本地处理; 自 2026-12-12 起不再登记进 `cCommand`(按旧代口径只读宿主命令目录, 供 `/help` 与补全第二来源); 命令目录按 `cCommand.completions()` 与宿主 `commands.list(undefined)` 两来源合并(2026-12-10 补: 宿主原生命令 `/compact` / `/feedback` / `/goal` 不经 `cCommand`, 未并时两处都看不到); 其余 slash 行交宿主命令表, 宿主侧未命中即 fail-close 提示未知命令, 不再把该行当用户消息发给模型。未接的 9 条见「接口」小节。
   8. 状态恢复: 模型按「宿主日志 `model/selection` → `Agent.model.current()` 兜底」恢复; 显示开关(主题、状态列显隐、下半区、符号统一)落 `<会话目录>/tui-state.json`, 400ms 合并写, 切换会话与 `dispose` 前 flush。
   9. 只读回读: `c_log` 已实现(见「接口」小节模型一行)——shell 读会话目录 `shell.log` 与 `.1` 轮转副本, notice 走宿主读取链(live `sessions.get` → `readSession` → `readSurface`)抽 `source.form='notice'` 消息, 不直读 zstd 日志; `$` 模式仍把命令与输出写 `shell.log`(1 MiB 轮转 `.1`), notice 给路径与行区间。
   10. 服务数据面只读: 已接 `cFlow`(任务树与阶段)、`cBoundary` / `cConstrain` / `cGuide`(守卫面板与观察者)、`cMemory`(记忆面板)、`cSync`(会话别名)、`cCommand`(命令登记与补全)、宿主 `jobs`、`subagents`、`llm`、`agentDefaultModel`、`approval`、`permissionPresets`、`sessionQuery`、`sessions`、`sessionTitle`、`fileReferences`; 仅登记 cBoundary 观察者与命令, 其余只读。

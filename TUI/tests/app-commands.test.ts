@@ -48,8 +48,11 @@ function fakeCCommand(): {
   };
 }
 
-/** 假宿主命令表：记录调用并按给定回执返回。 */
-function fakeCommands(handler: (line: string) => unknown): {
+/** 假宿主命令表：记录调用并按给定回执返回；给了 `list` 就带命令目录（全局视图）。 */
+function fakeCommands(
+  handler: (line: string) => unknown,
+  list?: readonly { name: string; description?: string }[],
+): {
   read: () => unknown;
   lines: string[];
 } {
@@ -61,6 +64,7 @@ function fakeCommands(handler: (line: string) => unknown): {
         lines.push(line);
         return Promise.resolve(handler(line));
       },
+      ...(list === undefined ? {} : { list: () => list }),
     }),
   };
 }
@@ -89,6 +93,31 @@ test("/help：cCommand 的宿主命令候选也列进命令表", async () => {
   await flush();
   await settle();
   assert.ok(contentText().includes("/model"), "宿主登记的命令也在 /help 里");
+  app.dispose({ exit: false });
+});
+
+test("/help：宿主命令表的原生命令也列进命令表", async () => {
+  const commands = fakeCommands(
+    () => ({ kind: "success", text: "ok" }),
+    [{ name: "compact", description: "Compact older conversation history" }],
+  );
+  const { app, press, contentText, flush } = createTestApp({
+    commands: commands.read,
+  });
+  typeLine(press, "/help");
+  press("enter");
+  await flush();
+  await settle();
+  const content = contentText();
+  assert.ok(content.includes("/compact"), "宿主原生命令列进 /help");
+  assert.ok(
+    content.includes("Compact older conversation history"),
+    "描述沿用宿主 descriptor",
+  );
+  assert.ok(
+    content.includes("本地命令、插件命令与宿主命令："),
+    "段标题标明三个来源",
+  );
   app.dispose({ exit: false });
 });
 

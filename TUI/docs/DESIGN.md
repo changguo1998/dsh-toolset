@@ -44,7 +44,7 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 - 36 条本地界面命令（含 `cls` / `exit` / `thinking` / `usage` / `context` 五个别名）在 `runtime/local-commands.ts` 实现；命令目录是 `/help` 与补全的单一来源，**不登记**进 `cCommand`（2026-12-12 裁定，宿主命令表只读）。
 - slash 行三段路由：本地目录 → 宿主命令表 → **fail-close**（未知命令只给提示，绝不把 slash 行当用户消息发给模型）。
 - 本地命令与宿主同名时保留宿主命令（`c-command` 侧告警 `host-name-conflict`）。
-- 补全候选来自 `cCommand.completions()` 投影；`@` 文件提及走宿主 `fileReferences`（60ms 去抖 + 在途取消），服务缺失即整特性关闭。
+- 补全候选来自命令目录：`cCommand.completions()` 投影（本仓插件登记）与宿主 `commands.list(undefined)` 全局视图（宿主原生命令 `/compact` / `/feedback` / `/goal`，不经 `cCommand`）按序合并，同名只留先到者；本地界面命令在两侧都优先；`@` 文件提及走宿主 `fileReferences`（60ms 去抖 + 在途取消），服务缺失即整特性关闭。
 
 ### 4.1 模型面工具 `c_log`
 

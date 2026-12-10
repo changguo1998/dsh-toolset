@@ -35,8 +35,10 @@ export interface LifecycleDeps {
   readonly sessionQuery: (() => unknown) | undefined;
   /** `sessions` 服务惰读（live 会话判定）。 */
   readonly sessions: (() => unknown) | undefined;
-  /** `cCommand` 服务惰读（命令目录）。 */
+  /** `cCommand` 服务惰读（本仓插件登记的命令目录）。 */
   readonly cCommand: (() => unknown) | undefined;
+  /** 宿主命令表 `commands` 惰读（宿主原生命令目录；slash 行派发也用同一个）。 */
+  readonly commands: (() => unknown) | undefined;
   readonly approval: {
     approve(id: string, allow: boolean): void;
     cancel(id: string): void;
@@ -74,12 +76,43 @@ export function virtTick(deps: LifecycleDeps): void {
 }
 
 /**
- * 宿主命令目录 → `state.registryCommands`（补全候选的宿主侧来源，`/help` 也用）。
+ * 命令目录 → `state.registryCommands`（补全候选与 `/help` 的共同来源）。
  *
- * 取 `cCommand.completions()` 的顶层投影（`name` + `description`）：本代不再自己维护全量命令清单，
- * 各插件登记什么就补什么。服务缺失 / 形状不符时告警一次并留空（本地命令仍可补全）。
+ * 按序合并两个来源：①本仓插件登记的 `cCommand.completions()` 顶层投影；②宿主命令表的
+ * `commands.list(undefined)` 全局视图——宿主原生命令（`/compact` / `/feedback` / `/goal`）
+ * 不经 `cCommand` 登记，只能从这里取。同名只留先到者；本地界面命令在 `LOCAL_COMMANDS`，
+ * 由 `/help` 与补全侧再并入并优先。单个来源缺失 / 形状不符只告警，另一来源照常生效。
  */
 export function syncCommandCatalog(deps: LifecycleDeps): void {
+  const commands: CommandCandidate[] = [];
+  const seen = new Set<string>();
+  collectPluginCommands(deps, commands, seen);
+  collectHostCommands(deps, commands, seen);
+  if (commands.length === 0) return;
+  deps.dispatch({ type: "command-catalog", commands });
+}
+
+/** 追加一条候选（同名只留先到者；名字为空或形状不符跳过）。 */
+function pushCandidate(
+  out: CommandCandidate[],
+  seen: Set<string>,
+  node: unknown,
+): void {
+  if (node === null || typeof node !== "object") return;
+  const record = node as Record<string, unknown>;
+  const name = record["name"];
+  if (typeof name !== "string" || name === "" || seen.has(name)) return;
+  const description = record["description"];
+  seen.add(name);
+  out.push({ name, desc: typeof description === "string" ? description : "" });
+}
+
+/** 本仓插件登记的命令（`cCommand.completions()` 顶层投影）。 */
+function collectPluginCommands(
+  deps: LifecycleDeps,
+  out: CommandCandidate[],
+  seen: Set<string>,
+): void {
   const service = deps.cCommand?.() as
     { completions?: (prefix?: string) => unknown } | undefined;
   if (service === undefined || typeof service.completions !== "function") {
@@ -91,7 +124,7 @@ export function syncCommandCatalog(deps: LifecycleDeps): void {
   } catch (error) {
     deps.warnOnce(
       "catalog-failed",
-      `命令目录读取失败（补全只留本地命令）：${String(error instanceof Error ? error.message : error)}`,
+      `插件命令目录读取失败（补全只留宿主与本地命令）：${String(error instanceof Error ? error.message : error)}`,
     );
     return;
   }
@@ -99,19 +132,33 @@ export function syncCommandCatalog(deps: LifecycleDeps): void {
     deps.warnOnce("catalog-shape", "cCommand.completions() 回执不是数组，忽略");
     return;
   }
-  const commands: CommandCandidate[] = [];
-  for (const node of nodes) {
-    if (node === null || typeof node !== "object") continue;
-    const record = node as Record<string, unknown>;
-    const name = record["name"];
-    const description = record["description"];
-    if (typeof name !== "string" || name === "") continue;
-    commands.push({
-      name,
-      desc: typeof description === "string" ? description : "",
-    });
+  for (const node of nodes) pushCandidate(out, seen, node);
+}
+
+/** 宿主命令表的全局视图（`commands.list(undefined)` → `CommandDescriptor[]`）。 */
+function collectHostCommands(
+  deps: LifecycleDeps,
+  out: CommandCandidate[],
+  seen: Set<string>,
+): void {
+  const service = deps.commands?.() as
+    { list?: (agent?: unknown) => unknown } | undefined;
+  if (service === undefined || typeof service.list !== "function") return;
+  let listed: unknown;
+  try {
+    listed = service.list(undefined);
+  } catch (error) {
+    deps.warnOnce(
+      "catalog-host-failed",
+      `宿主命令目录读取失败（补全只留插件与本地命令）：${String(error instanceof Error ? error.message : error)}`,
+    );
+    return;
   }
-  deps.dispatch({ type: "command-catalog", commands });
+  if (!Array.isArray(listed)) {
+    deps.warnOnce("catalog-host-shape", "commands.list() 回执不是数组，忽略");
+    return;
+  }
+  for (const item of listed) pushCandidate(out, seen, item);
 }
 
 /**

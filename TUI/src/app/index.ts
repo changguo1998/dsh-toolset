@@ -1352,6 +1352,7 @@ export class App {
       sessionQuery: this.#sessionQuery,
       sessions: this.#sessions,
       cCommand: this.#cCommand,
+      commands: this.#commands,
       approval: {
         approve: (id, allow) => this.#approval.approve(id, allow),
         cancel: (id) => this.#approval.cancel(id),

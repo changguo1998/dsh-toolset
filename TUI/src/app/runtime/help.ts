@@ -1,8 +1,9 @@
 // TUI/src/app/runtime/help.ts — `/help` 文案（命令表 + 键位表，纯函数）
 //
 // 排版交给 `layout/help.ts` 的双列档位（命令列定宽、描述列独立落档、续行悬挂缩进），
-// 本文件只决定「列什么」。命令段 = 本地界面命令目录（`commands.ts` 的单一来源）+ 宿主命令候选
-// （`cCommand.completions()` 投影后落在 `state.registryCommands`），两者合并后按命令名字母序排。
+// 本文件只决定「列什么」。命令段 = 本地界面命令目录（`commands.ts` 的单一来源）+ 命令目录
+// （`cCommand.completions()` 与宿主 `commands.list()` 的合并投影，落在 `state.registryCommands`），
+// 两者合并后按命令名字母序排。
 // 键位段按**本代真实绑定**列（`runtime/keys.ts`），不搬旧代的、尚未接上的键。
 
 import { type CommandCandidate, LOCAL_COMMANDS } from "../commands.ts";
@@ -59,10 +60,10 @@ export function buildHelpLines(
   return [
     { text: "按键：", noCompact: true },
     ...helpTableLines(HELP_KEY_ROWS),
-    { text: "本地命令与插件命令：", noCompact: true },
+    { text: "本地命令、插件命令与宿主命令：", noCompact: true },
     ...helpTableLines(helpCommandRows(hostCommands)),
     {
-      text: "其余 /name 交宿主命令表执行；两侧都未命中时提示未知命令（该行不会发给模型）。",
+      text: "未列出的 /name 仍交宿主命令表执行；两侧都未命中时提示未知命令（该行不会发给模型）。",
       noCompact: true,
     },
   ];
