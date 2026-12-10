@@ -1,6 +1,6 @@
 {
   "name": "@dsh-toolset/c-parse",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "DSH（DeepSeek Harness）进程内集成插件：解析底座（tree-sitter）——语言识别、规范化结构（符号树 / 节树 / 命令行）、调用点与引用点提取",
   "type": "module",

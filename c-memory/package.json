@@ -1,6 +1,6 @@
 {
   "name": "@dsh-toolset/c-memory",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "DSH（DeepSeek Harness）进程内集成插件：多级记忆 —— G / P / S 三级落盘（SQLite，重启不丢）加 C 级保持位（进程内，跨压缩、跨轮）",
   "type": "module",

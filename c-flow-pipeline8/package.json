@@ -1,6 +1,6 @@
 {
   "name": "@dsh-toolset/c-flow-pipeline8",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "DSH（DeepSeek Harness）进程内集成插件：八段固定模式（目标-调研-决策-规划-任务-执行-验收-收尾，模式名 pipeline8）的注册与入口，只声明阶段表与说明",
   "type": "module",

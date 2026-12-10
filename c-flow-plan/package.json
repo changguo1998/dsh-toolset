@@ -1,6 +1,6 @@
 {
   "name": "@dsh-toolset/c-flow-plan",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "DSH（DeepSeek Harness）进程内集成插件：三段固定模式（规划-执行-验收，模式名 plan）的注册与入口，只声明阶段表与说明",
   "type": "module",

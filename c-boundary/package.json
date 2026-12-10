@@ -1,6 +1,6 @@
 {
   "name": "@dsh-toolset/c-boundary",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "DSH（DeepSeek Harness）进程内集成插件：边界 —— 订阅工具调用与执行链三步，按 callId 汇聚上下文喂给判别者与观察者，并按时机转交判定",
   "type": "module",

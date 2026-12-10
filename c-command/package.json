@@ -1,6 +1,6 @@
 {
   "name": "@dsh-toolset/c-command",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "DSH（DeepSeek Harness）进程内集成插件：命令注册 —— 命令结构声明（多级子命令 + 参数 schema + 校验）与解析 / 匹配 / 校验 / 路由，词法经 c-parse",
   "type": "module",

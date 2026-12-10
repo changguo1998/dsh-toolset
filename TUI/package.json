@@ -1,6 +1,6 @@
 {
   "name": "@dsh-toolset/tui",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "DSH（DeepSeek Harness）进程内集成终端界面包",
   "type": "module",

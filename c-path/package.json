@@ -1,6 +1,6 @@
 {
   "name": "@dsh-toolset/c-path",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "DSH（DeepSeek Harness）进程内集成插件：会话目录 —— 复刻宿主目录编码，按会话 id 取 header.cwd 推导目录，ensure 是唯一写盘入口",
   "type": "module",

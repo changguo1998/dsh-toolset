@@ -1,6 +1,6 @@
 {
   "name": "@dsh-toolset/c-file",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "DSH（DeepSeek Harness）进程内集成插件：文件只读查询 —— 结构（符号树 / 节树 / 两层大纲）、搜索（文本逐行与结构节点两路）与引用查询（入边与传递闭包），语言与格式交给 c-parse 判定",
   "type": "module",

@@ -1,6 +1,6 @@
 {
   "name": "@dsh-toolset/c-guide",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "DSH（DeepSeek Harness）进程内集成插件：注入引导 —— 对会话节点文本做字符串匹配，命中即按投递方式注入配置内容，频率控制与去重归本包",
   "type": "module",

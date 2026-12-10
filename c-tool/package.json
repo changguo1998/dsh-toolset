@@ -1,6 +1,6 @@
 {
   "name": "@dsh-toolset/c-tool",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "DSH（DeepSeek Harness）进程内集成插件：工具注册与咨询 —— 统一登记入口（短说明加宽松占位呈现、全文与完整 schema 进 catalog）加 c_tool_query 按需揭示，会话期工具表冻结",
   "type": "module",

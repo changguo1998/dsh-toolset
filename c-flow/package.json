@@ -1,6 +1,6 @@
 {
   "name": "@dsh-toolset/c-flow",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "DSH（DeepSeek Harness）进程内集成插件：流程控制 —— 任务树（目标 / 执行规划 / 验收命令 / 验收标准 / 执行后端）+ 自动验收 + 变更日志 + 回滚，固定模式经服务面注册",
   "type": "module",

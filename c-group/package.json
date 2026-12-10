@@ -1,6 +1,6 @@
 {
   "name": "@dsh-toolset/c-group",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "DSH（DeepSeek Harness）进程内集成插件：多智仆编组与回报结算（单工具 `c_group`）",
   "type": "module",
