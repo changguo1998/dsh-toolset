@@ -72,11 +72,7 @@ import {
   type Submitter,
 } from "./adapter/host-session.ts";
 import {
-  asAgentsFace,
-  createAgentSession,
   disposeHandle,
-  newSessionId,
-  resumeAgentSession,
   type AgentSessionHandle,
 } from "./adapter/host-agents.ts";
 import type {
@@ -120,6 +116,11 @@ import {
   restoreSessionTitle as restoreSessionTitleOf,
   type RestoreDeps,
 } from "./controller/restore.ts";
+import {
+  createHostSession,
+  resumeHostSession,
+  type SessionSwitchDeps,
+} from "./controller/session-switch.ts";
 import { appendShellRecord } from "./adapter/shell-log.ts";
 import { frameGeometry } from "./layout/geometry.ts";
 import { modelLabel } from "./layout/status-line.ts";
@@ -1366,6 +1367,33 @@ export class App {
     };
   }
 
+  /** 会话切换结构面（实现在 `controller/session-switch.ts`）。 */
+  #sessionSwitchDeps(): SessionSwitchDeps {
+    return {
+      agents: this.#agents,
+      agentOptions: this.#agentOptions,
+      now: () => this.#now(),
+      handle: () => this.#handle,
+      setHandle: (handle) => {
+        this.#handle = handle;
+      },
+      adopt: (handle) => {
+        this.#handle = handle;
+        this.#agent = handle.agent;
+        this.#submitter = createSubmitter(handle.agent);
+        this.#normalizer.setActiveSession();
+        return asAgentLike(handle.agent)?.session.id;
+      },
+      setSubmitter: (submitter) => {
+        this.#submitter = submitter;
+      },
+      normalizer: this.#normalizer,
+      setAgent: (agent) => {
+        this.#agent = agent;
+      },
+    };
+  }
+
   /** 面板宿主出口（实现在 `controller/panels.ts`；本类只提供结构面）。 */
   #panelDeps(): PanelDeps {
     return {
@@ -1512,48 +1540,14 @@ export class App {
     this.dispatch({ type: "pipeline-state", pipeline });
   }
 
-  /** 采纳一个新 agent 句柄（切换 / 新建共用）：换提交通道、丢旧会话的事件作用域。 */
-  #adoptHandle(handle: AgentSessionHandle): string | undefined {
-    this.#handle = handle;
-    this.#agent = handle.agent;
-    this.#submitter = createSubmitter(handle.agent);
-    this.#normalizer.setActiveSession();
-    return asAgentLike(handle.agent)?.session.id;
-  }
-
-  /** 切到持久化会话：先释放旧句柄（旧会话不再活跃），再 `agents.resume`。 */
+  /** 切到持久化会话（`controller/session-switch.ts`）。 */
   async #resumeHostSession(id: string): Promise<void> {
-    const agents = asAgentsFace(this.#agents?.());
-    if (agents === undefined) throw new Error("agents 服务不可用");
-    await disposeHandle(this.#handle);
-    this.#handle = undefined;
-    const handle = await resumeAgentSession({
-      agents,
-      sessionId: id,
-      ...(this.#agentOptions === undefined
-        ? {}
-        : { agentOptions: this.#agentOptions }),
-    });
-    this.#adoptHandle(handle);
+    await resumeHostSession(this.#sessionSwitchDeps(), id);
   }
 
-  /** 新建会话：先释放旧句柄，再 `agents.create`（旧会话已持久化，可经 /session 切回）。 */
+  /** 新建会话（`controller/session-switch.ts`）。 */
   async #createHostSession(): Promise<{ id: string }> {
-    const agents = asAgentsFace(this.#agents?.());
-    if (agents === undefined) throw new Error("agents 服务不可用");
-    await disposeHandle(this.#handle);
-    this.#handle = undefined;
-    const sessionId = newSessionId(this.#now());
-    const handle = await createAgentSession({
-      agents,
-      sessionId,
-      cwd: process.cwd(),
-      ...(this.#agentOptions === undefined
-        ? {}
-        : { agentOptions: this.#agentOptions }),
-    });
-    const adopted = this.#adoptHandle(handle);
-    return { id: adopted ?? sessionId };
+    return createHostSession(this.#sessionSwitchDeps());
   }
 
   /** `/copy`：最后一条模型回复经 OSC52 写入系统剪贴板（ANSI 已剥离） */

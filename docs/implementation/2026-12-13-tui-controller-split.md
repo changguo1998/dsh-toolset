@@ -18,6 +18,8 @@
 
 搬出机制：控制器构造一个 `PanelDeps` 结构面（服务惰读 + 状态读取 + dispatch / notice / 动作回调），新模块的工厂函数只经该结构面工作，不 import App。
 
+| 4 | 会话切换与新建 | `#adoptHandle` / `#resumeHostSession` / `#createHostSession` | `src/app/controller/session-switch.ts` | ✓ 完成（真机 `/new` 建出新会话） |
+
 ## 3. 第一步实现记录
 
 1. 新增 `src/app/controller/panels.ts`（564 行）：`PanelServices`（17 个服务惰读）+ `PanelDeps`（控制器回调面）+ 10 个导出函数（各面板宿主出口、整页行数与状态列整页滚动、列表可用性判定与行装载、历史列表与消息读取）。
