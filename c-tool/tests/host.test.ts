@@ -397,3 +397,154 @@ test("新根代理出现时补做, 子代理不补做; 代理释放时撤掉该�
     "释放后该作用域恢复原样",
   );
 });
+
+test("装配期全局视图为空: 根代理接入时按作用域重读并收编宿主工具", () => {
+  /** 一个有 definitions / schemas / register 的最小工具面（register 覆盖同名定义）。 */
+  const makeFace = (
+    initial: readonly Record<string, unknown>[],
+  ): Record<string, unknown> & {
+    definitions(scope?: unknown): readonly Record<string, unknown>[];
+    schemas(scope?: unknown): readonly Record<string, unknown>[];
+  } => {
+    const defs = new Map<string, Record<string, unknown>>();
+    for (const def of initial) defs.set(String(def["name"]), def);
+    return {
+      definitions: () => [...defs.values()],
+      schemas: () =>
+        [...defs.values()].map((def) => ({
+          name: def["name"],
+          description: def["description"],
+          parameters: def["parameters"],
+        })),
+      register: (def: Record<string, unknown>) => {
+        defs.set(String(def["name"]), def);
+        return () => {
+          for (const original of initial) {
+            if (original["name"] === def["name"])
+              defs.set(String(original["name"]), original);
+          }
+        };
+      },
+    };
+  };
+
+  const bash = {
+    name: "bash",
+    description: "执行命令。完整说明里有大量细节\n第二段",
+    parameters: { type: "object", properties: { command: { type: "string" } } },
+    execute: async () => "ran",
+  };
+  const read = {
+    name: "read",
+    description: "读文件。完整说明里的细节",
+    parameters: { type: "object", properties: { path: { type: "string" } } },
+    execute: async () => "read",
+  };
+
+  // 插件级（全局）视图: 装配早期为空（实测宿主就是这个形状）。
+  const pluginFace = makeFace([]);
+  const agentFace = makeFace([bash, read]);
+  const ctx = {
+    get: (name: string): unknown => (name === "tools" ? pluginFace : undefined),
+  };
+
+  const catalog = new Catalog();
+  const warns: string[] = [];
+  const surfaces = installHostSurfaces({
+    ctx,
+    tools: pluginFace as never,
+    catalog,
+    config: resolveConfig(),
+    owned: new Set<string>(),
+    declaredInitial: new Set<string>(),
+    warnOnce: (key, message) => {
+      if (warns.some((line) => line.startsWith(`${key}:`))) return;
+      warns.push(`${key}:${message}`);
+    },
+    warn: (message) => warns.push(`warn:${message}`),
+  });
+
+  assert.equal(surfaces.managed.size, 0, "全局视图为空时没有可收编对象");
+  assert.equal(catalog.size, 0);
+
+  surfaces.admit({
+    id: "root",
+    ctx: {
+      get: (name: string): unknown =>
+        name === "tools" ? agentFace : undefined,
+    },
+    session: { header: {} },
+  } as never);
+
+  assert.deepEqual([...surfaces.managed].sort(), ["bash", "read"]);
+  assert.equal(catalog.has("bash"), true, "按作用域重读后应被收编");
+  const shadowed = agentFace
+    .definitions()
+    .find((def) => def["name"] === "bash");
+  assert.equal(
+    shadowed?.["description"],
+    "执行命令。完整说明里有大量细节 完整说明与参数 schema 经 c_tool_query 查询。",
+  );
+  const bashSchema = (
+    agentFace.schemas() as readonly { parameters?: unknown }[]
+  ).find((schema) => schema.parameters !== undefined);
+  assert.deepEqual(bashSchema?.parameters, {
+    type: "object",
+    properties: {},
+    additionalProperties: true,
+    description: "完整参数 schema 经 c_tool_query 查询",
+  });
+});
+
+test("无作用域时条件工具无法静态移出: 告警一次并按普通工具收编", () => {
+  const bash = {
+    name: "bash",
+    description: "执行命令。完整说明\n细节",
+    parameters: { type: "object", properties: {} },
+    execute: async () => "ran",
+  };
+  const face = {
+    definitions: () => [bash],
+    schemas: () => [
+      {
+        name: bash.name,
+        description: bash.description,
+        parameters: bash.parameters,
+      },
+    ],
+    register: (def: { description?: string }) => {
+      bash.description = def.description ?? bash.description;
+      return () => undefined;
+    },
+    executable: (name: string) => (name === "bash" ? undefined : bash),
+  };
+  const ctx = {
+    get: (name: string): unknown => (name === "tools" ? face : undefined),
+  };
+  const catalog = new Catalog();
+  const warns: string[] = [];
+  const surfaces = installHostSurfaces({
+    ctx,
+    tools: face as never,
+    catalog,
+    config: resolveConfig(),
+    owned: new Set<string>(),
+    declaredInitial: new Set<string>(),
+    warnOnce: (key, message) => {
+      if (warns.some((line) => line.startsWith(`${key}:`))) return;
+      warns.push(`${key}:${message}`);
+    },
+    warn: (message) => warns.push(`warn:${message}`),
+  });
+  assert.equal(
+    warns.some((line) => line.startsWith("deny-unscoped:")),
+    true,
+    "无作用域时须告警一次",
+  );
+  assert.deepEqual(
+    [...surfaces.managed],
+    [],
+    "无作用域时既不能隐藏也不改呈现: 条件工具保持宿主原样",
+  );
+  assert.equal(catalog.has("bash"), false);
+});

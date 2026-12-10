@@ -27,7 +27,7 @@
 ### 2.2 全文来源与两条入径
 
 1. 经 `cTool.register` 登记：`description` / `parameters` 取登记声明；模型面呈现短说明与宽松占位；`source` 取登记声明的来源包（缺省 `unknown`）。
-2. 宿主面收编：`src/host.ts` 读 `definitions()` 里「非初始、非条件、未登记」的工具，从宿主定义取全文与完整 schema，`source` 记 `host`；对根代理注册同名影子。
+2. 宿主面收编：`src/host.ts` 按**目标作用域**重读 `definitions(scope)`（并与全局视图合并）里「非初始、非条件、未登记」的工具，从宿主定义取全文与完整 schema，`source` 记 `host`；对根代理注册同名影子。装配期全局视图可能为空（实测 0 个），宿主工具常常要到 `agent/created` 接入时才可见，故收编名单不能用装配期快照。
 3. 存取一律深拷贝（JSON 字段结构化克隆，`available` 按引用带走）；调用方改返回副本不影响 catalog。注销即移除条目，卸载即清空。
 
 ### 2.3 呈现口径
@@ -53,10 +53,11 @@ apply
   → 取 cBoundary（缺失即整体不接管）
   → installHostSurfaces:
       自检 definitions / register / schemas
-      → 条件工具分类（executable(name) 为空且不在 plainWhenTools）
-      → 初始集（initialTools 通配 ∪ declaredInitial, 去白名单外条件工具）
-      → 每个根代理作用域:
-          restrict({ deny }) 静态移出白名单外条件工具
+      → 每个根代理作用域（无代理注册表时退回插件级）:
+          按作用域重读 definitions(scope) 并与全局视图合并
+          → 本作用域的条件工具分类（executable(name) 为空且不在 plainWhenTools）
+          → 本作用域的初始集（initialTools 通配 ∪ declaredInitial, 去白名单外条件工具）
+          → restrict({ deny }) 静态移出白名单外条件工具（无作用域时告警一次、保持原样）
           → 核对 schemas() 无残留
           → 收编 + 注册同名影子（短说明 + 宽松占位 + 严格校验）
           → 核对影子说明等于短说明
@@ -66,10 +67,12 @@ apply
 ```
 
 1. 作用域：根代理各自一份（`agents.list()` 过滤子代理）。无代理注册表时退回插件级工具面（只有一份，即根代理视图）。子代理不注册影子、不设静态移出（已定口径：影子注册只做根代理）。
-2. 新根代理出现（`agent/created`）补做同一套；失败只告警一次并让该代理不接管，不影响其他代理。
-3. 影子注册失败仍纳管（`managed` 里保留），未揭示先拒绝，宁多拦不绕过门禁。
-4. 撤销影子与静态移出即恢复原状：`dispose()` 逐个调用登记返回值，移除收编条目与 `managed` 集合；`schemas()` 与接管前逐名一致。
-5. 提示：`scope: "all"` 尚未实现，配置命中时只告警一次并按 `root` 处理（PLAN 第 5 节第 6 条）。
+2. 名单来源：收编与判定一律按目标作用域重读 `definitions(scope)`。宿主工具按作用域可见，装配期 `definitions()` 的全局视图实测为空，若复用装配期快照则宿主工具永远不会被收编（2026-12-10 真机定位；`agent/created` 时重读后收编 22 个宿主工具）。
+3. 静态移出只能在 agent 作用域做（宿主 `restrict` 要求 scoped ctx）：无作用域的目标遇到条件工具时告警一次（`deny-unscoped`），保持宿主原样、不隐藏也不改呈现。
+4. 新根代理出现（`agent/created`）补做同一套；失败只告警一次并让该代理不接管，不影响其他代理。
+5. 影子注册失败仍纳管（`managed` 里保留），未揭示先拒绝，宁多拦不绕过门禁。
+6. 撤销影子与静态移出即恢复原状：`dispose()` 逐个调用登记返回值，移除收编条目与 `managed` 集合；`schemas()` 与接管前逐名一致。
+7. 提示：`scope: "all"` 尚未实现，配置命中时只告警一次并按 `root` 处理（PLAN 第 5 节第 6 条）。
 
 ## 5. 冻结与被拒登记
 

@@ -327,6 +327,34 @@ function globalDefinitions(
   return defs;
 }
 
+/**
+ * 读一个作用域的可见定义：全局视图 ∪ 该作用域视图。
+ *
+ * 宿主工具按作用域可见，`definitions()` 的全局视图在装配早期可能为空（实测 0 个），
+ * 故收编时一律按目标作用域重读，不能依赖装配期的全局快照。
+ */
+function definitionsFor(
+  tools: HostToolsLike,
+  scope: unknown,
+): Map<string, HostToolDefinitionLike> {
+  const merged = globalDefinitions(tools);
+  if (scope === undefined) return merged;
+  let visible: readonly HostToolDefinitionLike[] | undefined;
+  try {
+    visible =
+      typeof tools.definitions === "function"
+        ? tools.definitions.call(tools, scope)
+        : undefined;
+  } catch {
+    visible = undefined;
+  }
+  for (const definition of Array.isArray(visible) ? visible : []) {
+    if (typeof definition?.name === "string" && definition.name.length > 0)
+      merged.set(definition.name, definition);
+  }
+  return merged;
+}
+
 /** 计算条件工具与被静态移出的工具。 */
 function classifyConditional(
   tools: HostToolsLike,
@@ -391,11 +419,9 @@ export function installHostSurfaces(options: InstallHostOptions): HostSurfaces {
   selfCheck(tools);
 
   const definitions = globalDefinitions(tools);
-  const { conditional, denied } = classifyConditional(
-    tools,
-    definitions,
-    config,
-    owned,
+  // 装配期的全局视图只作初值: 每建立作用域时会按该作用域重读（见 definitionsFor）。
+  const denied = new Set<string>(
+    classifyConditional(tools, definitions, config, owned).denied,
   );
 
   // 初始集: 通配展开 ∪ 显式声明的初始工具, 去掉被静态移出的条件工具。
@@ -513,25 +539,47 @@ export function installHostSurfaces(options: InstallHostOptions): HostSurfaces {
     const record: TargetInstall = { disposers: [], adopted: [] };
     installs.set(target.key, record);
 
+    // 本作用域的可见定义与判定: 宿主工具按作用域可见, 装配早期的全局视图可能为空,
+    // 故收编名单一律按目标作用域重读, 不复用装配期的全局快照。
+    const local = definitionsFor(target.tools, target.scope);
+    const localClass = classifyConditional(target.tools, local, config, owned);
+    const localInitial = new Set<string>([
+      ...expandInitialTools(config.initialTools, [
+        ...new Set([...local.keys(), ...owned]),
+      ]).names,
+      ...declaredInitial,
+    ]);
+    for (const name of localClass.denied) localInitial.delete(name);
+
     // 静态移出: 白名单外的条件工具一次性从本作用域模型面移除。
-    if (denied.size > 0) {
-      if (typeof target.tools.restrict !== "function")
-        throw new HostSurfaceError(
-          "deny",
-          `作用域 ${target.key} 缺少 tools.restrict, 无法隐藏条件工具`,
+    // 宿主只允许在 agent 作用域上 restrict, 无作用域时退化为「按普通工具收编, 不隐藏」。
+    const hidden = new Set<string>();
+    if (localClass.denied.size > 0) {
+      if (target.scope === undefined) {
+        warnOnce(
+          `deny-unscoped:${target.key}`,
+          `作用域 ${target.key} 无法静态移出条件工具（${[...localClass.denied].sort((a, b) => a.localeCompare(b)).join(", ")}）: 已按普通工具收编, 未隐藏`,
         );
-      let dispose: unknown;
-      try {
-        dispose = target.tools.restrict.call(target.tools, {
-          deny: [...denied].sort((a, b) => a.localeCompare(b)),
-        });
-      } catch (error) {
-        throw new HostSurfaceError(
-          "deny",
-          `静态移出条件工具失败（${String(error)}）`,
-        );
+      } else {
+        if (typeof target.tools.restrict !== "function")
+          throw new HostSurfaceError(
+            "deny",
+            `作用域 ${target.key} 缺少 tools.restrict, 无法隐藏条件工具`,
+          );
+        let dispose: unknown;
+        try {
+          dispose = target.tools.restrict.call(target.tools, {
+            deny: [...localClass.denied].sort((a, b) => a.localeCompare(b)),
+          });
+        } catch (error) {
+          throw new HostSurfaceError(
+            "deny",
+            `静态移出条件工具失败（${String(error)}）`,
+          );
+        }
+        record.disposers.push(asDisposer(dispose));
+        for (const name of localClass.denied) hidden.add(name);
       }
-      record.disposers.push(asDisposer(dispose));
     }
 
     // 残留核对: 模型面不得再出现被移出的条件工具名。
@@ -541,7 +589,7 @@ export function installHostSurfaces(options: InstallHostOptions): HostSurfaces {
         "residual",
         `无法核对 schemas(${target.key}), 不能确认条件工具已隐藏`,
       );
-    const leaked = schemaNames(afterDeny).filter((name) => denied.has(name));
+    const leaked = schemaNames(afterDeny).filter((name) => hidden.has(name));
     if (leaked.length > 0)
       throw new HostSurfaceError(
         "residual",
@@ -550,18 +598,16 @@ export function installHostSurfaces(options: InstallHostOptions): HostSurfaces {
 
     // 影子注册: 非初始、非条件、非本包登记的工具收短呈现。
     const shadowed: string[] = [];
-    for (const name of [...definitions.keys()].sort((a, b) =>
-      a.localeCompare(b),
-    )) {
+    for (const name of [...local.keys()].sort((a, b) => a.localeCompare(b))) {
       // 条件工具不动: 白名单内的保留宿主原样, 白名单外的已被静态移出。
       if (
         owned.has(name) ||
-        initial.has(name) ||
-        conditional.has(name) ||
-        denied.has(name)
+        localInitial.has(name) ||
+        localClass.conditional.has(name) ||
+        hidden.has(name)
       )
         continue;
-      const definition = definitions.get(name);
+      const definition = local.get(name);
       if (definition === undefined) continue;
       const entry = adopt(name, definition);
       record.adopted.push(name);
@@ -611,6 +657,10 @@ export function installHostSurfaces(options: InstallHostOptions): HostSurfaces {
         }
       }
     }
+
+    // 汇总到整包视图（返回值的 initial / denied 供门禁与诊断读取）。
+    for (const name of localInitial) initial.add(name);
+    for (const name of localClass.denied) denied.add(name);
   };
 
   try {

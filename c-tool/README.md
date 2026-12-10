@@ -8,6 +8,8 @@ DSH（DeepSeek Harness）进程内插件：工具注册与咨询 —— 统一�
 
 批次 2 实现完成：登记入口、catalog、`c_tool_query`、未揭示门禁、宿主工具面影子注册与冻结全部落地；机制与时序见 `DESIGN.md`。
 
+宿主工具的收编与影子注册按**目标作用域**重读 `definitions(scope)`：装配期全局视图可能为空，宿主工具通常要到根代理出现（`agent/created`）时才可见；无作用域时无法 `restrict`，条件工具只告警（`deny-unscoped`）并保持宿主原样。
+
 ## 服务面
 
 `ctx.get("cTool")`：
