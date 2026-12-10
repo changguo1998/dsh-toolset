@@ -264,7 +264,9 @@ src/app/adapter/         宿主事件归一化、审批与问答应答链、显�
                          `$` 输出落文件（会话目录内 shell.log，1 MiB 轮转）
                          （任务 / 守卫 / 编组 / 记忆 / 文件 / 会话记录 / 作业 / 子代理）
 src/app/state/           纯状态层（types / actions / reducer / updates）
-src/app/layout/          排版与帧组装（复制体，本段不改）
+src/app/layout/          排版与帧组装（复制体，本段不改；算法规格见 docs/SPEC.md）
 src/renderer/            终端渲染基座（复制体，本段不改）
 tui.config.json          随包默认配置（中性值，无机器路径）
 ```
+
+各层分工与数据流见 `docs/DESIGN.md`，排版与渲染的逐条算法见 `docs/SPEC.md`。

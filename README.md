@@ -129,7 +129,7 @@ The home for official interface study notes and upgrade documents.
 **Module-level (`TUI/docs/`, `<package>/docs/`)**
 
 - `TUI/README.md`, `<package>/README.md` — module entry points: usage, configuration, contracts, boundaries.
-- `<package>/docs/DESIGN.md` — architecture design and mechanism tradeoffs (heavy packages only; see `docs/PACKAGES.md`); TUI's is `TUI/docs/DESIGN.md`, its rendering spec is still to be written.
+- `<package>/docs/DESIGN.md` — architecture design and mechanism tradeoffs (heavy packages only; see `docs/PACKAGES.md`); TUI's is `TUI/docs/DESIGN.md`, and its rendering/wrapping algorithms are in `TUI/docs/SPEC.md`.
 - `<package>/PLAN.md`, `<package>/TASKS.md` — per-package development plan and mechanically verifiable task list (written per batch).
 
 **Collaboration and history**

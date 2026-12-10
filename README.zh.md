@@ -129,7 +129,7 @@ scripts/install.sh --help          # --profile/--profile-test/--no-test-profile/
 **模块级(`TUI/docs/`, `<包>/docs/`)**
 
 - `TUI/README.md`, `<包>/README.md` — 模块入口: 用法、配置、契约、边界。
-- `<包>/docs/DESIGN.md` — 架构设计与机制取舍(仅重包; 判定见 `docs/PACKAGES.md`); TUI 的是 `TUI/docs/DESIGN.md`, 渲染规格篇待补。
+- `<包>/docs/DESIGN.md` — 架构设计与机制取舍(仅重包; 判定见 `docs/PACKAGES.md`); TUI 的是 `TUI/docs/DESIGN.md`, 渲染与折行的逐条算法在 `TUI/docs/SPEC.md`。
 - `<包>/PLAN.md`, `<包>/TASKS.md` — 单包开发计划与可机械验证的任务清单(按批次写)。
 
 **协作与历史**
