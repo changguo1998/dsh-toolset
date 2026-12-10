@@ -2,6 +2,12 @@
 # 只声明原生语法包的构建批准：tree-sitter 各语法包在安装期需跑构建脚本
 # （有匹配平台的预编译二进制时直接取，缺失时按源码编译）。
 # 安装命令见 TASKS.md 第 1 项（--ignore-workspace，装进本包 node_modules）。
+#
+# verifyDepsBeforeRun 必须关：本包自带 workspace 文件（本目录即 workspace 根，根仓库的
+# pnpm-workspace.yaml 管不到这里），pnpm 11 缺省会在 `pnpm run build` 前自动 install；而那个
+# 自动 install 在本机报 `[ERR_SQLITE_ERROR] unable to open database file`，导致 install.sh 的
+# 并行构建里 c-parse 必失败（2026-12-13 实测）。与根仓库同口径关掉。
+verifyDepsBeforeRun: false
 allowBuilds:
   '@tree-sitter-grammars/tree-sitter-markdown': true
   '@tree-sitter-grammars/tree-sitter-yaml': true

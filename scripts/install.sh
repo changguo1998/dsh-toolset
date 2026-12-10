@@ -436,7 +436,7 @@ start=$(date +%s%N 2> /dev/null || echo 0)
 case "$start" in
     "" | *[!0-9]*) start=0 ;;
 esac
-if (cd "$root/$d" && pnpm run build) > "$lb/$safe.log" 2>&1; then
+if (cd "$root/$d" && pnpm --config.verify-deps-before-run=false run build) > "$lb/$safe.log" 2>&1; then
     rc=0
 else
     rc=$?
@@ -980,7 +980,10 @@ log "profile 依赖：pnpm install（依赖协议：$dep_proto；本地包，无
 if [ "$dep_mode" = "copy" ] && [ "$dry_run" != 1 ]; then
     rm -f "$pdir/node_modules/.modules.yaml" "$pdir/node_modules/.pnpm-workspace-state-v1.json"
 fi
-run_in "$pdir" pnpm install
+# 装 profile 依赖；失败直接 die——pnpm 的 ERR_PNPM_IGNORED_BUILDS 等错误只打日志不返回非零
+# 时，后续启动会缺依赖（2026-12-13 实测：profile 的 pnpm-workspace.yaml 未批准 tree-sitter
+# 构建脚本，装完 node_modules 不完整）。
+run_in "$pdir" pnpm install || die "profile 依赖安装失败（pnpm install）：$pdir"
 # 断开硬链接（copy 模式的关键一步）：pnpm 对 `file:` 目录依赖是把仓库文件**硬链接**进
 # profile，原地改写（tsc 重编译、`>>` 追加）会顺着同一个 inode 传到运行中的 profile。
 # 这里逐包整体复制一份再替换目录，让 profile 与新仓库内容彻底解耦（内容不变，只换 inode）。

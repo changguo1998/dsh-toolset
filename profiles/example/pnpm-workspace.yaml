@@ -3,3 +3,17 @@ packages:
 
 nodeLinker: hoisted
 autoInstallPeers: false
+
+# 原生语法包的构建批准：c-parse 依赖的 tree-sitter 系列在安装期要跑构建脚本（有匹配平台的
+# 预编译产物时直接取，缺失时按源码编译）。pnpm 11 对「有构建脚本但未被批准」的依赖会直接报
+# ERR_PNPM_IGNORED_BUILDS 并以非零退出——profile 自己的 workspace 文件若不带这段，装 profile
+# 那一步就会失败（2026-12-13 实测）。清单与 c-parse/pnpm-workspace.yaml 同源。
+allowBuilds:
+  '@tree-sitter-grammars/tree-sitter-markdown': true
+  '@tree-sitter-grammars/tree-sitter-yaml': true
+  tree-sitter: true
+  tree-sitter-bash: true
+  tree-sitter-javascript: true
+  tree-sitter-json: true
+  tree-sitter-python: true
+  tree-sitter-typescript: true
