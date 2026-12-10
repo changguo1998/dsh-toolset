@@ -78,6 +78,13 @@
 - id: c-constrain
   name: '@dsh-toolset/c-constrain'
 
+# 常驻子会话（c-spawn）：同进程内拉起的会话上限。插件缺省 4（starting / ready / closing 都
+# 计入，超限直接拒绝不排队）；需要并发多开时抬到 8。值取自旧代 `coagent.maxLive` 的同款口径。
+- id: c-spawn
+  name: '@dsh-toolset/c-spawn'
+  config:
+    maxLive: 8
+
 # ── 模块热重载（生成区由 install.sh 按 profile 分化，勿在此手写）──────────────
 # 主 profile（默认 copy 快照）默认「配置热重载」：启用 hmr 但只监听 profile 配置（root 空
 # 数组，不监听仓库，省 inotify watcher），TUI 主题等配置改动即生效（colortheme 改 patch →
@@ -186,9 +193,54 @@
 - id: agent-team
   config:
     defaultEnabled: true
+    # 任务数上限显式写回 256：避免宿主默认值变动时与本配置漂移（只重述要改的字段）
+    maxTasks: 256
 
 # ── 官方 plan-mode（默认停挂）───────────────────────────────────────────────
 # 官方 plan-mode 只注入 plan:policy 并条件挂载 exit_plan_mode，不拦截写工具；
 # 新代的流程与阶段门禁由 c-flow 承担，官方实现停挂，恢复 = 删本块。
 - id: plan-mode
   disabled: true
+
+# ── 宿主子代理容量与模型自选（对齐旧代 fff 用户层，2026-12-13）────────────────
+# 宿主子代理容量：缺省 8（按每棵 subagent 树统计在线与创建中的子级），这里抬到 16；递归
+# 深度缺省 1（只允许直接子代理），显式钉住以免宿主默认值变动时漂移。
+- id: subagent
+  config:
+    maxActiveSubagents: 16
+    maxDepth: 1
+
+# 子代理模型选择：允许模型每次委派时自选 provider / model / reasoning_effort。patch 按 id
+# 整行替换 config，故必须重述 provider 与 toolName；不写 modelDiscovery 即不注册
+# list_subagent_models。
+- id: tool-subagent
+  config:
+    provider: spawn
+    toolName: subagent
+    modelSelection: true
+
+# 子代理模型白名单（宿主侧授权）：本组合缺省不挂这一行，故用 insert 新增。名单是精确
+# provider/model 对（不含强度，强度随调用一起给）；授权在新建顶层会话时记入会话策略，
+# 子会话继承、恢复后保留，改完要新开会话才生效。下面用占位，复制后按 llm-pi-ai 里声明的
+# 模型替换（可多条）。
+- insert:
+    - id: subagent-model-selection-settings
+      name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
+      config:
+        enabled: true
+        allowedModels:
+          - provider: PROVIDER
+            model: MODEL
+
+# ── 从旧代 fff 用户层迁移时的对照（2026-12-13）────────────────────────────────
+# 旧代 profile 里下面这些条目在新代**没有对应插件**，迁移时删掉即可（新代由 bundles 加载的
+# 21 个包承担，勿在用户层手写）：
+#   herdr-integration（新代由 c-spawn 拉起 herdr 会话）
+#   memory-base（→ c-memory）、coagent（→ c-spawn）、security-guard（→ c-boundary /
+#   c-constrain / c-guide 三包分工）
+#   ast-tools / fs-digest / hash-edit / code-map（新代工具面是 c-file / c-parse / c-run 等
+#   14 个模型面工具，不再逐包挂载）
+#   output-compress / metric-loop / goal-contract / rule-engine / behavior-correction
+#   session-title-cutoff（新代标题 provider 由 TUI 独占，见上面 session-title-llm 段）
+# 旧代 `coagent.maxLive` → 本文件 `c-spawn.maxLive`；`goal.defaultMaxGoalRounds` /
+# `task-engine.*` 在新代由 c-flow 的任务树承担，不再需要这两条配置。
