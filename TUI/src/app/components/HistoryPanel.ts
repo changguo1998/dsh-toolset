@@ -15,7 +15,7 @@
 
 import type { HistoryPanelState } from "../state.ts";
 import { isUserMessage } from "../state.ts";
-import type { SessionInfo } from "../adapter/dsh.ts";
+import type { SessionInfo } from "../adapter/types.ts";
 import { truncateToWidth, wrapLine, displayWidth } from "../layout.ts";
 import type { Box } from "../layout/box.ts";
 import { v, styled } from "../layout/box.ts";

@@ -1,6 +1,6 @@
 // TUI/src/app/state/panels.ts — 面板 / 输入历史 / 滚动 的 action 实现
 
-import type { QuestionItem } from "../adapter/dsh.ts";
+import type { QuestionItem } from "../adapter/types.ts";
 import {
   pickerFilterColumn,
   pickerFilterText,

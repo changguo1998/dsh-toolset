@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { renderStatusColumn } from "../src/app/layout/title-bar.ts";
-import type { TodoItemLike } from "../src/app/adapter/dsh.ts";
+import type { TodoItemLike } from "../src/app/adapter/types.ts";
 
 /** 行文本（去掉行尾空白，便于断言） */
 const lines = (

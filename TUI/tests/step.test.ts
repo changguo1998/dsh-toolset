@@ -254,10 +254,9 @@ test("分组头文本：`hh:mm:ss ⇆N #M`（时间 → 回合号 → 步号；2
 });
 
 test("P6 step-start 缺 time：头只出回合号与步号（不再回退当前时刻）", () => {
-  // 条目 16 段 C2：时间真源是交付（`adapter/dsh.ts` 转发事件信封时间）。旧路径「缺 time
+  // 条目 16 段 C2：时间真源是交付（`adapter/host-events.ts` 转发事件信封时间）。旧路径「缺 time
   // 回退 `Date.now()`」长在 reducer 的落行点（随内容写缓冲一起删除）；缺时间即按
-  // `stepHeaderLine` 的「缺项省略」降级——与适配器恢复路径同口径（见
-  // TUI/tests/adapter.dsh.test.ts「恢复：每个 step 起点出一条 step 头；缺 time 时头为 `⇆N #M`」）。
+  // `stepHeaderLine` 的「缺项省略」降级——与恢复路径同口径（恢复侧见 `TUI/tests/app-session-replay.test.ts`）。
   const rows = run([
     (s) => withStep(s, 7),
     (s) => withToolCall(s, "bash", "ls", "c1"),

@@ -65,8 +65,8 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 
 ## 7. 已知边界
 
-1. 控制器 `src/app/index.ts` 约 2590 行，未按旧代那样拆回多个模块。
-2. 旧代适配层 11 件仍留在 `src/app/adapter/`（生产运行时不走，经 `dsh.ts` 的旧工厂与 6 个旧用例引用）。
+1. 控制器 `src/app/index.ts` 约 2600 行，未按旧代那样拆回多个模块（见 `docs/BACKLOG.md` §2 的控制器拆分条目）。
+2. 旧代适配层已于 2026-12-13 删除（`dsh.ts` 旧工厂与 10 个分面文件、4 份旧用例；`adapter/types.ts` 保留为纯类型桶）；`adapter/session-ui-state.ts` 是活代码，读写 `tui-state.json`。
 3. 状态列只接 Goal、Todo、Jobs、Agents、Task、Flow 六块；Pin、Daemon、Group 三块因新代无对应服务面整块省略。
 4. `c_log` 的两个来源按需读取：shell 依赖会话目录已落盘（会话尚未持久化时回明确失败），notice 依赖宿主读取面可用（缺失时回明确失败）。
 5. 词条与取舍的由来见 `docs/archived/2026-12-07-new-gen-batch7.md`（批次 7 追踪文档）。

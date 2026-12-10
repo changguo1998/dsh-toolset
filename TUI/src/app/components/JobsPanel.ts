@@ -9,7 +9,7 @@
 // 无 ANSI 之外的着色；显示宽度截断（与 HistoryPanel 同风格）。
 
 import type { ColorName } from "../../renderer/theme.ts";
-import type { JobInfo } from "../adapter/dsh.ts";
+import type { JobInfo } from "../adapter/types.ts";
 import { truncateToWidth } from "../layout.ts";
 import type { Box } from "../layout/box.ts";
 import { v, styled } from "../layout/box.ts";

@@ -4,7 +4,7 @@
 // 信息：工具行分组/折叠参数、tone 着色映射、对话/回合区分隔字形、判定谓词。
 
 import type { ColorName } from "../../renderer/theme.ts";
-import type { NoticeTone } from "../adapter/dsh.ts";
+import type { NoticeTone } from "../adapter/types.ts";
 
 // ---------------- 字形与分隔 ----------------
 

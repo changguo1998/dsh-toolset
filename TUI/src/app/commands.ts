@@ -6,7 +6,7 @@
 import { localTitleFromText } from "./adapter/normalize.ts";
 import { isUserMessage, sanitizeText, TURN_SEPARATOR } from "./state.ts";
 import type { ActivityCategory, HistoryRow } from "./state.ts";
-import type { ModelCatalog, ModelSelection } from "./adapter/dsh.ts";
+import type { ModelCatalog, ModelSelection } from "./adapter/types.ts";
 import type { ThemeId } from "../renderer/theme.ts";
 
 /**

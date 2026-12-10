@@ -16,8 +16,8 @@ import type {
   CommandPanelRow,
   CommandPanelKind,
   AgentRowInfo,
-} from "../adapter/dsh.ts";
-import type { ModelSelection, ModelSelectionLike } from "../adapter/dsh.ts";
+} from "../adapter/types.ts";
+import type { ModelSelection, ModelSelectionLike } from "../adapter/types.ts";
 import type { SectionsState } from "../layout/pipeline/sections.ts";
 import type { ActiveAtToken, FileMentionCandidate } from "../file-mention.ts";
 import type { ActivityPlacement } from "../config.ts";

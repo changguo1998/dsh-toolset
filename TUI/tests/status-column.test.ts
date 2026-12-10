@@ -25,7 +25,7 @@ import type {
   GoalActivation,
   JobInfo,
   TodoItemLike,
-} from "../src/app/adapter/dsh.ts";
+} from "../src/app/adapter/types.ts";
 
 type GoalPhase = "active" | "paused" | "blocked" | "complete";
 

@@ -10,7 +10,7 @@
 // 输出恰好 height 行。
 
 import type { FrameRow, FrameSegment } from "../../renderer/index.ts";
-import type { ApprovalItem } from "../adapter/dsh.ts";
+import type { ApprovalItem } from "../adapter/types.ts";
 import type { Box } from "../layout/box.ts";
 import { v, styled } from "../layout/box.ts";
 import { seg } from "../layout/primitives.ts";

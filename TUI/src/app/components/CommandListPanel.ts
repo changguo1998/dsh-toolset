@@ -16,7 +16,7 @@ import { truncateToWidth } from "../layout.ts";
 import type { Box } from "../layout/box.ts";
 import { v, styled } from "../layout/box.ts";
 import { seg } from "../layout/primitives.ts";
-import type { CommandPanelKind } from "../adapter/dsh.ts";
+import type { CommandPanelKind } from "../adapter/types.ts";
 import { statusMark } from "./JobsPanel.ts";
 import type { CommandPanelState } from "../state.ts";
 

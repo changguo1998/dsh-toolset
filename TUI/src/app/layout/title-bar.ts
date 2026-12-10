@@ -14,7 +14,7 @@ import type {
   TodoItemLike,
   GoalActivation,
   AgentRowInfo,
-} from "../adapter/dsh.ts";
+} from "../adapter/types.ts";
 import {
   buildStatusColumnBox,
   type StatusColumnData,

@@ -5,7 +5,7 @@ import type {
   AgentStatus,
   SessionMeta,
   NoticeTone,
-} from "../adapter/dsh.ts";
+} from "../adapter/types.ts";
 import { displayWidth } from "../layout/markdown.ts";
 import { sanitizeText } from "../sanitize.ts";
 import { createSections } from "../layout/pipeline/sections.ts";

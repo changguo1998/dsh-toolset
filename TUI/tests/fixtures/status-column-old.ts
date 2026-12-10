@@ -19,7 +19,7 @@ import type {
   GoalSnapshotLike,
   JobInfo,
   TodoItemLike,
-} from "../../src/app/adapter/dsh.ts";
+} from "../../src/app/adapter/types.ts";
 import { NOTICE_TONE_COLOR } from "../../src/app/layout/content-rules.ts";
 import { displayWidth } from "../../src/app/layout/markdown.ts";
 import {

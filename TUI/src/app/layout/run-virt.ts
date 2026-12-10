@@ -8,7 +8,7 @@ import type {
   StreamKind,
 } from "../state.ts";
 import { isCompacting } from "../state.ts";
-import type { TodoItemLike } from "../adapter/dsh.ts";
+import type { TodoItemLike } from "../adapter/types.ts";
 import type { ColorName } from "../../renderer/theme.ts";
 import type { UserRowInfo } from "./pipeline/ir.ts";
 import { charWidth } from "./markdown.ts";

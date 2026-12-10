@@ -24,7 +24,7 @@ import type {
   GoalSnapshotLike,
   JobInfo,
   TodoItemLike,
-} from "../adapter/dsh.ts";
+} from "../adapter/types.ts";
 import type { Box, Node, StyledText } from "../layout/box.ts";
 import { h, styled, v } from "../layout/box.ts";
 import { NOTICE_TONE_COLOR } from "../layout/content-rules.ts";

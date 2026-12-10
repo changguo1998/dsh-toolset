@@ -35,7 +35,7 @@ import type {
   GoalActivation,
   JobInfo,
   TodoItemLike,
-} from "../src/app/adapter/dsh.ts";
+} from "../src/app/adapter/types.ts";
 
 /** 一批 state 快照：两侧实现共用同一输入（`bodyW` = 状态列正文宽） */
 interface Snapshot {
