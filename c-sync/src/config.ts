@@ -20,6 +20,9 @@ export const DEFAULT_RETRY_INTERVAL_MS = 5_000;
 /** 等待队列轮询间隔（毫秒）。 */
 export const DEFAULT_POLL_INTERVAL_MS = 20;
 
+/** 会话在场登记的存活时长（毫秒）：到期自动下线, 进程内按三分之一续期。 */
+export const DEFAULT_PRESENCE_TTL_MS = 60_000;
+
 /** 插件配置（profile 的 cordis.patch.yml 在本条目下 config 键）。 */
 export interface CSyncConfig {
   /** Redis 连接串；缺省取专用实例 `redis://127.0.0.1:6379/0`。 */
@@ -32,6 +35,8 @@ export interface CSyncConfig {
   retryIntervalMs?: number;
   /** 等待队列轮询间隔（毫秒）；缺省 20。 */
   pollIntervalMs?: number;
+  /** 会话在场登记的存活时长（毫秒）；缺省 60000（进程内按三分之一续期）。 */
+  presenceTtlMs?: number;
 }
 
 /** 归一后的配置（各字段必填）。 */
@@ -41,6 +46,7 @@ export interface ResolvedConfig {
   connectTimeoutMs: number;
   retryIntervalMs: number;
   pollIntervalMs: number;
+  presenceTtlMs: number;
 }
 
 /** 非负有限毫秒；非法值报错（调用方算错时早暴露）。 */
@@ -89,6 +95,11 @@ export function resolveConfig(config?: CSyncConfig): ResolvedConfig {
       config?.pollIntervalMs,
       DEFAULT_POLL_INTERVAL_MS,
       "pollIntervalMs",
+    ),
+    presenceTtlMs: resolveMillis(
+      config?.presenceTtlMs,
+      DEFAULT_PRESENCE_TTL_MS,
+      "presenceTtlMs",
     ),
   };
 }

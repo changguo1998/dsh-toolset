@@ -34,13 +34,21 @@ DSH（DeepSeek Harness）进程内插件：同步面 —— 共享资源登记�
 
 profile 的 `cordis.patch.yml` 在本条目 `c-sync` 下追加 `config`：
 
-| 键                 | 缺省                       | 说明                         |
-| ------------------ | -------------------------- | ---------------------------- |
-| `redisUrl`         | `redis://127.0.0.1:6379/0` | 专用实例连接串，与宿主库分离 |
-| `keyPrefix`        | `dshtoolset:csync:v1:`     | 键前缀命名空间               |
-| `connectTimeoutMs` | `500`                      | 连接探测超时                 |
-| `retryIntervalMs`  | `5000`                     | 降级后重试连接的节流间隔     |
-| `pollIntervalMs`   | `20`                       | 等待队列轮询间隔             |
+| 键                 | 缺省                       | 说明                                     |
+| ------------------ | -------------------------- | ---------------------------------------- |
+| `redisUrl`         | `redis://127.0.0.1:6379/0` | 专用实例连接串，与宿主库分离             |
+| `keyPrefix`        | `dshtoolset:csync:v1:`     | 键前缀命名空间                           |
+| `connectTimeoutMs` | `500`                      | 连接探测超时                             |
+| `retryIntervalMs`  | `5000`                     | 降级后重试连接的节流间隔                 |
+| `pollIntervalMs`   | `20`                       | 等待队列轮询间隔                         |
+| `presenceTtlMs`    | `60000`                    | 会话在场登记的存活时长（按三分之一续期） |
+
+## 在场登记
+
+本包在会话起来时把本会话登记成 `kind: "session"` 资源（`owner` = 会话 id，TTL 到期自动下线，进程内按 TTL/3 续期；会话切换、会话释放、插件卸载都撤销）：
+
+- 消费方：`c-spawn` 的就绪判定（新会话差集）、`c-channel` 的按会话寻址、TUI `/agents` 编组列表、`c_group` 成员在线判定。
+- 没有这一环时，子会话不会被任何组件登记，`coagent` 永远等不到新会话（真机 2026-12-10 的 `state: unclaimed`）。
 
 ## 降级
 

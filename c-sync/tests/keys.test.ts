@@ -36,6 +36,7 @@ test("配置缺省值：专用实例与固定前缀", () => {
       connectTimeoutMs: 50,
       retryIntervalMs: 5000,
       pollIntervalMs: 20,
+      presenceTtlMs: 60000,
     },
   );
 });

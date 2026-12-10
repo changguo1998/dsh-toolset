@@ -74,6 +74,8 @@ test("配置优先: 配置自带的九项原样采用, 环境变量不参与", (
     socketTimeoutMs: 200,
     readyTimeoutMs: 9_000,
     pollIntervalMs: 120,
+    promptReadyPattern: "Type a message",
+    promptReadyTimeoutMs: 20_000,
     maxLive: 2,
   });
   assert.deepEqual(warnings, []);

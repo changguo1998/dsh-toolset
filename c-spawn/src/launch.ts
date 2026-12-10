@@ -42,8 +42,7 @@ export interface LaunchPlan {
 
 /** 校验结果: 通过时带计划, 拒收时带原因。 */
 export type LaunchResult =
-  | { ok: true; plan: LaunchPlan }
-  | { ok: false; reason: string };
+  { ok: true; plan: LaunchPlan } | { ok: false; reason: string };
 
 /** 校验启动参数值: 未给即通过; 给了就落在受控字符集内。 */
 export function checkLaunchValue(
@@ -64,7 +63,10 @@ export function checkLaunchValue(
 export function checkCwd(cwd: string | undefined): LaunchCheck {
   if (cwd === undefined) return { ok: true };
   if (!cwd.startsWith("/")) {
-    return { ok: false, reason: `cwd 必须是绝对路径（收到 ${JSON.stringify(cwd)}）` };
+    return {
+      ok: false,
+      reason: `cwd 必须是绝对路径（收到 ${JSON.stringify(cwd)}）`,
+    };
   }
   return { ok: true };
 }
@@ -84,8 +86,42 @@ export function checkPrompt(prompt: string | undefined): LaunchCheck {
   return { ok: true };
 }
 
+/** 需要透传给子会话的父进程环境变量（白名单: 只 DSH_HOME）。 */
+export const FORWARDED_ENV_KEYS = ["DSH_HOME"] as const;
+
+/** 值能否安全拼进命令串: 不含空白与 shell 元字符。 */
+export function isShellSafeValue(value: string): boolean {
+  return value.length > 0 && /^[A-Za-z0-9._:/-]+$/.test(value);
+}
+
 /**
- * 拼启动命令: `<launchCommand> [--model <m>] [--permission <p>]`。
+ * 拼环境变量前缀: `env KEY=VALUE … `。
+ *
+ * 为什么要透传: herdr pane 继承的是 **herdr 服务进程**的 env，不是发起 spawn 的进程 env；
+ * 不显式带 `DSH_HOME` 时子会话会去 `~/.dsh` 找 profile 并报 "profile … does not exist"
+ * （真机 2026-12-10 复现）。值含空白/元字符则不拼并告警（不猜转义）。
+ */
+export function buildEnvPrefix(
+  env: Readonly<Record<string, string | undefined>>,
+  warn?: (message: string) => void,
+): string {
+  const parts: string[] = [];
+  for (const key of FORWARDED_ENV_KEYS) {
+    const value = env[key];
+    if (value === undefined || value === "") continue;
+    if (!isShellSafeValue(value)) {
+      warn?.(
+        `[c-spawn] warn: 环境变量 ${key} 含空白或 shell 元字符, 未透传给子会话（收到 ${JSON.stringify(value)}）`,
+      );
+      continue;
+    }
+    parts.push(`${key}=${value}`);
+  }
+  return parts.length === 0 ? "" : `env ${parts.join(" ")} `;
+}
+
+/**
+ * 拼启动命令: `<env 前缀><launchCommand> [--model <m>] [--permission <p>]`。
  *
  * 值已由 `checkLaunchValue` 校验（无空格 / 引号 / shell 元字符）, 直接拼接即可;
  * `launchCommand` 来自配置（可信, 允许自带参数如 `dsh --profile fff`）。
@@ -94,11 +130,16 @@ export function buildLaunchCommand(input: {
   launchCommand: string;
   model?: string | undefined;
   permission?: string | undefined;
+  env?: Readonly<Record<string, string | undefined>> | undefined;
+  warn?: ((message: string) => void) | undefined;
 }): string {
+  const prefix =
+    input.env === undefined ? "" : buildEnvPrefix(input.env, input.warn);
   const parts = [input.launchCommand];
   if (input.model !== undefined) parts.push("--model", input.model);
-  if (input.permission !== undefined) parts.push("--permission", input.permission);
-  return parts.join(" ");
+  if (input.permission !== undefined)
+    parts.push("--permission", input.permission);
+  return `${prefix}${parts.join(" ")}`;
 }
 
 /** 归一空串 / 纯空白为未给。 */
@@ -116,6 +157,10 @@ function optional(value: string | undefined): string | undefined {
 export function planLaunch(
   input: LaunchInput,
   config: Pick<ResolvedCSpawnConfig, "launchCommand">,
+  deps: {
+    env?: Readonly<Record<string, string | undefined>> | undefined;
+    warn?: ((message: string) => void) | undefined;
+  } = {},
 ): LaunchResult {
   const cwd = optional(input.cwd);
   const model = optional(input.model);
@@ -136,6 +181,8 @@ export function planLaunch(
     launchCommand: config.launchCommand,
     model,
     permission,
+    ...(deps.env === undefined ? {} : { env: deps.env }),
+    ...(deps.warn === undefined ? {} : { warn: deps.warn }),
   });
   return {
     ok: true,

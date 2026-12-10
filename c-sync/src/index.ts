@@ -14,8 +14,9 @@ import {
   type CSyncServiceOptions,
 } from "./service.ts";
 import { registerLivedSessions } from "./command.ts";
+import { installPresence } from "./presence.ts";
 import { attachEffect } from "./timers.ts";
-import type { CSyncConfig } from "./config.ts";
+import { resolveConfig, type CSyncConfig } from "./config.ts";
 
 export type {
   CSync,
@@ -140,6 +141,15 @@ export function apply(ctx: unknown, config?: CSyncConfig): void {
       }
     }
   }
+
+  attach(
+    installPresence({
+      ctx,
+      service,
+      warn,
+      ttlMs: resolveConfig(config).presenceTtlMs,
+    }),
+  );
 
   attach(() => {
     void service.dispose();

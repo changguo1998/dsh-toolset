@@ -105,10 +105,22 @@ export interface HerdrChannel {
   createTab(input: CreateTabInput): Promise<{ tabId: string; paneId: string }>;
   /** 在 pane 内运行命令（一条 argv 元素, 不经 shell 二次解释）。 */
   runPane(paneId: string, command: string): Promise<void>;
-  /** 投递首条指令: `send-text` 写字面量, 再 `send-keys enter` 提交。 */
+  /** 投递首条指令: 先等 pane 出现就绪标记, 再 `send-text` 写字面量 + `send-keys enter` 提交。 */
   sendPrompt(paneId: string, text: string): Promise<void>;
+  /**
+   * 等 pane 屏上出现某段字面量（`pane wait-output`）。
+   * 超时回 `false`（不抛错）: 调用方自行决定继续投递还是记原因。
+   */
+  waitPaneText(
+    paneId: string,
+    text: string,
+    timeoutMs: number,
+  ): Promise<boolean>;
   /** 读 pane 屏幕（socket 单请求）; 失败回结构化结果, 不抛错。 */
-  readPane(paneId: string, options?: { lines?: number }): Promise<PaneReadOutcome>;
+  readPane(
+    paneId: string,
+    options?: { lines?: number },
+  ): Promise<PaneReadOutcome>;
   /** 取 pane 的前台进程 id; 取不到回 `undefined`（回执里省略）。 */
   processInfo(paneId: string): Promise<number | undefined>;
   /** 关整个 tab。 */
@@ -231,7 +243,9 @@ export function createProcessRunner(binPath: string): HerdrRunner {
           child.unref();
           resolve({ stdout, stderr, exitCode, timedOut });
         };
-        const child = spawn(binPath, args, { stdio: ["ignore", "pipe", "pipe"] });
+        const child = spawn(binPath, args, {
+          stdio: ["ignore", "pipe", "pipe"],
+        });
         const timer = setTimeout(() => {
           child.kill("SIGKILL");
           finish(-1, true);
@@ -444,7 +458,37 @@ export function createHerdrChannel(options: HerdrChannelOptions): HerdrChannel {
     },
 
     async runPane(paneId: string, command: string): Promise<void> {
-      await runCli("pane run", ["pane", "run", paneId, command], createTimeoutMs);
+      await runCli(
+        "pane run",
+        ["pane", "run", paneId, command],
+        createTimeoutMs,
+      );
+    },
+
+    async waitPaneText(
+      paneId: string,
+      text: string,
+      timeoutMs: number,
+    ): Promise<boolean> {
+      try {
+        await runCli(
+          "pane wait-output",
+          [
+            "pane",
+            "wait-output",
+            paneId,
+            "--match",
+            text,
+            "--timeout",
+            String(timeoutMs),
+          ],
+          timeoutMs + createTimeoutMs,
+        );
+        return true;
+      } catch {
+        // 超时 / herdr 侧报错都当「没等到」: 就绪判定另有 cSync 差集, 这里只决定何时投递。
+        return false;
+      }
     },
 
     async sendPrompt(paneId: string, text: string): Promise<void> {
@@ -499,8 +543,7 @@ export function createHerdrChannel(options: HerdrChannelOptions): HerdrChannel {
         strip_ansi: true,
       };
       if (readOptions?.lines !== undefined) params["lines"] = readOptions.lines;
-      const payload =
-        `${JSON.stringify({ id: nextRequestId(), method: "pane.read", params })}\n`;
+      const payload = `${JSON.stringify({ id: nextRequestId(), method: "pane.read", params })}\n`;
       const response = await connector.request(
         socketPath,
         payload,

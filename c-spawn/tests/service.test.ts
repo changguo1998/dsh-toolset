@@ -43,6 +43,8 @@ function makeFakeChannel(
     fail?: readonly ChannelFailure[];
     pid?: number | undefined;
     screen?: string | undefined;
+    /** `false` = 等就绪标记超时（缺省视为等到了）。 */
+    promptReady?: boolean;
   } = {},
 ): { channel: HerdrChannel; calls: ChannelCalls } {
   const failSet = new Set(options.fail ?? []);
@@ -89,6 +91,14 @@ function makeFakeChannel(
           "c-spawn: herdr pane run 报错（boom）: 命令没跑起来",
         );
       }
+    },
+    async waitPaneText(
+      _paneId: string,
+      _text: string,
+      _timeoutMs: number,
+    ): Promise<boolean> {
+      calls.sequence.push("waitPaneText");
+      return options.promptReady !== false;
     },
     async sendPrompt(paneId, text): Promise<void> {
       calls.sequence.push("sendPrompt");
@@ -219,6 +229,8 @@ function makeConfig(
     socketTimeoutMs: 500,
     readyTimeoutMs: 2_000,
     pollIntervalMs: 500,
+    promptReadyPattern: "Type a message",
+    promptReadyTimeoutMs: 200,
     maxLive: 4,
     ...overrides,
   };
@@ -232,6 +244,8 @@ function makeService(
     sync?: FakeSync | undefined;
     clock?: Clock;
     registry?: SpawnRegistry;
+    /** 注入环境变量表（缺省空表: 不把跑测试的进程 env 带进断言）。 */
+    env?: Readonly<Record<string, string | undefined>>;
   } = {},
 ): {
   service: CSpawnService;
@@ -252,6 +266,7 @@ function makeService(
     clock: options.clock ?? makeClock().clock,
     warn: (message) => warnings.push(message),
     getSync: () => sync?.face,
+    env: () => options.env ?? {},
   });
   return { service, channel, calls, sync, warnings, registry };
 }
@@ -287,6 +302,50 @@ test("spawn: 首条指令不进 argv, 经 sendPrompt 投递", async () => {
   assert.deepEqual(calls.sendPrompt, [
     { paneId: "pane-1", text: "看一下当前分支的改动" },
   ]);
+  await service.settle();
+});
+
+test("spawn: 投递前先等 pane 就绪标记（wait 在 send 之前）", async () => {
+  // 真机缺陷 2026-12-10：`pane run` 之后立刻 send-text + enter，enter 早于 TUI 起来被丢，
+  // 首条指令停在输入区未提交。修法 = 先 `pane wait-output` 等占位文案，再投递。
+  const { service, calls } = makeService();
+  await service.spawn({ prompt: "开始" });
+  assert.deepEqual(
+    calls.sequence.filter((step) => step !== "readPane"),
+    ["createTab", "runPane", "waitPaneText", "sendPrompt"],
+  );
+  await service.settle();
+});
+
+test("spawn: 等就绪超时也照投, 并告警一次", async () => {
+  const { service, calls, warnings } = makeService({
+    channelOptions: { promptReady: false },
+  });
+  await service.spawn({ prompt: "开始" });
+  assert.deepEqual(calls.sendPrompt, [{ paneId: "pane-1", text: "开始" }]);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0] ?? "", /等首条指令就绪超时/u);
+  await service.settle();
+});
+
+test("spawn: 启动命令透传父进程 DSH_HOME（herdr pane 不继承本进程 env）", async () => {
+  const { service, calls } = makeService({
+    env: { DSH_HOME: "/tmp/dsh-home" },
+  });
+  await service.spawn({});
+  assert.deepEqual(calls.runPane, [
+    { paneId: "pane-1", command: "env DSH_HOME=/tmp/dsh-home dsh" },
+  ]);
+  await service.settle();
+});
+
+test("spawn: DSH_HOME 含空白时不透传, 只告警", async () => {
+  const { service, calls, warnings } = makeService({
+    env: { DSH_HOME: "/tmp/with space" },
+  });
+  await service.spawn({});
+  assert.deepEqual(calls.runPane, [{ paneId: "pane-1", command: "dsh" }]);
+  assert.ok(warnings.some((line) => line.includes("DSH_HOME")));
   await service.settle();
 });
 

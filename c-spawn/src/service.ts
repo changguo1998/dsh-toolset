@@ -16,7 +16,12 @@ import { ChannelError, type HerdrChannel } from "./herdr.ts";
 import { planLaunch } from "./launch.ts";
 import { SpawnRegistry, type SpawnRecord } from "./registry.ts";
 import { realClock, waitForReady, type Clock } from "./ready.ts";
-import type { CSpawn, KillTarget, SpawnOptions, SpawnReceipt } from "./index.ts";
+import type {
+  CSpawn,
+  KillTarget,
+  SpawnOptions,
+  SpawnReceipt,
+} from "./index.ts";
 
 /** 装配入参（通道与 cSync 读取面都可注入, 用例不依赖真 herdr 与真 Redis）。 */
 export interface CSpawnServiceDeps {
@@ -32,6 +37,8 @@ export interface CSpawnServiceDeps {
   warn?: WarnSink;
   /** 受保护读取 cSync（每调用一次取一次, 装配期缺面不报错）。 */
   getSync?: () => CSync | undefined;
+  /** 环境变量表; 缺省 `process.env`（透传白名单只取 `DSH_HOME`）。 */
+  env?: () => Readonly<Record<string, string | undefined>>;
 }
 
 /** 失败文案统一前缀（`PLAN.md` 第 4 节第 3 条）。 */
@@ -50,7 +57,8 @@ function describe(error: unknown): string {
 /** 反查键的可读描述（失败文案用）。 */
 function describeTarget(target: KillTarget): string {
   const parts: string[] = [];
-  if (target.sessionId !== undefined) parts.push(`sessionId=${target.sessionId}`);
+  if (target.sessionId !== undefined)
+    parts.push(`sessionId=${target.sessionId}`);
   if (target.alias !== undefined) parts.push(`alias=${target.alias}`);
   if (target.tabId !== undefined) parts.push(`tabId=${target.tabId}`);
   return parts.join(", ");
@@ -64,6 +72,8 @@ export class CSpawnService implements CSpawn {
   readonly #clock: Clock;
   readonly #warn: WarnSink;
   readonly #getSync: (() => CSync | undefined) | undefined;
+  /** 环境变量表（透传白名单用; 缺省 `process.env`, 用例可注入）。 */
+  readonly #env: () => Readonly<Record<string, string | undefined>>;
   /** 动作串行队列（并发 `spawn` 不各开一个 tab 抢同一批差集）。 */
   #queue: Promise<void> = Promise.resolve();
   /** 后台就绪确认的取消面（按 tab id）。 */
@@ -79,6 +89,7 @@ export class CSpawnService implements CSpawn {
     this.#channel = deps.channel;
     this.#registry = deps.registry ?? new SpawnRegistry();
     this.#clock = deps.clock ?? realClock;
+    this.#env = deps.env ?? (() => process.env);
     this.#warn =
       deps.warn ??
       ((message: string): void => {
@@ -156,7 +167,11 @@ export class CSpawnService implements CSpawn {
       );
     }
 
-    const planned = planLaunch(options, this.#config);
+    // 透传父进程的 DSH_HOME：herdr pane 继承 herdr 服务进程的 env，不带就会去 ~/.dsh 找 profile
+    const planned = planLaunch(options, this.#config, {
+      env: this.#env(),
+      warn: this.#warn,
+    });
     if (!planned.ok) throw fail(`参数非法: ${planned.reason}`);
     const plan = planned.plan;
 
@@ -186,6 +201,19 @@ export class CSpawnService implements CSpawn {
 
     if (plan.prompt !== undefined) {
       try {
+        // 先等子会话屏上出现就绪标记（TUI 输入区占位）再投递: `pane run` 之后到 TUI 起来之间
+        // 有窗口, 早发的 `send-keys enter` 会丢, 首条指令就只剩在输入区里没提交
+        // （真机 2026-12-10 复现）。等不到也照投, 只告警一次。
+        const ready = await this.#channel.waitPaneText(
+          created.paneId,
+          this.#config.promptReadyPattern,
+          this.#config.promptReadyTimeoutMs,
+        );
+        if (!ready) {
+          this.#warn(
+            `[c-spawn] warn: 等首条指令就绪超时（${String(this.#config.promptReadyTimeoutMs)}ms 内 pane 上没出现「${this.#config.promptReadyPattern}」）, 仍照投; 若指令停在输入区未提交, 请手动回车或调大 promptReadyTimeoutMs`,
+          );
+        }
         await this.#channel.sendPrompt(created.paneId, plan.prompt);
       } catch (error) {
         await this.#closeQuietly(created.tabId);
@@ -237,7 +265,9 @@ export class CSpawnService implements CSpawn {
     try {
       await sync.aliasClear({ sessionId });
     } catch (error) {
-      this.#warn(`cSync.aliasClear 失败（只告警, session 登记会到期下线）: ${describe(error)}`);
+      this.#warn(
+        `cSync.aliasClear 失败（只告警, session 登记会到期下线）: ${describe(error)}`,
+      );
     }
   }
 
@@ -257,7 +287,9 @@ export class CSpawnService implements CSpawn {
           .map((resource) => resource.key),
       );
     } catch (error) {
-      this.#warn(`读取会话登记基线失败（按本进程已知会话兜底）: ${describe(error)}`);
+      this.#warn(
+        `读取会话登记基线失败（按本进程已知会话兜底）: ${describe(error)}`,
+      );
       return new Set(this.#registry.sessionIds());
     }
   }
@@ -336,7 +368,9 @@ export class CSpawnService implements CSpawn {
     try {
       await this.#channel.closeTab(tabId);
     } catch (error) {
-      this.#warn(`回滚关闭 tab ${tabId} 失败（需人工关闭）: ${describe(error)}`);
+      this.#warn(
+        `回滚关闭 tab ${tabId} 失败（需人工关闭）: ${describe(error)}`,
+      );
     }
   }
 
@@ -356,5 +390,7 @@ export function createCSpawnService(deps: CSpawnServiceDeps): CSpawnService {
 export function errorText(error: unknown): string {
   if (error instanceof ChannelError) return error.message;
   const message = describe(error);
-  return message.startsWith(ERROR_PREFIX) ? message : `${ERROR_PREFIX} ${message}`;
+  return message.startsWith(ERROR_PREFIX)
+    ? message
+    : `${ERROR_PREFIX} ${message}`;
 }

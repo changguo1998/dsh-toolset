@@ -29,6 +29,12 @@ export const DEFAULT_READY_TIMEOUT_MS = 120_000;
 /** 就绪确认轮询间隔（毫秒）。 */
 export const DEFAULT_POLL_INTERVAL_MS = 500;
 
+/** 投递首条指令前等的屏上字面量: 本仓 TUI 输入区占位文案。 */
+export const DEFAULT_PROMPT_READY_PATTERN = "Type a message";
+
+/** 等上面那段字面量的超时（毫秒）: 超时也照投, 只是不保证回车生效。 */
+export const DEFAULT_PROMPT_READY_TIMEOUT_MS = 20_000;
+
 /** 同时存活的会话上限。 */
 export const DEFAULT_MAX_LIVE = 4;
 
@@ -60,6 +66,10 @@ export interface CSpawnConfig {
   readyTimeoutMs?: number;
   /** 就绪确认轮询间隔（毫秒）; 缺省 500。 */
   pollIntervalMs?: number;
+  /** 投递首条指令前等 pane 屏上出现这段字面量; 缺省 `Type a message`（本仓 TUI 输入区占位）。 */
+  promptReadyPattern?: string;
+  /** 等上面那段字面量的超时（毫秒）; 缺省 20000。 */
+  promptReadyTimeoutMs?: number;
   /** 同时存活会话上限; 缺省 4。 */
   maxLive?: number;
 }
@@ -74,6 +84,8 @@ export interface ResolvedCSpawnConfig {
   socketTimeoutMs: number;
   readyTimeoutMs: number;
   pollIntervalMs: number;
+  promptReadyPattern: string;
+  promptReadyTimeoutMs: number;
   maxLive: number;
 }
 
@@ -282,6 +294,19 @@ export function resolveConfig(
         isMillis,
         warnOnce,
       ) ?? DEFAULT_POLL_INTERVAL_MS,
+    promptReadyPattern:
+      pickString(
+        "promptReadyPattern",
+        [level("配置", config.promptReadyPattern)],
+        warnOnce,
+      ) ?? DEFAULT_PROMPT_READY_PATTERN,
+    promptReadyTimeoutMs:
+      pickNumber(
+        "promptReadyTimeoutMs",
+        [level("配置", config.promptReadyTimeoutMs)],
+        isMillis,
+        warnOnce,
+      ) ?? DEFAULT_PROMPT_READY_TIMEOUT_MS,
     maxLive:
       pickNumber(
         "maxLive",

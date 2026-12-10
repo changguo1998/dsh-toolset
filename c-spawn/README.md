@@ -35,6 +35,11 @@ profile 的 `cordis.patch.yml` 在本条目 `c-spawn` 下追加 `config`，九�
 2. `herdrSocketPath`：herdr unix socket；缺省 `HERDR_SOCKET_PATH`，再缺省 `$XDG_CONFIG_HOME/herdr/herdr.sock`，再缺省 `~/.config/herdr/herdr.sock`。
 3. `launchCommand`：tab 内启动命令；缺省 `dsh`（允许自带参数，如 `dsh --profile fff`）。
 4. `createTimeoutMs` / `closeTimeoutMs` / `socketTimeoutMs` / `readyTimeoutMs` / `pollIntervalMs` / `maxLive`：缺省 5000 / 3000 / 500 / 120000 / 500 / 4。
+5. `promptReadyPattern` / `promptReadyTimeoutMs`：投递首条指令前等 pane 屏上出现这段字面量（缺省 `Type a message`，即本仓 TUI 输入区占位）与超时（缺省 20000）；等不到也照投并告警一次。
+
+启动命令会自动透传父进程的 `DSH_HOME`（`env DSH_HOME=… <launchCommand>`）：herdr pane 继承的是 herdr 服务进程的 env，不带的话子会话会去 `~/.dsh` 找 profile；值含空白或 shell 元字符时跳过并告警。
+
+首条指令的投递时序：`pane run` → `pane wait-output` 等就绪标记 → `pane send-text` + `pane send-keys enter`。早发的回车会在 TUI 起来前丢掉，指令就只剩在输入区里没提交。
 
 另从 herdr 握手期注入的 `HERDR_WORKSPACE_ID` 取 `tab create --workspace`；取不到即省略该参数（由 herdr 用默认 workspace）。
 
