@@ -12,7 +12,7 @@
 
 ## TUI
 
-`TUI/src/app/` 状态与纯函数层（state/layout），`TUI/src/renderer/` 终端渲染层，`TUI/src/app/adapter/` 插拔适配层，`TUI/demo/` mock demo。
+`TUI/src/app/` 状态与纯函数层（state/layout），`TUI/src/app/controller/` 控制器可拆件（panels / lifecycle / restore，各自只经结构面工作），`TUI/src/renderer/` 终端渲染层，`TUI/src/app/adapter/` 插拔适配层，`TUI/demo/` mock demo。
 
 ## 插件（20 个）
 

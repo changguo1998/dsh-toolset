@@ -252,7 +252,11 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
 
 ```text
 src/main.ts              插件入口（取宿主服务 → 建 App → 接事件 → 挂卸载）
-src/app/index.ts         App 控制器（状态 + renderer + 运行时节律）
+src/app/index.ts         App 控制器（装配、生命周期起停、按键与提交入口、会话切换与新建）
+src/app/controller/      控制器的可拆件（各自只经结构面工作, 不 import App）:
+                         panels（各面板宿主出口与列表面板数据装载）/
+                         lifecycle（运行期节拍、命令目录、空会话清理、审批答复、退出链）/
+                         restore（快照回填、模型与模式回填、恢复会话重放、上下文窗口解析）
 src/app/runtime/         绘制节律 / 按键 / 事件桥 / 生命周期 / 服务面惰读 / ctx 读取面 /
                          本地界面命令 / slash 路由 / 补全与 `@` 提及调度 / help 文案 /
                          问答面板 / 模型选择面板 / 状态选项面板 / 历史会话面板 /
