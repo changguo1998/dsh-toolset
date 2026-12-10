@@ -190,11 +190,18 @@ const NEXT_HINTS: Record<GroupErrorCode, string> = {
   unavailable: "确认 cSync / cChannel 已加载; 缺面时组操作与投递都不可用",
 };
 
-/** 取参数对象（非对象回空对象）。 */
+/** 取参数对象（先拆 `arguments` / `params` / `input` 包装，非对象回空对象）。 */
 function argsOf(input: unknown): Record<string, unknown> {
-  return input !== null && typeof input === "object"
-    ? (input as Record<string, unknown>)
-    : {};
+  if (input === null || typeof input !== "object") return {};
+  const record = input as Record<string, unknown>;
+  // cTool.register 派发给执行体的是 `{ arguments, callId, agent, … }` 执行上下文，
+  // 模型参数在 `arguments` 里；只读裸对象会把整份参数读成空（真机 2026-12-10 复现）。
+  for (const key of ["arguments", "params", "input"] as const) {
+    const wrapped = record[key];
+    if (wrapped !== null && typeof wrapped === "object")
+      return wrapped as Record<string, unknown>;
+  }
+  return record;
 }
 
 /** 取字符串参数: 非字符串即非法; 空串视为未给。 */

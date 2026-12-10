@@ -195,3 +195,17 @@ test('readToolFace 读 ctx.get("cTool")', () => {
   assert.equal(readToolFace(ctx), ctx.tool);
   assert.equal(readToolFace(new FakeCtx({ withTool: false })), undefined);
 });
+
+test("入参包装: cTool 派发的 {arguments} 执行上下文里也能取到 script", () => {
+  // 真机契约（2026-12-10 修）：register 的执行体收到的是 { arguments, callId, agent, … }，
+  // 只读裸对象会把整份参数读成空，表现为「参数 script 必须是非空字符串」。
+  const parsed = parseToolInput({
+    arguments: { script: "echo ok", language: "bash" },
+    callId: "call-1",
+  });
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    assert.equal(parsed.input.script, "echo ok");
+    assert.equal(parsed.input.language, "bash");
+  }
+});

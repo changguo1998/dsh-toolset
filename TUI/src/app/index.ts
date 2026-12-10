@@ -315,6 +315,8 @@ export interface AppDependencies {
   permissionPresets?: (() => unknown) | undefined;
   /** `agents` 服务惰读（/session 切换与 /new 新建的宿主入口） */
   agents?: (() => unknown) | undefined;
+  /** 建/恢复会话时透传的 `agentOptions`（模型路由 provider/model/effort；缺省不传） */
+  agentOptions?: Record<string, unknown> | undefined;
   /** `sessionQuery` 服务惰读（历史会话列表 / 内容 / 标题；缺失时 /session 不可用） */
   sessionQuery?: (() => unknown) | undefined;
   /** `sessions` 服务惰读（live 会话判定与删除守卫） */
@@ -412,6 +414,8 @@ export class App {
   readonly #approvalService: (() => unknown) | undefined;
   readonly #permissionPresets: (() => unknown) | undefined;
   readonly #agents: (() => unknown) | undefined;
+  /** 建/恢复会话时透传的模型路由（`/new` 与 `/session` 切换共用） */
+  readonly #agentOptions: Record<string, unknown> | undefined;
   readonly #sessionQuery: (() => unknown) | undefined;
   readonly #sessions: (() => unknown) | undefined;
   readonly #sessionTitle: (() => unknown) | undefined;
@@ -498,6 +502,7 @@ export class App {
     this.#approvalService = deps.approval;
     this.#permissionPresets = deps.permissionPresets;
     this.#agents = deps.agents;
+    this.#agentOptions = deps.agentOptions;
     this.#sessionQuery = deps.sessionQuery;
     this.#sessions = deps.sessions;
     this.#sessionTitle = deps.sessionTitle;
@@ -2018,7 +2023,13 @@ export class App {
     if (agents === undefined) throw new Error("agents 服务不可用");
     await disposeHandle(this.#handle);
     this.#handle = undefined;
-    const handle = await resumeAgentSession({ agents, sessionId: id });
+    const handle = await resumeAgentSession({
+      agents,
+      sessionId: id,
+      ...(this.#agentOptions === undefined
+        ? {}
+        : { agentOptions: this.#agentOptions }),
+    });
     this.#adoptHandle(handle);
   }
 
@@ -2033,6 +2044,9 @@ export class App {
       agents,
       sessionId,
       cwd: process.cwd(),
+      ...(this.#agentOptions === undefined
+        ? {}
+        : { agentOptions: this.#agentOptions }),
     });
     const adopted = this.#adoptHandle(handle);
     return { id: adopted ?? sessionId };

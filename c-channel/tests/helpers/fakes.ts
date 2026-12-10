@@ -443,8 +443,9 @@ export function makeCtx(
     };
   }
   if (signature.effect !== false) {
-    ctx["effect"] = (dispose: () => void): void => {
-      effects.push(dispose);
+    // cordis 语义：立即执行回调，保存其返回值作为撤销函数
+    ctx["effect"] = (execute: () => () => void): void => {
+      effects.push(execute());
     };
   }
   if (signature.on !== false) {

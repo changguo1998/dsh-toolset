@@ -97,11 +97,18 @@ export function readService<T>(ctx: unknown, name: string): T | undefined {
   }
 }
 
-/** 取参数对象（非对象回空对象）。 */
+/** 取参数对象（先拆 `arguments` / `params` / `input` 包装，非对象回空对象）。 */
 function argsOf(input: unknown): Record<string, unknown> {
-  return input !== null && typeof input === "object"
-    ? (input as Record<string, unknown>)
-    : {};
+  if (input === null || typeof input !== "object") return {};
+  const record = input as Record<string, unknown>;
+  // cTool.register 派发给执行体的是 `{ arguments, callId, agent, … }` 执行上下文，
+  // 模型参数在 `arguments` 里；只读裸对象会把整份参数读成空（真机 2026-12-10 复现）。
+  for (const key of ["arguments", "params", "input"] as const) {
+    const wrapped = record[key];
+    if (wrapped !== null && typeof wrapped === "object")
+      return wrapped as Record<string, unknown>;
+  }
+  return record;
 }
 
 /** 取一组可选字符串参数: 空串视为未给; 任一项类型不符即整组拒收。 */

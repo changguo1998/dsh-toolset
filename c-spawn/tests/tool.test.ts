@@ -23,11 +23,13 @@ import {
 } from "../src/tool.ts";
 
 /** 假工具登记面: 收集登记声明, 回一个注销函数。 */
-function makeCtx(options: {
-  withTool?: boolean;
-  registerThrows?: boolean;
-  handle?: boolean;
-} = {}): {
+function makeCtx(
+  options: {
+    withTool?: boolean;
+    registerThrows?: boolean;
+    handle?: boolean;
+  } = {},
+): {
   ctx: Record<string, unknown>;
   registered: CoagentTool[];
   disposed: number;
@@ -46,7 +48,11 @@ function makeCtx(options: {
   };
   const ctx: Record<string, unknown> = {
     get: (key: string): unknown =>
-      options.withTool === false ? undefined : key === "cTool" ? registrar : undefined,
+      options.withTool === false
+        ? undefined
+        : key === "cTool"
+          ? registrar
+          : undefined,
   };
   return {
     ctx,
@@ -58,11 +64,13 @@ function makeCtx(options: {
 }
 
 /** 造工具依赖桩（记录入参, 可按需失败）。 */
-function makeDeps(options: {
-  records?: readonly SpawnRecord[];
-  spawnFails?: boolean;
-  killFails?: boolean;
-} = {}): {
+function makeDeps(
+  options: {
+    records?: readonly SpawnRecord[];
+    spawnFails?: boolean;
+    killFails?: boolean;
+  } = {},
+): {
   deps: CoagentDeps;
   spawnCalls: Array<SpawnOptions | undefined>;
   killCalls: Array<KillTarget | undefined>;
@@ -117,7 +125,15 @@ test("登记: 名 coagent, 参数面三 action, 初始工具", () => {
     "list",
     "kill",
   ]);
-  for (const key of ["prompt", "cwd", "model", "permission", "sessionId", "alias", "tabId"]) {
+  for (const key of [
+    "prompt",
+    "cwd",
+    "model",
+    "permission",
+    "sessionId",
+    "alias",
+    "tabId",
+  ]) {
     assert.ok(key in parameters.properties, `参数面缺 ${key}`);
   }
   assert.deepEqual([...COAGENT_ACTIONS], ["spawn", "list", "kill"]);
@@ -159,6 +175,18 @@ test("登记: 登记调用抛错时回 failed 并告警", () => {
   );
   assert.deepEqual(outcome, { registered: false, reason: "failed" });
   assert.match(warnings[0] ?? "", /coagent 登记失败/u);
+});
+
+test("入参包装: cTool 派发的 {arguments} 执行上下文里也能取到 action", async () => {
+  // 真机契约（2026-12-10 修）：register 的执行体收到的是 { arguments, callId, agent, … }，
+  // 只读裸对象会把整份参数读成空，表现为「未知动作 undefined」。
+  const tool = buildCoagentTool(makeDeps().deps);
+  const result = (await tool.execute({
+    arguments: { action: "list" },
+    callId: "call-1",
+  })) as { ok: boolean; action: string };
+  assert.equal(result.ok, true);
+  assert.equal(result.action, "list");
 });
 
 test("spawn 动作: 透传首条指令 / cwd / 模型 / 权限, 回执带 tab id 与 pid", async () => {
@@ -206,9 +234,7 @@ test("list 动作: 回本会话记录与本机状态, 通道不可用时照常�
   registry.markUnclaimed("tab-2", "就绪超时（120s 内没出现新登记）");
   const records = registry.list();
 
-  const tool = buildCoagentTool(
-    makeDeps({ records, spawnFails: true }).deps,
-  );
+  const tool = buildCoagentTool(makeDeps({ records, spawnFails: true }).deps);
   const result = (await tool.execute({ action: "list" })) as {
     ok: boolean;
     records: Array<{ tabId: string; state: string }>;
@@ -222,7 +248,10 @@ test("list 动作: 回本会话记录与本机状态, 通道不可用时照常�
       ["tab-2", "unclaimed"],
     ],
   );
-  assert.equal(result.text.split("\n")[0], "tab\tstate\tsession\talias\tpid\treason");
+  assert.equal(
+    result.text.split("\n")[0],
+    "tab\tstate\tsession\talias\tpid\treason",
+  );
   assert.match(result.text, /tab-1\tready\tsession-1\tw1\t7\t-/u);
   assert.match(result.text, /tab-2\tunclaimed\t-\t-\t-\t就绪超时/u);
 });

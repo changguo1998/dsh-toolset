@@ -132,9 +132,24 @@ function parseEnv(value: unknown): Record<string, string> | undefined {
   return env;
 }
 
+/**
+ * 拆掉工具入参的包装：`cTool.register` 派发时给的是 `{ arguments, callId, agent, … }`
+ * 执行上下文，模型参数在 `arguments` 里；宿主直调则可能是 `params` / `input` 或裸参数表。
+ * 四种形态都认（与 c-memory / c-flow 同口径），否则真机上参数会被整体读成空。
+ */
+function unwrapArguments(input: unknown): unknown {
+  const record = asRecord(input);
+  if (record === undefined) return input;
+  for (const key of ["arguments", "params", "input"] as const) {
+    const wrapped = record[key];
+    if (wrapped !== null && typeof wrapped === "object") return wrapped;
+  }
+  return record;
+}
+
 /** 归一工具入参; 语言写法不认识时回错, 其余非法值按未给处理。 */
 export function parseToolInput(input: unknown): ParsedInput {
-  const record = asRecord(input);
+  const record = asRecord(unwrapArguments(input));
   if (record === undefined) {
     return { ok: false, error: "c-run: 参数必须是对象" };
   }

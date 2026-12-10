@@ -39,7 +39,8 @@ const METHODS = [
 interface CtxStub {
   provide?: (key: string, value: unknown) => void;
   get?: (key: string) => unknown;
-  effect?: (fn: () => void) => void;
+  // cordis 语义：立即执行回调，保存其返回值作为撤销函数
+  effect?: (execute: () => () => void) => void;
   on?: (event: string, handler: () => void) => void;
   logger?: (scope: string) => { info: (message: string) => void };
   cSync?: CSync;
@@ -66,8 +67,9 @@ function makeCtx(
     handlers,
     warnings,
     logger: () => ({ info: (message: string) => warnings.push(message) }),
-    effect: (fn) => {
-      disposers.push(fn);
+    // cordis 语义：立即执行回调，保存其返回值作为撤销函数
+    effect: (execute: () => () => void) => {
+      disposers.push(execute());
     },
     on: (event, handler) => {
       const list = handlers.get(event) ?? [];

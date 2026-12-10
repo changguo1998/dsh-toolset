@@ -5,7 +5,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { apply, assemble } from "../src/main.ts";
+import { apply, assemble, resolveModelRoute } from "../src/main.ts";
 import { createFakeRenderer } from "./helpers/fakeRenderer.ts";
 import { createFakeAgent } from "./helpers/appHarness.ts";
 
@@ -167,4 +167,84 @@ test("apply：装配失败时直写 stderr（宿主 boot 期不输出 logger 的
     process.stderr.write = original;
   }
   assert.ok(chunks.some((chunk) => chunk.includes("[tui] warn: 装配失败")));
+});
+
+test("resolveModelRoute：取宿主 agentDefaultModel 的当前选择（含 effort）", () => {
+  const ctx = {
+    get: (name: string) =>
+      name === "agentDefaultModel"
+        ? {
+            currentSelection: () => ({
+              provider: "tg",
+              model: "ds41f",
+              reasoningEffort: "low",
+            }),
+          }
+        : undefined,
+  };
+  assert.deepEqual(resolveModelRoute(ctx), {
+    provider: "tg",
+    model: "ds41f",
+    reasoningEffort: "low",
+  });
+});
+
+test("resolveModelRoute：缺面 / 缺字段 / 抛错都回空对象并告警一次", () => {
+  const warnings: string[] = [];
+  const warnOnce = (key: string, message: string): void => {
+    warnings.push(`${key}:${message}`);
+  };
+  assert.deepEqual(resolveModelRoute(undefined, warnOnce), {});
+  assert.deepEqual(
+    resolveModelRoute(
+      { get: () => ({ currentSelection: () => ({ provider: "tg" }) }) },
+      warnOnce,
+    ),
+    {},
+  );
+  assert.deepEqual(
+    resolveModelRoute(
+      {
+        get: () => ({
+          currentSelection: () => {
+            throw new Error("boom");
+          },
+        }),
+      },
+      warnOnce,
+    ),
+    {},
+  );
+  assert.equal(warnings.length, 3);
+  assert.ok(warnings[0]?.startsWith("model-route-empty:"));
+});
+
+test("装配：模型路由经 agentOptions 传给 agents.create（宿主 pre-step 需要它）", async () => {
+  const agent = createFakeAgent("session-route");
+  const created: unknown[] = [];
+  const ctx = {
+    get: (name: string) => {
+      if (name === "agents") {
+        return {
+          create: (input: unknown) => {
+            created.push(input);
+            return Promise.resolve({ agent, dispose: () => Promise.resolve() });
+          },
+        };
+      }
+      if (name === "agentDefaultModel") {
+        return { currentSelection: () => ({ provider: "tg", model: "ds41f" }) };
+      }
+      return undefined;
+    },
+    on: () => () => {},
+    effect: () => {},
+    logger: () => ({ warn: () => {} }),
+  };
+  const assembly = await assemble({ ctx, renderer: createFakeRenderer() });
+  assert.deepEqual((created[0] as { agentOptions?: unknown }).agentOptions, {
+    provider: "tg",
+    model: "ds41f",
+  });
+  assembly.dispose({ exit: false });
 });

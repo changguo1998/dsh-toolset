@@ -90,11 +90,17 @@ type ToolResult =
   | { ok: true; action: ChannelAction; text: string; [key: string]: unknown }
   | { ok: false; action?: string; error: string; next?: string };
 
-/** 取参数对象（非对象回空对象）。 */
+/** 取参数对象（先拆 `arguments` / `params` / `input` 包装，非对象回空对象）。 */
 function argsOf(input: unknown): Record<string, unknown> {
-  return input !== null && typeof input === "object"
-    ? (input as Record<string, unknown>)
-    : {};
+  if (input === null || typeof input !== "object") return {};
+  const record = input as Record<string, unknown>;
+  // cTool.register 派发给执行体的是 `{ arguments, callId, agent, … }` 执行上下文
+  for (const key of ["arguments", "params", "input"] as const) {
+    const wrapped = record[key];
+    if (wrapped !== null && typeof wrapped === "object")
+      return wrapped as Record<string, unknown>;
+  }
+  return record;
 }
 
 /** 取可选字符串参数: 空串视为未给; 类型不符即 `undefined`（由各 action 判错）。 */

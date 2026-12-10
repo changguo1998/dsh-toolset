@@ -107,6 +107,62 @@ export function resolveStartupThemes(
   return resolveThemes(config.theme);
 }
 
+/** `ctx.agentDefaultModel` 的结构面（宿主 `@deepseek-ai/dsh-agent-default-model`）。 */
+interface AgentDefaultModelFace {
+  currentSelection?(): ModelSelectionFace | undefined;
+}
+
+/** 模型选择（provider / model 必填，effort 可选）。 */
+interface ModelSelectionFace {
+  provider?: unknown;
+  model?: unknown;
+  reasoningEffort?: unknown;
+}
+
+/**
+ * 会话初始模型路由（`AgentOptions`）：宿主 `agent-default-model` 只是配置持有者
+ * （`@deepseek-ai/dsh-agent-default-model` 的 `currentSelection()`），**不会**把选择写进 agent。
+ * `agents.create` / `agents.resume` 不带 route 时，agent 的 `model.current()` 为 undefined，
+ * 宿主在首个 pre-step 抛 `has no provider/model`，而该错误在 driver 边界被吞掉 —— 表现为
+ * 「提交后无回合、无报错」。故建会话前必须显式取一次路由（旧代 `TUI/src/main.ts:790-820` 同口径）。
+ *
+ * @param ctx 宿主 context（用局部结构类型，不 import 宿主包）
+ * @param warnOnce 同一 key 只报一次的告警出口；路由为空时提示一句
+ * @returns 可空对象：`{ provider, model, reasoningEffort? }`，缺 provider/model 时回 `{}`
+ */
+export function resolveModelRoute(
+  ctx: unknown,
+  warnOnce?: (key: string, message: string) => void,
+): Record<string, unknown> {
+  const service = readService<AgentDefaultModelFace>(ctx, "agentDefaultModel");
+  let selection: ModelSelectionFace | undefined;
+  try {
+    selection = service?.currentSelection?.();
+  } catch {
+    selection = undefined;
+  }
+  const provider =
+    typeof selection?.provider === "string" ? selection.provider : "";
+  const model = typeof selection?.model === "string" ? selection.model : "";
+  if (provider === "" || model === "") {
+    warnOnce?.(
+      "model-route-empty",
+      "agentDefaultModel 未给出 provider/model：agent 将无法发起请求（宿主 pre-step 会报 has no provider/model）",
+    );
+    return {};
+  }
+  const reasoningEffort =
+    typeof selection?.reasoningEffort === "string" &&
+    selection.reasoningEffort !== ""
+      ? selection.reasoningEffort
+      : undefined;
+  return {
+    provider,
+    model,
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+  };
+}
+
 /**
  * 纯装配：解析参数、建会话、建 renderer 与 App、订阅宿主事件。
  * 任何宿主面缺失都降级（告警一次），不抛错给宿主。
@@ -137,7 +193,11 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
   const startup = parseStartupArgs(readCmdlineArgs(ctx));
   const resumeId = startup.resume ?? config.resume;
   const wantContinue = startup.continueLatest || config.continueLatest === true;
-  const agentOptions: Record<string, unknown> = {};
+  // 初始模型路由：必须显式传给 agents.create / agents.resume（见 resolveModelRoute 注释）
+  const agentOptions: Record<string, unknown> = resolveModelRoute(
+    ctx,
+    warnOnce,
+  );
   const cwd = config.cwd ?? process.cwd();
 
   let handle: unknown;
@@ -190,6 +250,8 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     // 空会话自动清理（旧代缺省开启：未配置即 true）
     autoCleanEmpty: mergedConfig.session?.autoCleanEmpty ?? true,
     ...(sessionId === undefined ? {} : { sessionId }),
+    // /new 与 /session 切换也走 agents.create / agents.resume：沿用同一模型路由
+    ...(Object.keys(agentOptions).length === 0 ? {} : { agentOptions }),
     boundary: () => readService<unknown>(ctx, "cBoundary"),
     // 标题栏 plan 段位来源（本仓 cFlow 服务面；缺失时按灰）
     cFlow: () => readService<unknown>(ctx, "cFlow"),

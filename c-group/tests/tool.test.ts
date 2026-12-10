@@ -151,6 +151,17 @@ async function exec(
   return result as Record<string, unknown>;
 }
 
+test("入参包装: cTool 派发的 {arguments} 执行上下文里也能取到 action", async () => {
+  // 真机契约（2026-12-10 修）：register 的执行体收到的是 { arguments, callId, agent, … }，
+  // 只读裸对象会把整份参数读成空，表现为「未知动作 undefined」。
+  const result = await exec(makeDeps().deps, {
+    arguments: { action: "create", group: "g1" },
+    callId: "call-1",
+  });
+  assert.equal(result["ok"], true);
+  assert.equal(result["action"], "create");
+});
+
 test("声明: 名称、八动作、初始工具、来源与短说明", () => {
   const tool = buildGroupTool(makeDeps().deps);
   assert.equal(tool.name, GROUP_TOOL);

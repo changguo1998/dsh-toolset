@@ -108,8 +108,9 @@ test("真实定时器：到点触发, 撤销后不再触发", async () => {
 test("真实定时器：撤销动作挂到 ctx.effect, 卸载即清", async () => {
   const disposers: Array<() => void> = [];
   const ctx = {
-    effect(fn: () => void) {
-      disposers.push(fn);
+    // cordis 语义：立即执行回调，保存其返回值作为撤销函数
+    effect(execute: () => () => void) {
+      disposers.push(execute());
     },
   };
   const timers = createTimers({ ctx });

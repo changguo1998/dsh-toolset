@@ -100,7 +100,9 @@ export function attachEffect(ctx: unknown, dispose: () => void): boolean {
   const effect = (ctx as Record<string, unknown>)["effect"];
   if (typeof effect !== "function") return false;
   try {
-    (effect as (fn: () => void) => unknown).call(ctx, dispose);
+    // cordis 的 effect 会**立即执行**回调并用其返回值当注销函数：直接把 dispose 传进去
+    // 等于当场注销（真机 2026-12-10 复现：c_channel 登记后被立刻摘除），故必须包一层。
+    (effect as (execute: () => () => void) => unknown).call(ctx, () => dispose);
     return true;
   } catch {
     return false;

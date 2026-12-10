@@ -45,11 +45,26 @@ export function asAgentLike(value: unknown): DshAgentLike | undefined {
       ? (agent.steer as (message: DshUserMessageLike) => void)
       : undefined;
   if (followup === undefined && steer === undefined) return undefined;
+  // 宿主 Agent 的方法是**依赖 this** 的类方法（内部调 `this.send` / `this.wakeDriver`）：
+  // 从对象上摘下来裸调用会抛 `this.send is not a function`（真机 2026-12-10 已复现，
+  // 表现为提交后无回合、无报错）。故一律以原对象为 receiver 转发。
   return {
     session: { id },
     followup:
-      followup ?? ((message: DshUserMessageLike): void => steer?.(message)),
-    ...(steer === undefined ? {} : { steer }),
+      followup === undefined
+        ? (message: DshUserMessageLike): void => {
+            steer?.call(value, message);
+          }
+        : (message: DshUserMessageLike): void => {
+            followup.call(value, message);
+          },
+    ...(steer === undefined
+      ? {}
+      : {
+          steer: (message: DshUserMessageLike): void => {
+            steer.call(value, message);
+          },
+        }),
   };
 }
 

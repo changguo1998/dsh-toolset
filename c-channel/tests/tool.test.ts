@@ -219,3 +219,16 @@ test("登记抛错: 回 failed 并告警", () => {
 test("空收件箱渲染为固定文案", () => {
   assert.equal(renderInbox([]), "收件箱为空");
 });
+
+test("入参包装: cTool 派发的 {arguments} 执行上下文里也能取到 action", async () => {
+  // 真机契约（2026-12-10 修）：register 的执行体收到的是 { arguments, callId, agent, … }，
+  // 只读裸对象会把整份参数读成空，表现为「未知动作 undefined」。
+  const { deps } = makeDeps();
+  const tool = buildChannelTool(deps);
+  const result = (await tool.execute({
+    arguments: { action: "inbox" },
+    callId: "call-1",
+  })) as Record<string, unknown>;
+  assert.equal(result["ok"], true);
+  assert.equal(result["action"], "inbox");
+});

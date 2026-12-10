@@ -139,9 +139,7 @@ interface FakeSync {
 }
 
 /** 造假 cSync（只实现本包用到的三个方法, 其余按类型断言）。 */
-function makeFakeSync(
-  options: { failAliasClear?: boolean } = {},
-): FakeSync {
+function makeFakeSync(options: { failAliasClear?: boolean } = {}): FakeSync {
   const resources: SyncResourceSnapshot[] = [];
   const state: FakeSync = {
     face: undefined as unknown as CSync,
@@ -227,13 +225,15 @@ function makeConfig(
 }
 
 /** 装配一次服务面, 回齐用例要看的桩与告警。 */
-function makeService(options: {
-  channelOptions?: Parameters<typeof makeFakeChannel>[0];
-  config?: Partial<ResolvedCSpawnConfig>;
-  sync?: FakeSync | undefined;
-  clock?: Clock;
-  registry?: SpawnRegistry;
-} = {}): {
+function makeService(
+  options: {
+    channelOptions?: Parameters<typeof makeFakeChannel>[0];
+    config?: Partial<ResolvedCSpawnConfig>;
+    sync?: FakeSync | undefined;
+    clock?: Clock;
+    registry?: SpawnRegistry;
+  } = {},
+): {
   service: CSpawnService;
   channel: HerdrChannel;
   calls: ChannelCalls;
@@ -266,7 +266,10 @@ test("spawn: tab create 带 cwd 与 label, pane run 带拼好的启动命令, �
   assert.deepEqual(receipt, { tabId: "tab-1", pid: 4242 });
   assert.deepEqual(calls.createTab, [{ cwd: "/tmp/work", label: "c-spawn/1" }]);
   assert.deepEqual(calls.runPane, [
-    { paneId: "pane-1", command: "dsh --model deepseek-flash --permission ask" },
+    {
+      paneId: "pane-1",
+      command: "dsh --model deepseek-flash --permission ask",
+    },
   ]);
 
   // 立即回执: 回执返回时记录仍是 starting（就绪在后台确认）。
@@ -316,7 +319,9 @@ test("spawn: maxLive 上限挡住第三次拉起", async () => {
 });
 
 test("spawn: 通道不可用时 fail-closed（抛 c-spawn: 错误, 不退化）", async () => {
-  const { service, calls } = makeService({ channelOptions: { available: false } });
+  const { service, calls } = makeService({
+    channelOptions: { available: false },
+  });
   await assert.rejects(service.spawn(), (error: unknown) => {
     assert.ok(error instanceof ChannelError);
     assert.equal(error.code, "herdr-unavailable");
@@ -329,7 +334,9 @@ test("spawn: 通道不可用时 fail-closed（抛 c-spawn: 错误, 不退化）"
 });
 
 test("spawn: tab create 失败即抛错, 不登记也不回滚（tab 没建成）", async () => {
-  const { service, calls } = makeService({ channelOptions: { fail: ["create"] } });
+  const { service, calls } = makeService({
+    channelOptions: { fail: ["create"] },
+  });
   await assert.rejects(service.spawn(), (error: unknown) => {
     assert.ok(error instanceof ChannelError);
     assert.equal(error.code, "herdr-cli-failed");
@@ -352,7 +359,9 @@ test("spawn: pane run 失败即抛错, 并回滚关闭已开的 tab", async () =
 });
 
 test("spawn: 首条指令投递失败即抛错, 并回滚关闭 tab 与登记", async () => {
-  const { service, calls } = makeService({ channelOptions: { fail: ["send"] } });
+  const { service, calls } = makeService({
+    channelOptions: { fail: ["send"] },
+  });
   await assert.rejects(service.spawn({ prompt: "hi" }), (error: unknown) => {
     assert.ok(error instanceof ChannelError);
     assert.match(error.message, /send-text/u);
@@ -406,13 +415,17 @@ test("就绪超时: 不抛错, 记录转 unclaimed 并留原因（附屏尾）",
 });
 
 test("就绪: cSync 未挂上时拉起仍回执, 记录走 unclaimed 并告警一次", async () => {
-  const { service, warnings } = makeService({ sync: undefined, config: { readyTimeoutMs: 1_000 } });
+  const { service, warnings } = makeService({
+    sync: undefined,
+    config: { readyTimeoutMs: 1_000 },
+  });
   const receipt = await service.spawn();
   assert.equal(receipt.tabId, "tab-1");
   await service.settle();
   assert.equal(service.registry.get("tab-1")?.state, "unclaimed");
   assert.equal(
-    warnings.filter((message) => message.includes("就绪判定只能等它挂上")).length,
+    warnings.filter((message) => message.includes("就绪判定只能等它挂上"))
+      .length,
     1,
   );
 });
@@ -526,8 +539,9 @@ test("apply 接线: 挂 cSpawn、经 cTool 登记 coagent、撤销挂 ctx.effect
     provide: (key: string, value: unknown): void => {
       provided.set(key, value);
     },
-    effect: (fn: () => void): void => {
-      effects.push(fn);
+    // cordis 语义：立即执行回调，保存其返回值作为撤销函数
+    effect: (execute: () => () => void): void => {
+      effects.push(execute());
     },
     logger: () => ({ info: (message: string) => messages.push(message) }),
     get: (key: string): unknown => {
