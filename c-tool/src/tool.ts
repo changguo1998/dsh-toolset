@@ -127,7 +127,7 @@ export function buildQueryTool(deps: RevealDeps): ToolRegistration {
           name,
           state: "failed",
           error: outcome.reason,
-          text: `查询失败: ${name} 未在 catalog 中`,
+          text: `查询失败: ${outcome.reason}`,
         };
       }
       if (outcome.state === "already-revealed") {

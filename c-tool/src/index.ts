@@ -440,11 +440,14 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
   const catalog = new Catalog();
   const grants = new RevealGrants();
   const freeze = new FreezeState();
+  // 初始工具集: 注册期写入（声明 `initial: true` 的工具不进 catalog）, 查询失败时据此提示。
+  const declaredInitial = new Set<string>();
   const revealDeps: RevealDeps = {
     grants,
     catalog,
     memory: () => readService<MemoryFaceLike>(ctx, "cMemory"),
     warnOnce: diagnostics.warnOnce,
+    isInitial: (name) => declaredInitial.has(name),
   };
 
   const tools = resolveHostTools(ctx);
@@ -454,7 +457,7 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
     surfaces: undefined,
     managed: new Set<string>(),
     owned: new Set<string>(),
-    declaredInitial: new Set<string>(),
+    declaredInitial,
     disposers: new Map<string, () => void>(),
     disposed: false,
   };

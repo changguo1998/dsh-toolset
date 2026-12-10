@@ -17,7 +17,7 @@ DSH（DeepSeek Harness）进程内插件：工具注册与咨询 —— 统一�
 
 ## 模型工具
 
-1. `c_tool_query`（本包登记，初始工具）：参数为工具名；命中即写本会话授权并经 `cMemory.memorize(c-tool:revealed:<会话 id>:<工具名>, 正文)` 投递全文与完整 schema；重复查询只回「已揭示」。
+1. `c_tool_query`（本包登记，初始工具）：参数为工具名；命中即写本会话授权并经 `cMemory.memorize(c-tool:revealed:<会话 id>:<工具名>, 正文)` 投递全文与完整 schema；重复查询只回「已揭示」。查初始工具（`initial: true`，保留完整定义、不进 catalog）时回「是初始工具, 无需揭示即可调用」，查未登记的名字才回「catalog 里没有工具」。
 
 ## 配置
 

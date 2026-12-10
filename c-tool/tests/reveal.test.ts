@@ -114,6 +114,27 @@ test("未命中 catalog: 回失败且不写授权", () => {
   assert.equal(memory.calls.length, 0);
 });
 
+test("查初始工具: 回「无需揭示」而不是「catalog 里没有」", () => {
+  const memory = memoryStub();
+  const { deps } = setup(memory);
+  const withInitial: RevealDeps = {
+    ...deps,
+    isInitial: (name) => name === "c_channel",
+  };
+  const outcome = revealTool(withInitial, "s1", "c_channel");
+  assert.equal(outcome.ok, false);
+  assert.match(
+    outcome.ok === false ? outcome.reason : "",
+    /c_channel 是初始工具/,
+  );
+  assert.doesNotMatch(
+    outcome.ok === false ? outcome.reason : "",
+    /catalog 里没有工具/,
+  );
+  assert.equal(withInitial.grants.has("s1", "c_channel"), false);
+  assert.equal(memory.calls.length, 0);
+});
+
 test("cMemory 缺席: 只告警一次, 授权照写不阻断", () => {
   const { deps, warns } = setup(undefined);
   const first = revealTool(deps, "s1", "c_memory");

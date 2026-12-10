@@ -178,10 +178,11 @@ test("未命中的工具名: 回明确失败, 不写授权", async () => {
   const receipt = (await executorOf(ctx, QUERY_TOOL_NAME)(
     { name: "c_nope" },
     exec,
-  )) as { ok: boolean; state: string; error: string };
+  )) as { ok: boolean; state: string; error: string; text: string };
   assert.equal(receipt.ok, false);
   assert.equal(receipt.state, "failed");
   assert.match(receipt.error, /catalog 里没有工具 c_nope/);
+  assert.match(receipt.text, /查询失败: c-tool: catalog 里没有工具 c_nope/);
   assert.equal(ctx.memory?.calls.length, 0);
   assert.equal(
     ctx.boundary?.judge({ toolName: "c_nope", sessionId: "s1" }),

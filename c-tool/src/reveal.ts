@@ -111,6 +111,11 @@ export interface RevealDeps {
   readonly memory: () => MemoryFaceLike | undefined;
   /** 同一原因只告警一次。 */
   readonly warnOnce: (key: string, message: string) => void;
+  /**
+   * 是否为初始工具：初始工具保留完整定义、不进 catalog，查询时应回「无需揭示」而非
+   * 「catalog 里没有」。缺省按非初始处理（只影响失败提示的措辞）。
+   */
+  readonly isInitial?: ((toolName: string) => boolean) | undefined;
 }
 
 /** 投递一支正文到保持位; 返回是否投递成功。 */
@@ -159,6 +164,13 @@ export function revealTool(
 ): RevealOutcome {
   const entry = deps.catalog.get(toolName);
   if (entry === undefined) {
+    if (deps.isInitial?.(toolName) === true) {
+      return {
+        ok: false,
+        name: toolName,
+        reason: `c-tool: ${toolName} 是初始工具（保留完整定义, 无需揭示即可调用）`,
+      };
+    }
     return {
       ok: false,
       name: toolName,
