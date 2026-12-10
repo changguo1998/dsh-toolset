@@ -54,19 +54,6 @@ import {
 import { asFileReferences } from "./adapter/host-files.ts";
 import { asCacheHitMonitor, readCacheJudge } from "./adapter/host-cache.ts";
 import {
-  asJobs,
-  asSkills,
-  asTools,
-  asWeb,
-  killJob,
-  readJobRows,
-  readSearchRows,
-  readSkillDetail,
-  readSkillRows,
-  readToolDetail,
-  readToolRows,
-} from "./adapter/host-panels.ts";
-import {
   readModelCatalog,
   readModelReasoning,
   readAgentSelection,
@@ -108,43 +95,33 @@ import {
 } from "./adapter/host-agents.ts";
 import {
   asSessionQuery,
-  asSessionStore,
-  deleteHistorySession,
-  readHistoryMessages,
-  readHistoryRecords,
   readHistoryTitle,
   readSessionBootState,
 } from "./adapter/host-history.ts";
-import {
-  asCBoundary,
-  asCConstrain,
-  asCGuide,
-  asCFlow,
-  asCMemory,
-  asCSync,
-  asFileReferences as asListFileReferences,
-  asSessionsList,
-  normalizeFileRows,
-  normalizeFlowRows,
-  normalizeGuardRows,
-  normalizeMemberRows,
-  normalizeMemoryRows,
-} from "./adapter/host-lists.ts";
 import type {
   ApprovalOutcome,
   QuestionAnswer,
 } from "./adapter/types/session-events.ts";
 import type {
   CommandPanelKind,
-  CommandPanelRow,
   HistoryMessage,
   SessionInfo,
 } from "./adapter/types.ts";
 import type { CommandCandidate } from "./commands.ts";
 import { buildOsc52, INIT_PROMPT, resolveModelSpec } from "./commands.ts";
 import type { TuiLayoutConfig } from "./config.ts";
+import {
+  historyPanelHost,
+  listPanelHost,
+  localCommandHost,
+  modelPanelHost,
+  pageStatus,
+  questionPanelHost,
+  readHistoryMessagesOf,
+  statusPanelHost,
+  type PanelDeps,
+} from "./controller/panels.ts";
 import { appendShellRecord } from "./adapter/shell-log.ts";
-import { maxDescScrollFor } from "./components/QuestionPrompt.ts";
 import { frameGeometry } from "./layout/geometry.ts";
 import { modelLabel } from "./layout/status-line.ts";
 import { sectionsFromBuffer } from "./layout/pipeline/replay.ts";
@@ -181,17 +158,11 @@ import {
 } from "./runtime/events.ts";
 import { createFrameLoop, type FrameLoop } from "./runtime/frame.ts";
 import {
-  continueRecentSession,
   handleHistoryPanelKey,
-  openHistoryClean,
-  openHistoryPanel,
-  startNewSession,
   type HistoryPanelHost,
 } from "./runtime/history-panel.ts";
 import {
   handleListPanelKey,
-  LIST_PANEL_KIND,
-  openListPanel,
   startPanelKeepalive,
   type ListPanelCommand,
   type ListPanelHost,
@@ -234,11 +205,7 @@ import {
   createStatusColumnProbe,
   type StatusColumnProbe,
 } from "./runtime/status-column.ts";
-import {
-  handlePickerKey,
-  openModelPicker,
-  type ModelPanelHost,
-} from "./runtime/model-panel.ts";
+import { handlePickerKey, type ModelPanelHost } from "./runtime/model-panel.ts";
 import {
   handleQuestionKey,
   type QuestionPanelHost,
@@ -246,7 +213,6 @@ import {
 import {
   handleStatusPanelKey,
   permissionStatusPanel,
-  policyStatusPanel,
   type StatusPanelHost,
 } from "./runtime/status-panel.ts";
 import { dispatchSlashLine, isSlashLine } from "./runtime/slash.ts";
@@ -262,9 +228,6 @@ import type { AppState, HistoryRow, NoticeLine, StateAction } from "./state.ts";
 
 /** 运行指示闪烁的时间驱动节拍（ms；旧代 `VIRT_TICK_MS`） */
 const VIRT_TICK_MS = 250;
-
-/** `cMemory` 三级库（G 全局 / P 项目 / S 会话）：`/memory` 面板一次性列三级。 */
-const MEMORY_LEVELS = ["G", "P", "S"] as const;
 
 /** 连按两次 Ctrl+C 的判定窗口（ms；常量迁到 `adapter/exit-guards.ts`，此处保留导出兼容） */
 export const EXIT_CONFIRM_WINDOW_MS = CTRL_C_DOUBLE_MS;
@@ -1563,78 +1526,76 @@ export class App {
   }
 
   /** 本地界面命令的副作用出口（`runtime/local-commands.ts` 用）。 */
-  #localCommandHost(): LocalCommandHost {
+  /** 面板宿主出口（实现在 `controller/panels.ts`；本类只提供结构面）。 */
+  #panelDeps(): PanelDeps {
     return {
+      services: {
+        agent: () => this.#agent,
+        approval: this.#approvalService,
+        llm: this.#llm,
+        agentDefaultModel: this.#agentDefaultModel,
+        jobs: this.#jobs,
+        skills: this.#skills,
+        tools: this.#tools,
+        web: this.#web,
+        cFlow: this.#cFlow,
+        boundary: this.#boundary,
+        cConstrain: this.#cConstrain,
+        cGuide: this.#cGuide,
+        sessions: this.#sessions,
+        cSync: this.#cSync,
+        cMemory: this.#cMemory,
+        fileReferences: this.#fileReferences,
+        sessionQuery: this.#sessionQuery,
+      },
       getState: () => this.#state,
       dispatch: (action) => this.dispatch(action),
       notice: (text, tone) => this.#notice(text, tone),
       noticeLines: (lines, tone) => this.#noticeLines(lines, tone),
+      size: () => this.#renderer.getSize(),
+      questionBridge: {
+        answer: (id, answer) => this.#questionBridge.answer(id, answer),
+        cancel: (id) => this.#questionBridge.cancel(id),
+      },
+      answerExitConfirm: (answer) => this.#answerExitConfirm(answer),
       setTheme: (id) => this.#applyTheme(id),
       clearTranscript: () => this.#clearTranscript(),
-      openModelPicker: (phase) => {
-        void openModelPicker(this.#modelPanelHost(), phase);
-      },
-      openPolicyPanel: () => {
-        const sessionId = this.#state.activeSessionId;
-        const current =
-          sessionId === null
-            ? undefined
-            : this.#state.policyBySession[sessionId];
-        this.dispatch({
-          type: "status-panel-open",
-          panel: policyStatusPanel(current),
-        });
-      },
       openPermissionPanel: () => this.#openPermissionPanel(),
-      setApprovalPolicy: (policy) => {
-        void this.#applyPolicy(policy);
-      },
+      applyPolicy: (policy) => void this.#applyPolicy(policy),
       forwardHostCommand: (line) => this.#forwardHostCommand(line),
-      openHistoryPanel: (options) => {
-        if (options?.clean === true)
-          void openHistoryClean(this.#historyPanelHost());
-        else void openHistoryPanel(this.#historyPanelHost());
-      },
-      createNewSession: () => {
-        void startNewSession(this.#historyPanelHost());
-      },
-      continueLatestSession: () => {
-        void continueRecentSession(this.#historyPanelHost());
-      },
-      renameSession: (title) => {
-        void this.#renameSession(title);
-      },
-      openListPanel: (command: ListPanelCommand, query: string) => {
-        this.#stopPanelKeepalive();
-        openListPanel(command, query, this.#listPanelHost());
-        // 保鲜定时只在面板真的开着时起（同 kind 无过滤词的二次调用是「关闭」）
-        const panel = this.#state.commandPanel;
-        if (panel === null || panel.kind !== LIST_PANEL_KIND[command]) {
-          this.#panelQuery = undefined;
-          return;
-        }
-        // 记下当前命令与过滤词：面板内 `r` 手动重拉走同一份
-        this.#panelQuery = { command, query, kind: panel.kind };
-        if (this.#panelRefreshMs > 0) {
-          this.#panelKeepalive = startPanelKeepalive(
-            command,
-            query,
-            this.#listPanelHost(),
-            { intervalMs: this.#panelRefreshMs },
-          );
-        }
-      },
-      quit: () => {
-        this.dispose({ exit: true });
-        this.#exit(0);
-      },
+      renameSession: (title) => this.#renameSession(title),
       copyLastReply: () => this.#copyLastReply(),
       sendInitPrompt: () => this.#sendInitPrompt(),
       reprobeCharWidth: () => this.#reprobeCharWidth(),
       selectModelSpec: (spec) => this.#selectModelSpec(spec),
       requestExitConfirm: () => this.#requestExitConfirm(),
-      requestRestart: () => this.#quitRestart(),
+      quitRestart: () => this.#quitRestart(),
+      quit: () => this.dispose({ exit: true }),
+      exit: (code) => this.#exit(code),
+      stopPanelKeepalive: () => this.#stopPanelKeepalive(),
+      startKeepalive: (command, query, host) => {
+        const dispose = startPanelKeepalive(command, query, host, {
+          intervalMs: this.#panelRefreshMs,
+        });
+        this.#panelKeepalive = dispose;
+        return dispose;
+      },
+      panelRefreshMs: () => this.#panelRefreshMs,
+      panelQuery: () => this.#panelQuery,
+      setPanelQuery: (value) => {
+        this.#panelQuery = value;
+      },
+      inflight: this.#inflight,
+      replayRows: (rows) => this.#replayRows(rows),
+      resumeHostSession: async (id) => this.#resumeHostSession(id),
+      createHostSession: () => this.#createHostSession(),
+      warnOnce: this.#warnOnce,
     };
+  }
+
+  /** 本地命令面宿主出口（`controller/panels.ts`）。 */
+  #localCommandHost(): LocalCommandHost {
+    return localCommandHost(this.#panelDeps());
   }
 
   /**
@@ -1668,336 +1629,39 @@ export class App {
     });
   }
 
-  /** 问答面板宿主出口：描述窗滚动上界与整页行数按当前几何算（面板高 = 回合区高）。 */
+  /** 问答面板宿主出口（`controller/panels.ts`）。 */
   #questionPanelHost(): QuestionPanelHost {
-    return {
-      getState: () => this.#state,
-      dispatch: (action) => this.dispatch(action),
-      answer: (id, answer) => {
-        // 退出确认面板是合成面板（不在宿主应答链里），答案直接驱动退出动作
-        if (id === EXIT_CONFIRM_PANEL_ID) {
-          this.#answerExitConfirm(answer);
-          return;
-        }
-        this.#questionBridge.answer(id, answer);
-      },
-      cancel: (id) => {
-        // 合成面板的取消 = 留在 TUI
-        if (id === EXIT_CONFIRM_PANEL_ID) return;
-        this.#questionBridge.cancel(id);
-      },
-      descScrollMax: () => {
-        const panel = this.#state.question;
-        if (panel === null) return 0;
-        const geom = frameGeometry(this.#state, this.#renderer.getSize());
-        return maxDescScrollFor(panel, geom.activityH, geom.activityTextW);
-      },
-      pageRows: (focus) => {
-        const geom = frameGeometry(this.#state, this.#renderer.getSize());
-        // 描述窗上限 = 面板体 2/3（与 QuestionPrompt 的行数分配同口径）
-        return focus === "desc"
-          ? Math.max(1, Math.floor((geom.activityH * 2) / 3))
-          : Math.max(1, geom.activityH);
-      },
-    };
+    return questionPanelHost(this.#panelDeps());
   }
 
-  /** 模型选择面板宿主出口（目录/元数据取宿主 `llm`；切换走 `Agent.model.select`）。 */
+  /** 模型选择面板宿主出口（`controller/panels.ts`）。 */
   #modelPanelHost(): ModelPanelHost {
-    return {
-      getState: () => this.#state,
-      dispatch: (action) => this.dispatch(action),
-      readCatalog: () =>
-        readModelCatalog({
-          llm: this.#llm?.(),
-          defaultModel: this.#agentDefaultModel?.(),
-          agent: this.#agent,
-        }),
-      readReasoning: (provider, model) =>
-        readModelReasoning(this.#llm?.(), provider, model),
-      selectModel: (selection) => selectAgentModel(this.#agent, selection),
-      sessionId: () => this.#state.activeSessionId ?? "",
-      notice: (text, tone) => this.#notice(text, tone),
-      warnOnce: this.#warnOnce,
-    };
+    return modelPanelHost(this.#panelDeps());
   }
 
-  /** 状态选项面板宿主出口（policy 写审批策略 / permission 转发宿主命令）。 */
+  /** 状态选项面板宿主出口（`controller/panels.ts`）。 */
   #statusPanelHost(): StatusPanelHost {
-    return {
-      getState: () => this.#state,
-      dispatch: (action) => this.dispatch(action),
-      setApprovalPolicy: (policy) =>
-        writeApprovalPolicy(this.#approvalService?.(), this.#agent, policy),
-      forwardHostCommand: (line) => this.#forwardHostCommand(line),
-      notice: (text, tone) => this.#notice(text, tone),
-    };
+    return statusPanelHost(this.#panelDeps());
   }
 
-  /** 面板（占回合区）的整页行数：可视行数减标题行，至少 1 行。 */
-  #panelPageRows(): number {
-    const geom = frameGeometry(this.#state, this.#renderer.getSize());
-    return Math.max(1, geom.activityH - 1);
-  }
-
-  /** 状态列聚焦时的整页滚动（一页 = 状态列可视高；`dir` 1 = 上一页 → 偏移为负）。 */
+  /** 状态列整页滚动（`controller/panels.ts`）。 */
   #pageStatus(dir: 1 | -1): void {
-    const geom = frameGeometry(this.#state, this.#renderer.getSize());
-    const rows = Math.max(1, geom.contentTopH);
-    this.dispatch({ type: "status-column-scroll", delta: -dir * rows });
+    pageStatus(this.#panelDeps(), dir);
   }
 
-  /** 共享列表面板宿主出口：数据面全在 `adapter/host-lists.ts`（服务缺失 → 抛错 / 前置 warn）。 */
+  /** 列表面板宿主出口（`controller/panels.ts`）。 */
   #listPanelHost(): ListPanelHost {
-    return {
-      getState: () => this.#state,
-      dispatch: (action) => this.dispatch(action),
-      notice: (text, tone) => this.#notice(text, tone),
-      pageRows: () => this.#panelPageRows(),
-      available: (command) => this.#listServiceAvailable(command),
-      load: (command, query) => this.#loadPanelRows(command, query),
-      refresh: () => {
-        const current = this.#panelQuery;
-        if (current === undefined) return;
-        const { command, query, kind } = current;
-        void this.#loadPanelRows(command, query).then(
-          (rows) => {
-            if (this.#state.commandPanel?.kind !== kind) return;
-            this.dispatch({ type: "command-panel-data", kind, rows });
-          },
-          () => undefined,
-        );
-      },
-      currentCommand: () => this.#panelQuery?.command,
-      enter: (command, row) => this.#enterListRow(command, row),
-    };
+    return listPanelHost(this.#panelDeps());
   }
 
-  /** 面板 Enter 主操作：/jobs 取消任务，/skills /tools 取详情，其余展示 payload（旧代三动作） */
-  #enterListRow(
-    command: ListPanelCommand,
-    row: { title: string; payload?: string | undefined },
-  ): void {
-    // 先关面板：提示被面板遮住就看不到（旧代同序）
-    this.dispatch({ type: "command-panel-close" });
-    if (command === "jobs") {
-      const id = row.payload ?? row.title;
-      void killJob(
-        asJobs(this.#jobs?.()),
-        id,
-        this.#state.activeSessionId ?? undefined,
-      ).then(
-        () => this.#notice(`已请求取消任务：${row.title}`, "info"),
-        (error: unknown) =>
-          this.#notice(
-            error instanceof Error ? error.message : String(error),
-            "warn",
-          ),
-      );
-      return;
-    }
-    if (command === "skills" || command === "tools") {
-      const name = row.payload ?? row.title;
-      const detail =
-        command === "skills"
-          ? readSkillDetail(asSkills(this.#skills?.()), name)
-          : Promise.resolve(readToolDetail(asTools(this.#tools?.()), name));
-      void detail.then(
-        (text) => {
-          this.#notice(text ?? `${name}（无详情）`, "info");
-        },
-        () => this.#notice(`${name}（详情读取失败）`, "warn"),
-      );
-      return;
-    }
-    this.#notice(row.payload ?? row.title, "info");
-  }
-
-  /** 列表命令的数据源是否已挂载（同步判断；缺面时命令只 warn，不开空面板）。 */
-  #listServiceAvailable(command: ListPanelCommand): boolean {
-    switch (command) {
-      case "task":
-        return asCFlow(this.#cFlow?.()) !== undefined;
-      case "guard":
-        return (
-          asCBoundary(this.#boundary?.()) !== undefined ||
-          asCConstrain(this.#cConstrain?.()) !== undefined ||
-          asCGuide(this.#cGuide?.()) !== undefined
-        );
-      case "agents":
-        return (
-          asSessionsList(this.#sessions?.()) !== undefined ||
-          asCSync(this.#cSync?.()) !== undefined
-        );
-      case "memory":
-        return asCMemory(this.#cMemory?.()) !== undefined;
-      case "files":
-        return asListFileReferences(this.#fileReferences?.()) !== undefined;
-      case "jobs":
-        return asJobs(this.#jobs?.()) !== undefined;
-      case "skills":
-        return asSkills(this.#skills?.()) !== undefined;
-      case "tools":
-        return asTools(this.#tools?.()) !== undefined;
-      case "search":
-        return asWeb(this.#web?.()) !== undefined;
-    }
-  }
-
-  /** 拉一个列表命令的行（服务面惰读 + 归一；异常由调用方关面板并提示）。 */
-  async #loadPanelRows(
-    command: ListPanelCommand,
-    query: string,
-  ): Promise<CommandPanelRow[]> {
-    switch (command) {
-      case "task": {
-        const flow = asCFlow(this.#cFlow?.());
-        if (flow?.status === undefined) throw new Error("cFlow 服务不可用");
-        let status: unknown;
-        try {
-          status = await Promise.resolve(
-            flow.status({
-              ...(this.#state.activeSessionId === null
-                ? {}
-                : { sessionId: this.#state.activeSessionId }),
-            }),
-          );
-        } catch (error) {
-          // cFlow 对「本会话还没起过任务树」抛错：这是空态而不是服务故障
-          const message = String(
-            error instanceof Error ? error.message : error,
-          );
-          if (message.includes("还没有任务树")) return [];
-          throw error;
-        }
-        return normalizeFlowRows(status);
-      }
-      case "guard": {
-        const boundary = asCBoundary(this.#boundary?.());
-        const constrain = asCConstrain(this.#cConstrain?.());
-        const guide = asCGuide(this.#cGuide?.());
-        const listed =
-          boundary?.list === undefined
-            ? undefined
-            : await Promise.resolve(boundary.list());
-        return normalizeGuardRows({
-          ...(Array.isArray(listed) ? { boundary: listed } : {}),
-          ...(constrain?.list === undefined
-            ? {}
-            : { constrain: constrain.list() }),
-          ...(guide?.list === undefined ? {} : { guide: guide.list() }),
-        });
-      }
-      case "agents": {
-        // 编组的数据面 = 在线会话（宿主 sessions.list）+ 会话别名（cSync.aliasList）；
-        // c-group 只有模型工具、没有服务面，组对象本身读不到
-        const sessions = asSessionsList(this.#sessions?.());
-        const sync = asCSync(this.#cSync?.());
-        const live = sessions?.list === undefined ? undefined : sessions.list();
-        const aliases =
-          sync?.aliasList === undefined
-            ? undefined
-            : await Promise.resolve(sync.aliasList());
-        return normalizeMemberRows({
-          ...(Array.isArray(live) ? { sessions: live } : {}),
-          ...(Array.isArray(aliases) ? { aliases } : {}),
-        });
-      }
-      case "memory": {
-        const memory = asCMemory(this.#cMemory?.());
-        if (memory?.read === undefined) throw new Error("cMemory 服务不可用");
-        const entries = await Promise.resolve(
-          memory.read(
-            MEMORY_LEVELS,
-            undefined,
-            this.#state.activeSessionId ?? undefined,
-          ),
-        );
-        return normalizeMemoryRows(entries);
-      }
-      case "files": {
-        const files = asListFileReferences(this.#fileReferences?.());
-        if (files?.list === undefined) {
-          throw new Error("宿主 fileReferences 服务不可用");
-        }
-        // 查询词即命令参数（空串 = 列全部候选）；过期请求由 AbortSignal 取消
-        const controller = new AbortController();
-        this.#inflight.add(controller);
-        try {
-          const raw = await Promise.resolve(
-            files.list(this.#agent, query, controller.signal),
-          );
-          return normalizeFileRows(raw);
-        } finally {
-          this.#inflight.delete(controller);
-        }
-      }
-      case "jobs":
-        return readJobRows(
-          asJobs(this.#jobs?.()),
-          this.#state.activeSessionId ?? undefined,
-        );
-      case "skills":
-        return readSkillRows(asSkills(this.#skills?.()), query);
-      case "tools":
-        return readToolRows(asTools(this.#tools?.()), query);
-      case "search":
-        return readSearchRows(asWeb(this.#web?.()), query);
-    }
-  }
-
-  /** 历史会话面板宿主出口（列表 / 内容 / 切换 / 新建 / 删除都在 adapter 层实现）。 */
+  /** 历史会话面板宿主出口（`controller/panels.ts`）。 */
   #historyPanelHost(): HistoryPanelHost {
-    return {
-      getState: () => this.#state,
-      dispatch: (action) => this.dispatch(action),
-      notice: (text, tone) => this.#notice(text, tone),
-      replay: (rows) => this.#replayRows(rows),
-      pageRows: () => this.#panelPageRows(),
-      listRecords: () => this.#readHistoryRecords(),
-      readMessages: (id) => this.#readHistoryMessages(id),
-      readTitle: (id) =>
-        readHistoryTitle(asSessionQuery(this.#sessionQuery?.()), id),
-      resumeTo: (id) => this.#resumeHostSession(id),
-      newSession: () => this.#createHostSession(),
-      deleteSession: async (id) =>
-        deleteHistorySession({
-          sessionId: id,
-          ...(this.#state.activeSessionId === null
-            ? {}
-            : { activeSessionId: this.#state.activeSessionId }),
-          ...(asSessionStore(this.#sessions?.()) === undefined
-            ? {}
-            : { sessionStore: asSessionStore(this.#sessions?.()) }),
-        }),
-    };
+    return historyPanelHost(this.#panelDeps());
   }
 
-  /** 会话列表读取（服务未挂载 → undefined，面板不空开）。 */
-  #readHistoryRecords(): Promise<SessionInfo[]> | undefined {
-    const sessionQuery = asSessionQuery(this.#sessionQuery?.());
-    if (sessionQuery === undefined) return undefined;
-    return readHistoryRecords({
-      sessionQuery,
-      readMessages: (id) => this.#readHistoryMessages(id),
-      ...(this.#state.activeSessionId === null
-        ? {}
-        : { activeSessionId: this.#state.activeSessionId }),
-    });
-  }
-
-  /** 一个会话的归一化消息（标题兜底、切换后重放与历史浏览共用）。 */
+  /** 一个会话的归一化消息（`controller/panels.ts`）。 */
   #readHistoryMessages(id: string): Promise<HistoryMessage[]> {
-    const sessionQuery = asSessionQuery(this.#sessionQuery?.());
-    if (sessionQuery === undefined) {
-      return Promise.reject(new Error("宿主未挂载 sessionQuery"));
-    }
-    const sessionStore = asSessionStore(this.#sessions?.());
-    return readHistoryMessages({
-      sessionQuery,
-      sessionId: id,
-      ...(sessionStore === undefined ? {} : { sessionStore }),
-    });
+    return readHistoryMessagesOf(this.#panelDeps(), id);
   }
 
   /** 历史行重放：把历史行写成节缓存（内容真源）。
