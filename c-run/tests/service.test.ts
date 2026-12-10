@@ -360,6 +360,41 @@ test(
   },
 );
 
+test("低置信 shell 嗅探不覆盖 python 特征", { skip: !HAS_PYTHON }, async () => {
+  const ctx = new FakeCtx();
+  if (ctx.parse !== undefined) {
+    ctx.parse.detectedLanguage = "shell";
+    ctx.parse.detectedConfidence = 0.5;
+  }
+  const { service } = makeService({ ctx });
+  const result = await service.exec({ script: "print('hint-python')" });
+  assert.equal(result.stdout.trim(), "hint-python");
+  assert.equal(result.code, 0);
+});
+
+test("低置信 shell 嗅探不覆盖 node 特征", { skip: !HAS_NODE }, async () => {
+  const ctx = new FakeCtx();
+  if (ctx.parse !== undefined) {
+    ctx.parse.detectedLanguage = "shell";
+    ctx.parse.detectedConfidence = 0.5;
+  }
+  const { service } = makeService({ ctx });
+  const result = await service.exec({ script: "console.log('hint-node')" });
+  assert.equal(result.stdout.trim(), "hint-node");
+  assert.equal(result.code, 0);
+});
+
+test("低置信 shell 且脚本无特征时仍走 bash", { skip: !HAS_BASH }, async () => {
+  const ctx = new FakeCtx();
+  if (ctx.parse !== undefined) {
+    ctx.parse.detectedLanguage = "shell";
+    ctx.parse.detectedConfidence = 0.5;
+  }
+  const { service } = makeService({ ctx });
+  const result = await service.exec({ script: "echo still-bash" });
+  assert.equal(result.stdout.trim(), "still-bash");
+});
+
 test("缓存解释器路径(二次执行不再探测)", { skip: !HAS_BASH }, async () => {
   const ctx = new FakeCtx();
   const { service } = makeService({ ctx });

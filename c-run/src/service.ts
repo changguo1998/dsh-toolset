@@ -53,11 +53,27 @@ export interface CRunServiceDeps {
   readonly nativeCheck?: NativeChecker | undefined;
 }
 
-/** 语言自动识别: 先问 cParse, 认不出时按脚本内容粗判, 最后落到 bash。 */
+/**
+ * 按脚本内容粗判语言: 只认 python / node 的强特征, 没有特征回 `undefined`。
+ *
+ * 说明: cParse 的内容嗅探把 python 的行首 `if` / `for` 也当命令位, 这类脚本会被嗅探成
+ * shell 且置信度仅 0.5, 故低置信结论要用本函数复核。
+ */
+function scriptHint(script: string): RunLanguage | undefined {
+  if (/^\s*(?:import|from|def|class)\s/m.test(script)) return "python";
+  if (/^\s*print\s*\(/m.test(script)) return "python";
+  if (/^\s*(?:const|let|var|require\()/m.test(script)) return "node";
+  if (/\bconsole\.(?:log|error|warn|info)\s*\(/.test(script)) return "node";
+  if (/^\s*(?:function|export)\s/m.test(script)) return "node";
+  return undefined;
+}
+
+/** 语言自动识别: 先问 cParse, 低置信 shell 用粗判复核, 最后落到 bash。 */
 async function detectLanguage(
   script: string,
   parse: CParse | undefined,
 ): Promise<RunLanguage> {
+  const hint = scriptHint(script);
   if (parse !== undefined) {
     try {
       const detected = await parse.detectLanguage({ text: script });
@@ -68,7 +84,10 @@ async function detectLanguage(
         case "ts":
           return "node";
         case "shell":
-          return "bash";
+          // 低置信 shell 只是「没排除」, 不是断言: 脚本带 python / node 特征时以粗判为准。
+          return detected.confidence < 0.6 && hint !== undefined
+            ? hint
+            : "bash";
         default:
           break;
       }
@@ -76,10 +95,7 @@ async function detectLanguage(
       // 落到下面的粗判
     }
   }
-  if (/^\s*(?:import|from|def|class)\s/m.test(script)) return "python";
-  if (/^\s*(?:const|let|var|import|export|require\()/m.test(script))
-    return "node";
-  return "bash";
+  return hint ?? "bash";
 }
 
 /** 校验工作目录(缺省宿主进程当前目录; 不存在即回错)。 */

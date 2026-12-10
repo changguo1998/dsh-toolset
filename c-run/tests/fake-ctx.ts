@@ -99,6 +99,8 @@ export class FakeParse {
   structureThrows = false;
   /** `detectLanguage` 的返回语言。 */
   detectedLanguage = "shell";
+  /** `detectLanguage` 的返回置信度。 */
+  detectedConfidence = 1;
   /** `structure` 收到的入参。 */
   readonly structureCalls: Array<Record<string, unknown>> = [];
   /** `detectLanguage` 收到的入参。 */
@@ -114,7 +116,10 @@ export class FakeParse {
     input: Record<string, unknown>,
   ): Promise<{ language: string; confidence: number }> {
     this.detectCalls.push(input);
-    return { language: this.detectedLanguage, confidence: 1 };
+    return {
+      language: this.detectedLanguage,
+      confidence: this.detectedConfidence,
+    };
   }
 
   async extractTargets(): Promise<unknown> {
