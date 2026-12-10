@@ -197,7 +197,13 @@ test("c_memory query：分派到 search，参数与会话 id 透传", async () =
       limit: 5,
     },
     sessionId: "s1",
-  })) as { action: string; keyword: string; hits: readonly SearchHit[] };
+  })) as {
+    ok: boolean;
+    action: string;
+    keyword: string;
+    hits: readonly SearchHit[];
+  };
+  assert.equal(result.ok, true);
   assert.equal(result.action, "query");
   assert.equal(result.keyword, "kw");
   assert.equal(result.hits.length, 1);
@@ -220,7 +226,8 @@ test("c_memory note：分派到 write，参数直接给也可", async () => {
     key: "k",
     text: "正文",
     sessionId: "s1",
-  })) as { action: string; entry: MemoryEntry };
+  })) as { ok: boolean; action: string; entry: MemoryEntry };
+  assert.equal(result.ok, true);
   assert.equal(result.action, "note");
   assert.equal(result.entry.updatedAt, 42);
   const call = calls[0];
@@ -241,7 +248,8 @@ test("c_memory delete：带键与不带键两种入参", async () => {
   const execute = executeOf(memory, "c_memory");
   const one = (await execute({
     arguments: { action: "delete", level: "G", category: "c", key: "k" },
-  })) as { deleted: number };
+  })) as { ok: boolean; deleted: number };
+  assert.equal(one.ok, true);
   assert.equal(one.deleted, 2);
   assert.deepEqual(calls[0]?.args, [{ level: "G", category: "c", key: "k" }]);
   await execute({
@@ -259,8 +267,10 @@ test("c_memory_retain hold / release：分派到 memorize 并回状态", async (
   const hold = (await execute({
     arguments: { action: "hold", owner: "o1", text: "保持正文" },
   })) as {
+    ok: boolean;
     state: { owner: string; held: boolean; updatedAt: number };
   };
+  assert.equal(hold.ok, true);
   assert.deepEqual(hold.state, { owner: "o1", held: true, updatedAt: 7 });
   assert.deepEqual(calls[0], {
     method: "memorize",
@@ -269,7 +279,11 @@ test("c_memory_retain hold / release：分派到 memorize 并回状态", async (
 
   const release = (await execute({
     arguments: { action: "release", owner: "o1" },
-  })) as { state: { owner: string; held: boolean; updatedAt: number } };
+  })) as {
+    ok: boolean;
+    state: { owner: string; held: boolean; updatedAt: number };
+  };
+  assert.equal(release.ok, true);
   assert.deepEqual(release.state, { owner: "o1", held: false, updatedAt: 0 });
   assert.deepEqual(calls[2], { method: "memorize", args: ["o1", ""] });
 });

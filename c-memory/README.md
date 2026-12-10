@@ -27,8 +27,8 @@ C 级按宿主运行时上下文快照注入：本包经 `ctx.get("systemPrompt"
 
 经 `ctx.get("cTool").register` 登记（缺面只告警一次）:
 
-1. `c_memory`: `action` 取 `query`（检索）/ `note`（写入）/ `delete`（删除）。
-2. `c_memory_retain`: `action` 取 `hold`（登记保持位）/ `release`（撤销）；返回 `{ owner, held, updatedAt }`。
+1. `c_memory`: `action` 取 `query`（检索）/ `note`（写入）/ `delete`（删除）；回执固定带 `ok: true` 与 `action`，其余字段按动作取（`keyword` / `hits`、`entry`、`deleted`）。
+2. `c_memory_retain`: `action` 取 `hold`（登记保持位）/ `release`（撤销）；返回 `{ ok: true, action, state: { owner, held, updatedAt } }`。
 
 ## 命令
 

@@ -203,7 +203,12 @@ function memoryExecute(memory: CMemory): (input: unknown) => Promise<unknown> {
         ...(limit === undefined ? {} : { limit }),
         ...(sessionId === undefined ? {} : { sessionId }),
       };
-      return { action, keyword, hits: await memory.search(keyword, options) };
+      return {
+        ok: true,
+        action,
+        keyword,
+        hits: await memory.search(keyword, options),
+      };
     }
     if (action === "note") {
       const level = assertLevel(
@@ -219,7 +224,7 @@ function memoryExecute(memory: CMemory): (input: unknown) => Promise<unknown> {
         text,
         ...(sessionId === undefined ? {} : { sessionId }),
       });
-      return { action, entry };
+      return { ok: true, action, entry };
     }
     if (action === "delete") {
       const level = assertLevel(
@@ -233,7 +238,7 @@ function memoryExecute(memory: CMemory): (input: unknown) => Promise<unknown> {
         ...(key === undefined ? {} : { key }),
         ...(sessionId === undefined ? {} : { sessionId }),
       });
-      return { action, deleted };
+      return { ok: true, action, deleted };
     }
     throw new Error(
       `c-memory: c_memory 的 action 只接受 query / note / delete，收到 ${action}`,
@@ -250,11 +255,11 @@ function retainExecute(memory: CMemory): (input: unknown) => Promise<unknown> {
     if (action === "hold") {
       const text = typeof params.text === "string" ? params.text : "";
       await memory.memorize(owner, text);
-      return { action, state: await retainState(memory, owner) };
+      return { ok: true, action, state: await retainState(memory, owner) };
     }
     if (action === "release") {
       await memory.memorize(owner, "");
-      return { action, state: await retainState(memory, owner) };
+      return { ok: true, action, state: await retainState(memory, owner) };
     }
     throw new Error(
       `c-memory: c_memory_retain 的 action 只接受 hold / release，收到 ${action}`,
