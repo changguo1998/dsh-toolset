@@ -19,18 +19,7 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import {
-  canExitOnCtrlD,
-  CTRL_C_DOUBLE_MS,
-  EXIT_CONFIRM_CANCEL_LABEL,
-  EXIT_CONFIRM_CLEAN_LABEL,
-  EXIT_CONFIRM_EXIT_LABEL,
-  EXIT_CONFIRM_PANEL_ID,
-  EXIT_CONFIRM_RESTART_LABEL,
-  restartHandoffPath,
-  writeRestartHandoff,
-} from "./adapter/exit-guards.ts";
-import { deleteSessionDir } from "./adapter/session-records.ts";
+import { canExitOnCtrlD, CTRL_C_DOUBLE_MS } from "./adapter/exit-guards.ts";
 import { formatNoticeLine } from "./adapter/notice-format.ts";
 import {
   installStderrBridge,
@@ -102,12 +91,7 @@ import type {
   ApprovalOutcome,
   QuestionAnswer,
 } from "./adapter/types/session-events.ts";
-import type {
-  CommandPanelKind,
-  HistoryMessage,
-  SessionInfo,
-} from "./adapter/types.ts";
-import type { CommandCandidate } from "./commands.ts";
+import type { CommandPanelKind, HistoryMessage } from "./adapter/types.ts";
 import { buildOsc52, INIT_PROMPT, resolveModelSpec } from "./commands.ts";
 import type { TuiLayoutConfig } from "./config.ts";
 import {
@@ -121,6 +105,18 @@ import {
   statusPanelHost,
   type PanelDeps,
 } from "./controller/panels.ts";
+import {
+  answerApproval,
+  answerExitConfirm,
+  cleanEmptySessions,
+  closeApproval,
+  quitRestart,
+  requestExit,
+  requestExitConfirm,
+  syncCommandCatalog,
+  virtTick,
+  type LifecycleDeps,
+} from "./controller/lifecycle.ts";
 import { appendShellRecord } from "./adapter/shell-log.ts";
 import { frameGeometry } from "./layout/geometry.ts";
 import { modelLabel } from "./layout/status-line.ts";
@@ -222,7 +218,6 @@ import {
   inputLineMove,
   isCompacting,
   reduceState,
-  startupCleanableIds,
 } from "./state.ts";
 import type { AppState, HistoryRow, NoticeLine, StateAction } from "./state.ts";
 
@@ -1526,6 +1521,33 @@ export class App {
   }
 
   /** 本地界面命令的副作用出口（`runtime/local-commands.ts` 用）。 */
+  /** 生命周期结构面（实现在 `controller/lifecycle.ts`）。 */
+  #lifecycleDeps(): LifecycleDeps {
+    return {
+      getState: () => this.#state,
+      dispatch: (action) => this.dispatch(action),
+      notice: (text, tone) => this.#notice(text, tone),
+      paint: () => this.#frameLoop.paint(),
+      now: () => this.#now(),
+      warnOnce: this.#warnOnce,
+      sessionQuery: this.#sessionQuery,
+      sessions: this.#sessions,
+      cCommand: this.#cCommand,
+      approval: {
+        approve: (id, allow) => this.#approval.approve(id, allow),
+        cancel: (id) => this.#approval.cancel(id),
+      },
+      autoCleanEmpty: this.#autoCleanEmpty,
+      disposed: () => this.#lifecycle.disposed,
+      dispose: (options) => this.dispose(options),
+      exit: (code) => this.#exit(code),
+      interruptAt: () => this.#lastInterruptAt,
+      setInterruptAt: (value) => {
+        this.#lastInterruptAt = value;
+      },
+    };
+  }
+
   /** 面板宿主出口（实现在 `controller/panels.ts`；本类只提供结构面）。 */
   #panelDeps(): PanelDeps {
     return {
@@ -1982,64 +2004,12 @@ export class App {
 
   /** 运行中闪烁一拍：相位或旋转相位变化才出帧（画面无变化不重绘） */
   #virtTick(): void {
-    const state = this.#state;
-    const sessionId = state.activeSessionId ?? "";
-    const agentsRunning =
-      state.agentsBySession[sessionId]?.some((a) => a.status === "running") ===
-      true;
-    if (state.inputStatus !== "running" && !agentsRunning) return;
-    const beforeTokens = state.runVirt.tokens;
-    const beforeSend = state.runVirt.sendPhase;
-    this.dispatch({ type: "virt-tick", time: this.#now() });
-    if (
-      this.#state.runVirt.tokens !== beforeTokens ||
-      this.#state.runVirt.sendPhase !== beforeSend
-    ) {
-      this.#frameLoop.paint();
-    }
+    virtTick(this.#lifecycleDeps());
   }
 
-  /**
-   * 空会话清理（旧代同口径）：判据 `startupCleanableIds`（已持久化 + 非 live + 非当前 +
-   * 无用户消息），删除用 `deleteSessionDir`（单段 id + realpath 包含性校验）。
-   * 启动阶段结果走 notice；退出阶段先渲染提示再等清理完成。
-   */
+  /** 空会话清理（`controller/lifecycle.ts`）。 */
   async #cleanEmptySessions(phase: "startup" | "exit"): Promise<void> {
-    const query = this.#sessionQuery?.() as
-      { listSessions?: () => Promise<readonly unknown[]> } | undefined;
-    if (query === undefined || typeof query.listSessions !== "function") return;
-    let records: readonly SessionInfo[];
-    try {
-      records = (await query.listSessions()) as readonly SessionInfo[];
-    } catch {
-      return;
-    }
-    const live = new Set<string>();
-    const sessions = this.#sessions?.() as
-      { list?: () => readonly { sessionId?: string }[] } | undefined;
-    for (const entry of sessions?.list?.() ?? []) {
-      if (typeof entry.sessionId === "string") live.add(entry.sessionId);
-    }
-    const ids = startupCleanableIds(records).filter(
-      (id: string) => id !== this.#state.activeSessionId && !live.has(id),
-    );
-    if (ids.length === 0) return;
-    if (phase === "exit") {
-      // 退出阶段：进度上屏（回合区 notice + 立即一帧），绝不裸写 stderr 到输入区
-      this.#notice(`正在清理 ${ids.length} 个空会话…`, "info");
-      this.#frameLoop.paint();
-    }
-    let removed = 0;
-    for (const id of ids) {
-      if (deleteSessionDir(id).ok) removed += 1;
-    }
-    if (removed === 0) return;
-    if (phase === "exit") {
-      this.#notice(`已清理 ${removed} 个空会话`, "success");
-      this.#frameLoop.paint();
-      return;
-    }
-    this.#notice(`已自动清理 ${removed} 个空会话`, "success");
+    await cleanEmptySessions(this.#lifecycleDeps(), phase);
   }
 
   #stop(): void {
@@ -2072,173 +2042,37 @@ export class App {
     this.#handle = undefined;
   }
 
-  /**
-   * 宿主命令目录 → `state.registryCommands`（补全候选的宿主侧来源，`/help` 也用）。
-   *
-   * 取 `cCommand.completions()` 的顶层投影（`name` + `description`）：本代不再自己维护全量命令清单，
-   * 各插件登记什么就补什么。服务缺失 / 形状不符时告警一次并留空（本地命令仍可补全）。
-   */
+  /** 宿主命令目录 → `state.registryCommands`（`controller/lifecycle.ts`）。 */
   #syncCommandCatalog(): void {
-    const service = this.#cCommand?.() as
-      { completions?: (prefix?: string) => unknown } | undefined;
-    if (service === undefined || typeof service.completions !== "function") {
-      return;
-    }
-    let nodes: unknown;
-    try {
-      nodes = service.completions("");
-    } catch (error) {
-      this.#warnOnce(
-        "catalog-failed",
-        `命令目录读取失败（补全只留本地命令）：${String(error instanceof Error ? error.message : error)}`,
-      );
-      return;
-    }
-    if (!Array.isArray(nodes)) {
-      this.#warnOnce(
-        "catalog-shape",
-        "cCommand.completions() 回执不是数组，忽略",
-      );
-      return;
-    }
-    const commands: CommandCandidate[] = [];
-    for (const node of nodes) {
-      if (node === null || typeof node !== "object") continue;
-      const record = node as Record<string, unknown>;
-      const name = record["name"];
-      const description = record["description"];
-      if (typeof name !== "string" || name === "") continue;
-      commands.push({
-        name,
-        desc: typeof description === "string" ? description : "",
-      });
-    }
-    this.dispatch({ type: "command-catalog", commands });
+    syncCommandCatalog(this.#lifecycleDeps());
   }
 
   #answerApproval(allow: boolean): void {
-    const id = this.#state.approval?.id;
-    if (id === undefined) return;
-    this.#approval.approve(id, allow);
-    this.dispatch({ type: "approval", approval: null });
+    answerApproval(this.#lifecycleDeps(), allow);
   }
 
   #closeApproval(): void {
-    const id = this.#state.approval?.id;
-    if (id === undefined) return;
-    this.#approval.cancel(id);
-    this.dispatch({ type: "approval", approval: null });
+    closeApproval(this.#lifecycleDeps());
   }
 
   /** Ctrl+C 连按两次 → 退出确认面板（旧代口径）。 */
   #requestExit(): void {
-    const now = this.#now();
-    if (now - this.#lastInterruptAt > CTRL_C_DOUBLE_MS) {
-      this.#lastInterruptAt = now;
-      // 旧代口径：首按先清空输入区（有内容时），并计入双击窗口；再按才请求退出
-      if (this.#state.inputText !== "") {
-        this.dispatch({ type: "input", text: "", cursor: 0 });
-      }
-      this.dispatch({
-        type: "notice",
-        text: "再按一次 Ctrl+C 退出",
-        tone: "warn",
-      });
-      return;
-    }
-    this.#requestExitConfirm();
+    requestExit(this.#lifecycleDeps());
   }
 
   /** 退出确认面板（合成问答面板）：取消 / 退出 / 清理并退出 / [重启]（旧代同序同文案） */
   #requestExitConfirm(): void {
-    if (this.#state.question !== null) return;
-    const options = [
-      {
-        label: EXIT_CONFIRM_CANCEL_LABEL,
-        description: "留在 TUI（默认）",
-      },
-      {
-        label: EXIT_CONFIRM_EXIT_LABEL,
-        description: "关闭会话并退出",
-      },
-      {
-        label: EXIT_CONFIRM_CLEAN_LABEL,
-        description: "删除本会话的记录与历史后退出（不可恢复）",
-      },
-      ...(restartHandoffPath() === undefined
-        ? []
-        : [
-            {
-              label: EXIT_CONFIRM_RESTART_LABEL,
-              description: "保留会话，由启动器重启 dsh",
-            },
-          ]),
-    ];
-    this.dispatch({
-      type: "question-open",
-      id: EXIT_CONFIRM_PANEL_ID,
-      questions: [
-        {
-          id: EXIT_CONFIRM_PANEL_ID,
-          question: "确认退出 dsh？",
-          header: "退出",
-          options,
-        },
-      ],
-    });
+    requestExitConfirm(this.#lifecycleDeps());
   }
 
   /** 退出确认面板的答案 → 动作（取消 / 退出 / 清理并退出 / 重启） */
   #answerExitConfirm(answer: QuestionAnswer): void {
-    const label = answer.answers[0]?.selected?.[0];
-    if (label === EXIT_CONFIRM_EXIT_LABEL) {
-      void this.#finishExit({ cleanCurrent: false });
-      return;
-    }
-    if (label === EXIT_CONFIRM_CLEAN_LABEL) {
-      void this.#finishExit({ cleanCurrent: true });
-      return;
-    }
-    if (label === EXIT_CONFIRM_RESTART_LABEL) {
-      this.#quitRestart();
-      return;
-    }
-    // 取消 / 未选：留在 TUI
+    answerExitConfirm(this.#lifecycleDeps(), answer);
   }
 
-  /**
-   * 退出流程（旧代同口径）：先跑退出阶段空会话清理并**把进度渲染到回合区**（不是裸写
-   * stderr），清理完成后再释放句柄与渲染器；`cleanCurrent` 时随后删本会话目录。
-   */
-  async #finishExit(options: { cleanCurrent: boolean }): Promise<void> {
-    if (this.#lifecycle.disposed) return;
-    if (this.#autoCleanEmpty) await this.#cleanEmptySessions("exit");
-    if (this.#lifecycle.disposed) return;
-    const sessionId = this.#state.activeSessionId ?? "";
-    this.dispose({ exit: true });
-    if (options.cleanCurrent && sessionId !== "") {
-      const outcome = deleteSessionDir(sessionId);
-      if (!outcome.ok) {
-        process.stderr.write(`[tui] warn: 清理会话失败：${outcome.reason}\n`);
-      }
-    }
-    this.#exit(0);
-  }
-
-  /** 「重启 dsh」：写交接文件（启动器据此恢复会话）→ 退出码 75 → 跳过清理 */
+  /** 「重启 dsh」：写交接文件 → 退出码 75 → 跳过清理（`controller/lifecycle.ts`） */
   #quitRestart(): void {
-    const path = restartHandoffPath();
-    const sessionId = this.#state.activeSessionId ?? "";
-    if (path !== undefined) {
-      const outcome = writeRestartHandoff(path, sessionId);
-      if (!outcome.ok) {
-        process.stderr.write(
-          `[tui] warn: 重启交接文件写入失败：${outcome.reason}\n`,
-        );
-      }
-    }
-    this.dispose({ exit: true });
-    this.#exit(75);
+    quitRestart(this.#lifecycleDeps());
   }
 }
 

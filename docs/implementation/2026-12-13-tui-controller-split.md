@@ -1,7 +1,7 @@
 # TUI 控制器拆分（2026-12-13）
 
 > 接取条目：**TUI: 控制器 `src/app/index.ts` 体积与旧适配层清理**（旧适配层那一半已于 `bac4883b` 完成；本次做控制器拆分）
-> 状态：第一步（面板层）完成；第二、三步待做
+> 状态：第一、二步完成；第三步（会话恢复）待做
 > 层：模块级（`TUI`）
 
 ## 1. 目标与判据
@@ -10,11 +10,11 @@
 
 ## 2. 分步计划与文件清单
 
-| 编号 | 步骤       | 搬出内容                                                                                                                                                                                                                                                                        | 新文件                            | 状态   |
-| ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ------ |
-| 1    | 面板层     | `#localCommandHost` / `#questionPanelHost` / `#modelPanelHost` / `#statusPanelHost` / `#panelPageRows` / `#pageStatus` / `#listPanelHost` / `#enterListRow` / `#listServiceAvailable` / `#loadPanelRows` / `#historyPanelHost` / `#readHistoryRecords` / `#readHistoryMessages` | `src/app/controller/panels.ts`    | ✓ 完成 |
-| 2    | 启动与退出 | `#start` / `#stop` / `#virtTick` / `#cleanEmptySessions` / `#syncCommandCatalog` / `#answerApproval` / `#closeApproval` / `#requestExit` / `#requestExitConfirm` / `#answerExitConfirm` / `#finishExit` / `#quitRestart`                                                        | `src/app/controller/lifecycle.ts` | 待做   |
-| 3    | 会话恢复   | `#restoreSessionState` / `#restoreSessionModel` / `#restoreGoal` / `#applySessionModel` / `#replayResumedSession` / `#mergeModelSelection` / `#applyModelDisplay` / `#resetSessionDisplayFacts` / `#resolveUsageWindow`                                                         | `src/app/controller/restore.ts`   | 待做   |
+| 编号 | 步骤       | 搬出内容                                                                                                                                                                                                                                                                        | 新文件                            | 状态                                                                                           |
+| ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------- |
+| 1    | 面板层     | `#localCommandHost` / `#questionPanelHost` / `#modelPanelHost` / `#statusPanelHost` / `#panelPageRows` / `#pageStatus` / `#listPanelHost` / `#enterListRow` / `#listServiceAvailable` / `#loadPanelRows` / `#historyPanelHost` / `#readHistoryRecords` / `#readHistoryMessages` | `src/app/controller/panels.ts`    | ✓ 完成                                                                                         |
+| 2    | 启动与退出 | `#virtTick` / `#syncCommandCatalog` / `#cleanEmptySessions` / `#answerApproval` / `#closeApproval` / `#requestExit` / `#requestExitConfirm` / `#answerExitConfirm` / `#finishExit` / `#quitRestart`                                                                             | `src/app/controller/lifecycle.ts` | ✓ 完成（`#start` / `#stop` 留在控制器：直接接 renderer / frameLoop / 探针 / 定时器，属装配面） |
+| 3    | 会话恢复   | `#restoreSessionState` / `#restoreSessionModel` / `#restoreGoal` / `#applySessionModel` / `#replayResumedSession` / `#mergeModelSelection` / `#applyModelDisplay` / `#resetSessionDisplayFacts` / `#resolveUsageWindow`                                                         | `src/app/controller/restore.ts`   | 待做                                                                                           |
 
 搬出机制：控制器构造一个 `PanelDeps` 结构面（服务惰读 + 状态读取 + dispatch / notice / 动作回调），新模块的工厂函数只经该结构面工作，不 import App。
 
@@ -27,18 +27,27 @@
 
 行数：`index.ts` 2602 → 2263（−339），新增 `panels.ts` 564（含结构面定义）。
 
+## 3.1 第二步实现记录
+
+1. 新增 `src/app/controller/lifecycle.ts`（298 行）：`LifecycleDeps` 结构面 + 10 个导出函数（运行中闪烁一拍、命令目录同步、启动/退出阶段空会话清理、审批答复与取消、Ctrl+C 双击 → 退出确认面板、退出确认答案、退出流程、重启交接）。
+2. 控制器侧新增 `#lifecycleDeps()` 一处；10 个方法改一行委托；`#finishExit` 因只剩 `answerExitConfirm` 内部调用而随逻辑搬走。
+3. `#start` / `#stop` 明确留在控制器：它们直接接 `renderer` / `frameLoop` / 各探针 / 定时器 / `#unsubscribe`，属装配面（与第一步 `#runHostCommand` 同口径）。
+4. 清掉随之无用的导入（`exit-guards` 六个常量只剩 `canExitOnCtrlD` 与 `CTRL_C_DOUBLE_MS`、`deleteSessionDir`、`startupCleanableIds`、`SessionInfo`、`CommandCandidate`）。
+
+行数：`index.ts` 2263 → 2103（再 −160），新增 `lifecycle.ts` 298。
+
 ## 4. 测试与证据
 
-| 编号 | 命令                    | 结果                                                                                                                                                       |
-| ---- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | `pnpm -C TUI run check` | ✓ 一次通过（无残留引用）                                                                                                                                   |
-| 2    | `pnpm -C TUI run test`  | ✓ 1116 例全过                                                                                                                                              |
-| 3    | `pnpm run build`        | ✓ 21 包                                                                                                                                                    |
-| 4    | `pnpm run test`         | ✓ 各包全绿（TUI 1116）                                                                                                                                     |
-| 5    | `pnpm run check:docs`   | ✓ 97 篇 / 638 个 .ts，0 错 0 警                                                                                                                            |
-| 6    | 真机                    | ✓ 重启 TUI 首帧正常；`/jobs` 面板打开（提示行 `[↑/↓]选择 · [PgUp/PgDn]翻页 · [Enter]详情 · [Esc]关闭`）；提交一句后回合起、`⇆1`、`ctx 16.7k(2%)`、回复正常 |
+| 编号 | 命令                      | 结果                                                                                                                                     |
+| ---- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `pnpm -C TUI run check`   | ✓ 无残留引用                                                                                                                             |
+| 2    | `pnpm -C TUI run test`    | ✓ 1116 例全过（两步各自复跑）                                                                                                            |
+| 3    | `pnpm run build` / `test` | ✓ 21 包 / 各包全绿                                                                                                                       |
+| 4    | `pnpm run check:docs`     | ✓ 97 篇 / 639 个 .ts，0 错 0 警                                                                                                          |
+| 5    | 真机（第一步）            | ✓ 首帧正常、`/jobs` 面板打开、一轮对话正常                                                                                               |
+| 6    | 真机（第二步）            | ✓ 首帧正常；连按两次 Ctrl+C 后提示行出现「再按一次 Ctrl+C 退出」并弹出退出确认面板（键位 `[↑/↓]选项 · [Esc]取消`），`Esc` 取消后留在 TUI |
 
 ## 5. 遗留
 
-1. 第二、三步待做（启动与退出 333 行、会话恢复 280 行）；这两块要暴露可写状态（renderer / frameLoop / ticker / 各探针 / 句柄 / 在途集合），结构面比面板层大，需单独一步验证。
-2. `#runHostCommand` 与 `#panelDeps` 留在控制器，属装配面。
+1. 第三步（会话恢复 280 行）待做：`#restoreSessionState` / `#restoreSessionModel` / `#restoreGoal` / `#applySessionModel` / `#replayResumedSession` / `#mergeModelSelection` / `#applyModelDisplay` / `#resetSessionDisplayFacts` / `#resolveUsageWindow` 要读写 `#state` 与渲染尺寸，结构面仍需再定。
+2. `#start` / `#stop` / `#runHostCommand` / 两个 deps 构造器留在控制器，属装配面。
