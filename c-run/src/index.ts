@@ -61,6 +61,11 @@ export interface RunExecInput {
   env?: Readonly<Record<string, string>>;
   /** 执行上限(毫秒, 可选; 缺省 1 分钟, 上限 10 分钟)。 */
   timeoutMs?: number;
+  /**
+   * 发起调用的宿主 agent（可选）：审批面按 `req.agent.session` 判会话与策略，
+   * 缺了会在宿主侧抛 TypeError；由工具执行上下文透传。
+   */
+  agent?: unknown;
 }
 
 /** `exec` 的返回: 三样输出加可选截断标记、溢写路径与超时标记。 */

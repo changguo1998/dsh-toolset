@@ -109,6 +109,7 @@ test("入参归一: 六项齐全", () => {
     language: "py",
     cwd: "/tmp",
     approval: "ask",
+    agent: { session: { id: "s-ask" } },
     env: { A: "1", B: 2 },
     timeoutMs: 5000,
   });

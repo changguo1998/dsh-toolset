@@ -92,6 +92,7 @@ test("ask 被拒时不执行, 标记文件不存在", async () => {
         script: `touch ${marker}`,
         language: "bash",
         approval: "ask",
+        agent: { session: { id: "s-ask" } },
       }),
       /c-run: 审批未通过\(rejected\)/,
     );
@@ -109,6 +110,7 @@ test("ask 放行后执行", { skip: !HAS_BASH }, async () => {
     script: "echo asked",
     language: "bash",
     approval: "ask",
+    agent: { session: { id: "s-ask" } },
   });
   assert.equal(result.stdout.trim(), "asked");
   assert.equal(ctx.approval?.requests.length, 1);

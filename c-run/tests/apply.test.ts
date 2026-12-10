@@ -101,6 +101,7 @@ test("apply 传入配置生效(ask 缺省)", { skip: !HAS_BASH }, async () => {
   const result = await service.exec({
     script: "echo configured",
     language: "bash",
+    agent: { session: { id: "s-ask" } },
   });
   assert.equal(result.stdout.trim(), "configured");
   assert.equal(ctx.approval?.requests.length, 1);
@@ -124,6 +125,7 @@ test("工具执行经服务面并把异常转结构化回执", { skip: !HAS_BASH
     script: "echo x",
     language: "bash",
     approval: "ask",
+    agent: { session: { id: "s-ask" } },
   })) as { ok?: boolean; error?: string };
   assert.equal(failed.ok, false);
   assert.match(failed.error ?? "", /审批未通过/);

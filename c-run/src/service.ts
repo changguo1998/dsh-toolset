@@ -198,6 +198,7 @@ export class CRunService implements CRunServiceLike {
       face: approvalMode === "ask" ? this.#deps.getApproval() : undefined,
       language,
       script,
+      ...(input.agent === undefined ? {} : { agent: input.agent }),
     });
 
     // 解释器(缓存优先, 未命中再走七级探测)

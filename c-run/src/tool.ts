@@ -207,7 +207,11 @@ export function runToolDeclaration(deps: RunToolDeps): ToolRegistrationLike {
       const parsed = parseToolInput(input);
       if (!parsed.ok) return { ok: false, error: parsed.error };
       try {
-        const result = await deps.exec(parsed.input);
+        // agent 透传给 exec: 审批面按 req.agent.session 判会话, 缺了宿主会抛 TypeError
+        const result = await deps.exec({
+          ...parsed.input,
+          ...(context?.agent === undefined ? {} : { agent: context.agent }),
+        });
         return { ok: true, ...result };
       } catch (error) {
         return {

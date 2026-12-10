@@ -67,3 +67,34 @@
 1. `c_channel` 的 `send` 只验到投递回执，未验对端消费（子会话未在同一轮里读收件箱）。
 2. `c_group` 的 `connect` / `instruct` / `broadcast` 与 `c_channel` 的 `lookup` 本轮未逐条验。
 3. 在场登记 TTL 缺省 60s：进程被硬杀后最多挂 60s 才下线（可配 `presenceTtlMs`）。
+
+## 7. 同轮真机验收（续）：流程面与审批链
+
+修完上面三处后继续真机验收，覆盖：
+
+| 编号 | 项                                                             | 结果                                                                                                                                                                                                                                                                                                         |
+| ---- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1    | `c_flow_run action=new` / `c_flow_status` / `c_flow_decompose` | ✓ 自由根建出，树 1 → 2 个节点，`logs` 记录 `create` 与 `expand children=0→1`；`acceptKind=command` 被明确拒绝（只认 mechanical / semantic 等）；TUI 状态列与 `Task` 块实时跟随（`Flow root/a1@idle`、`Task 1/2`、`✓ root done`）                                                                             |
+| 2    | `c-flow-plan` 固定模式                                         | ✓ `c_flow_decompose mode=plan task=…` 起根，阶段表 规划（只读）/ 执行 / 验收 落成节点并显示在状态列                                                                                                                                                                                                          |
+| 3    | `c-flow-pipeline8` 固定模式                                    | ✓ 同上，9 个节点（根 + 目标 / 调研 / 决策 / 规划 / 任务 / 执行 / 验收 / 收尾），前四阶段 `readonly: true`                                                                                                                                                                                                    |
+| 4    | 阶段门禁（`c-boundary` + c-flow 判定）                         | ✓ 当前节点落在只读阶段「目标」时，`bash` 被拦：`当前阶段 目标 只读：工具 bash 会写盘或跑命令，本阶段只允许只读工具。当前节点 root/a1（… / 目标）；下一步是完成本阶段的分析并用只读工具给出结论，验收通过后进入下一阶段。`                                                                                    |
+| 5    | 工具揭示的会话级边界                                           | ✓ 新会话里未揭示的工具被拦（`tool c_flow_decompose 未在当前会话揭示, 请先经 c_tool_query 查询后再调用`），`c_tool_query` 之后放行                                                                                                                                                                            |
+| 6    | `/task` 面板                                                   | ✓ 打开列出任务树；`Enter` 详情显示节点 id / 目标 / 验收 / 执行 / 循环 / 状态行                                                                                                                                                                                                                               |
+| 7    | `/session` 面板                                                | ✓ 列出各会话（时间 + id + 摘要），提示行给 `[↑/↓]移动 · [Space]标记 · [a]全选 · [c]清空 · [d]删除 · [Tab]范围 · [Enter]切换 · [x]清理空会话 · [Esc]关闭`                                                                                                                                                     |
+| 8    | 审批链（`c-run` 的 `ask`）                                     | ✗ 首轮真机报 `c-run: 审批未通过(unavailable): TypeError: Cannot read properties of undefined (reading 'session')` → 修后 ✓ 审批面板出现（`△ 等待审批 / 允许工具 c_run 执行?：c-run 执行 bash 脚本: echo approval-ok` / `1. 批准` / `2. 拒绝 (58s)`），批准后 `{"ok":true,"stdout":"approval-ok\n","code":0}` |
+
+### 7.1 本轮发现并修复的缺陷：审批请求缺 `agent`
+
+- 位置：`c-run/src/approval.ts` 的 `ensureApproved` 只发 `{ toolName, reason }`。
+- 根因：宿主 `dsh-user-approval` 的 `request(req)` 第一行读 `req.agent.session`（判会话策略，`index.ts:243`），`agent` 缺失即抛 TypeError，被 `c-run` 包成「审批未通过(unavailable)」→ 审批链在真机上必然失败。
+- 修法：`ApprovalFace.request` 契约补 `agent`（与 `callId`）；`RunExecInput` 新增 `agent`；工具执行面把 `context.agent` 透传给 `exec`；缺 `agent` 时 fail-closed 并给可读原因（不再冒泡宿主 TypeError）。
+- 用例：`c-run/tests/approval.test.ts` 增加「缺 agent fail-closed」「透传 agent 与 callId」两例，并把 `ask` 分支的既有用例补上 agent 桩（127 例全绿）。
+
+### 7.2 本轮未覆盖（续留）
+
+1. `c_file_structure` / `c_file_search` / `c_file_refs` 本体、c-parse 行为。
+2. `/flow` 回滚与变更日志回放、`c-flow` 的自动验收推进（`c_flow_run action=continue`）。
+3. `/guard`、`/guide`、`/memory`、`/skills`、`/search`、`/files`、`/stats` 等面板；`/push`；`c-push` 自主推进。
+4. TUI 恢复类：`--resume` / `-c` 历史重放、`/restart` 交接文件与退出码 75、`autoCleanEmpty`。
+5. 输入模式：`<` followup、`!` 打断、`$` 本地 shell、问答面板、翻页与半屏滚动。
+6. `c_channel` 对端消费、`c_group` 的 `connect` / `instruct` / `broadcast`。

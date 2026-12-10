@@ -19,9 +19,17 @@ const REASON_SCRIPT_CHARS = 120;
 
 /** 宿主审批面的结构面。 */
 export interface ApprovalFace {
+  /**
+   * 请求一次审批。
+   *
+   * 宿主实现读 `req.agent.session` 判会话与策略（`dsh-user-approval` 的 `request()`），
+   * 故 `agent` 必填；缺了宿主侧会抛 `TypeError: Cannot read properties of undefined`。
+   */
   request(request: {
+    readonly agent: unknown;
     readonly toolName: string;
     readonly reason: string;
+    readonly callId?: string;
   }): unknown;
 }
 
@@ -55,17 +63,29 @@ export async function ensureApproved(options: {
   readonly face: ApprovalFace | undefined;
   readonly language: RunLanguage;
   readonly script: string;
+  /** 发起调用的宿主 agent（审批面判会话与策略必需）。 */
+  readonly agent?: unknown;
+  /** 本次工具调用 id（可选，透传给审批面）。 */
+  readonly callId?: string;
 }): Promise<void> {
   if (options.mode === "never") return;
   const face = options.face;
   if (face === undefined) {
     throw new Error("c-run: 审批未通过(unavailable): 宿主审批服务不可用");
   }
+  if (options.agent === undefined) {
+    // 缺 agent 时宿主会抛 TypeError；这里直接 fail-closed 并给可读原因
+    throw new Error(
+      "c-run: 审批未通过(unavailable): 工具执行上下文缺 agent（审批面按 agent.session 判策略）",
+    );
+  }
   let outcome: unknown;
   try {
     outcome = await face.request({
+      agent: options.agent,
       toolName: "c_run",
       reason: approvalReason(options.language, options.script),
+      ...(options.callId === undefined ? {} : { callId: options.callId }),
     });
   } catch (error) {
     throw new Error(`c-run: 审批未通过(unavailable): ${String(error)}`);
