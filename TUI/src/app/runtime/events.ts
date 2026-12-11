@@ -6,6 +6,7 @@
 // 内容只走块交付，不再写本地缓冲，避免同一段文字出现两次。
 
 import type { DshEvent } from "../adapter/types/events.ts";
+import type { NoticeTone } from "../adapter/types.ts";
 import type { BlockDelivery } from "../layout/pipeline/types.ts";
 import type { StateAction } from "../state.ts";
 
@@ -288,6 +289,10 @@ export function planEvent(
       break;
     }
     case "compaction": {
+      // 压缩过程提示：状态层（`state.local`，旧代渲染来源）与节缓存（新代唯一渲染来源）双写。
+      // 只派发状态 action 时提示只进缓冲，真机帧里看不到（本条目即此缺陷）。
+      const text = event.phase === "start" ? "正在压缩上下文..." : "压缩完成";
+      const tone: NoticeTone = event.phase === "start" ? "info" : "success";
       actions.push({
         type: "compaction",
         phase: event.phase,
@@ -295,6 +300,22 @@ export function planEvent(
           ? {}
           : { sessionId: event.sessionId }),
       });
+      deliveries.push({ kind: "notice", text, tone });
+      break;
+    }
+    case "compaction-summary": {
+      // 压缩摘要 toast（`压缩完成：<text 首行>`，空摘要给占位）；原始载荷同时交状态层留档。
+      // 与 `compaction` 同口径：状态 action 写缓冲、notice 交付写节缓存，两者齐备才可见。
+      const text = event.text
+        ? "压缩完成：" + event.text.split("\n")[0]
+        : "压缩完成（无摘要）";
+      actions.push({
+        type: "compaction-summary",
+        sessionId: event.sessionId,
+        text: event.text,
+        raw: event.raw,
+      });
+      deliveries.push({ kind: "notice", text, tone: "success" });
       break;
     }
     case "subagent": {
