@@ -55,6 +55,6 @@ cd TUI && node --experimental-transform-types --test tests/compaction-notice.tes
 
 ## 5. 遗留与后续
 
-1. 同类项（`retry` 无分支、`command` / `workflow` / `hook` / `rule-injection` / `approval-closed` 只有状态 action）已登记为 `docs/BACKLOG.md` §2 新条目，未在本次实现。
-2. 事件桥的 `notice` 分支（宿主 stderr 等）仍未过 `formatNoticeLine`，前缀只在本条的压缩提示与 TUI 自造提示上齐备——同属上述同类项条目。
-3. 真机确认待重装 `fff` profile 后重启会话执行一次 `/compact`。
+1. 同类项（`retry` 无分支、`command` / `workflow` / `hook` / `rule-injection` / `approval-closed` 只有状态 action）已在 `89150f15` 实现并关闭，见 `docs/BACKLOG.md` §1 第 27 行与 `docs/archived/2026-12-11-notice-delivery-title-e2e.md`。
+2. 事件桥的通用 `notice` 分支（`TUI/src/app/runtime/events.ts:236-249`，宿主 stderr 等来源）仍原样透传 `event.text`，不过 `formatNoticeLine`，故前缀只覆盖压缩提示、重试、工作流结束与 TUI 自造提示；本次未改动该分支，也未另开条目，若要与宿主风格统一需单独立项。
+3. 真机确认（2026-12-11）：重装 `fff` profile 后执行 `/compact`，压缩过程提示可见，用户已确认收尾。
