@@ -154,6 +154,34 @@ test("handleKey：光标在开头时 `/` `<` `!` `$` 切模式并吞键", () => 
   assert.equal(typing.state.inputMode, "steer");
 });
 
+test("handleKey：输入为空时 Backspace 回退输入模式到 steer（旧代口径）", () => {
+  for (const mode of ["slash", "followup", "interrupt", "shell"] as const) {
+    const h = harness();
+    h.state = reduceState(h.state, { type: "input-mode", mode });
+    handleKey(key("backspace"), h.options);
+    assert.equal(h.state.inputMode, "steer", `${mode} 模式应回退`);
+    assert.equal(h.state.inputText, "");
+  }
+  // 默认模式：Backspace 不动模式（无输入可删，也不发 action）
+  const steer = harness();
+  handleKey(key("backspace"), steer.options);
+  assert.equal(steer.state.inputMode, "steer");
+  // 有正文时 Backspace 只删字符，不回退模式
+  const typing = harness();
+  typing.state = reduceState(typing.state, {
+    type: "input-mode",
+    mode: "shell",
+  });
+  typing.state = reduceState(typing.state, {
+    type: "input",
+    text: "ls",
+    cursor: 2,
+  });
+  handleKey(key("backspace"), typing.options);
+  assert.equal(typing.state.inputMode, "shell", "有正文时不回退模式");
+  assert.equal(typing.state.inputText, "l");
+});
+
 test("handleKey：Ctrl 组合键按旧代口径分派", () => {
   const cases: readonly [KeyEvent, string][] = [
     [key("d", { ctrl: true }), "exit-ctrl-d"],

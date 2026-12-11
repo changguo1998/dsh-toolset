@@ -332,6 +332,19 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
     else options.pageDialogue(-1);
     return;
   }
+  // Backspace 在输入为空且模式非默认 = 回退输入模式到 steer（旧代口径）。
+  // 必须排在 `editInput()` 之前：它对 `backspace` 恒返回编辑结果（空输入也返回原文本），
+  // 放在后面会被 `edit !== undefined` 的 return 挡成不可达分支。
+  if (
+    key.name === "backspace" &&
+    !key.ctrl &&
+    !key.meta &&
+    state.inputText === "" &&
+    state.inputMode !== "steer"
+  ) {
+    options.dispatch({ type: "input-mode", mode: "steer" });
+    return;
+  }
   const edit = editInput(state.inputText, state.inputCursor, key);
   if (edit !== undefined) {
     // 模式键优先于文本插入：光标在开头时 `<` / `!` / `$` / `/` 只切模式，不落入输入区
@@ -344,15 +357,6 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
     }
     options.dispatch({ type: "input", text: edit.text, cursor: edit.cursor });
     return;
-  }
-  // Backspace 在输入开头 = 回退输入模式到默认 steer（旧代口径）
-  if (
-    key.name === "backspace" &&
-    state.inputCursor === 0 &&
-    state.inputText === "" &&
-    state.inputMode !== "steer"
-  ) {
-    options.dispatch({ type: "input-mode", mode: "steer" });
   }
 }
 
