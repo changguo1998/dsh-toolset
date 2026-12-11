@@ -108,3 +108,24 @@ e2e 现场证据（`tmp/e2e/`）：`tools.log` 含 `✓ c_log` 与「命令记�
 2. helper 解析依赖 `$DSH_HOME/profiles/node_modules/@deepseek-ai/dsh-session-title-llm`；`scripts/run-new-gen.sh` 的临时 home 是否带 `@deepseek-ai/*` 未验证，真机若见 `[tui] warn: 未能加载宿主 @deepseek-ai/dsh-session-title-llm` 即此条成立（需登记跟进）。
 3. 自动标题的两项去重以 provider reject（`TitleSkipError`）实现，宿主可能每次打一条 provider 失败日志，真机需确认噪声可接受。
 4. e2e 审批用例的时间点（90 秒按 `1`）为经验值，模型慢时报文可能落到面板出现之前；后续可改成「先断言面板、再按键」的两段式。
+
+## 7. 真机复盘：标题 provider 注册成功但从不产出标题（2026-12-11 重启后）
+
+现象：重启后启用的 TUI 里，`session/title` 只有一条 `source.kind = "fallback"`（宿主本地的首句截断标题），会话日志里没有任何 `session/title-llm-request`，即 `generate` 未跑成。
+
+定位链（临时在 `title-provider.ts` 打 stderr 标记，定位后还原）：
+
+1. `ZZR`（注册成功）与 `ZZ0`（generate 被调用）、`ZZ1`（窗口消息数 1）、`ZZ2`（路由 `tg/ds41f`）都出现 ⇒ 注册与触发都正常，失败在调用宿主 helper 之后。
+2. 错误信息为 `cannot get property "llm" without ...`：宿主 helper 内部按属性访问 `ctx.llm`，而 TUI 插件 `inject` 只声明了 `["agents", "cmdlineArgs"]` ⇒ cordis 拒绝该访问，`generate` 每轮抛错，宿主只记日志、界面无感（`fallback` 标题照旧）。
+3. 旧代 `session-title-cutoff` 的注入面是 `["sessionTitle", "llm"]`，本次漏了这两项。
+
+修法：`TUI/src/main.ts` 的 `inject` 改为 `["agents", "cmdlineArgs", "sessionTitle", "llm"]`，并在 `TUI/tests/main-assemble.test.ts` 补守成用例（断言 `inject` 含这两项，防再次漏注入导致静默失效）。
+
+修复后同一夹具实测（`tmp/e2e/dsh-home`）：
+
+```
+{"type":"session/title-llm-request","seq":15,"data":{"titleProvider":"tui-title-cutoff","messageSeqs":[9],"route":{"provider":"tg","model":"ds41f"},...}}
+{"type":"session/title","seq":19,"data":{"title":"Basic acknowledgement request","messageSeqs":[9],"source":{"kind":"provider","provider":"tui-title-cutoff","model":{"provider":"tg","model":"ds41f"}}}}
+```
+
+验证：`cd TUI && pnpm run check` 退出码 0；`cd TUI && pnpm run test` → `pass 1160 fail 0`。

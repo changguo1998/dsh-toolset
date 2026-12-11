@@ -5,7 +5,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { apply, assemble, resolveModelRoute } from "../src/main.ts";
+import { apply, assemble, inject, resolveModelRoute } from "../src/main.ts";
 import { createFakeRenderer } from "./helpers/fakeRenderer.ts";
 import { createFakeAgent } from "./helpers/appHarness.ts";
 
@@ -250,4 +250,18 @@ test("装配：模型路由经 agentOptions 传给 agents.create（宿主 pre-st
     model: "ds41f",
   });
   assembly.dispose({ exit: false });
+});
+
+test("插件注入面含 sessionTitle 与 llm（自动标题依赖）", () => {
+  // 宿主标题 helper 内部按属性访问 `ctx.llm`：未注入时 cordis 直接拒绝，标题生成每轮
+  // 静默失败（真机上表现为「provider 已注册但从不产出标题」）。`sessionTitle` 用于注册
+  // 唯一 provider，两者都不能漏。
+  assert.ok(
+    inject.includes("sessionTitle"),
+    "inject 必须声明 sessionTitle（注册标题 provider 的前置）",
+  );
+  assert.ok(
+    inject.includes("llm"),
+    "inject 必须声明 llm（宿主标题 helper 读 ctx.llm）",
+  );
 });

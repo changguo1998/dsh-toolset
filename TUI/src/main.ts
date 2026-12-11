@@ -38,8 +38,14 @@ import { resolveThemes, type ResolvedThemes } from "./renderer/theme-config.ts";
 /** bundle 条目 id（与 cordis.patch.yml / profile 层一致）。 */
 export const name = "tui";
 
-/** 依赖声明：会话注册表与启动参数由宿主提供，其余服务按惰读处理。 */
-export const inject = ["agents", "cmdlineArgs"];
+/**
+ * 依赖声明：会话注册表与启动参数由宿主提供，其余服务按惰读处理。
+ *
+ * `sessionTitle` 与 `llm` 必须声明：自动会话标题要注册唯一 provider，且宿主标题 helper
+ * 内部按属性访问 `ctx.llm`——未注入时 cordis 拒绝该访问（`cannot get property "llm"
+ * without ...`），标题生成会每轮静默失败，故与旧代 `session-title-cutoff` 同一注入面。
+ */
+export const inject = ["agents", "cmdlineArgs", "sessionTitle", "llm"];
 
 /** 插件配置（profile patch 的 `config` 段）：既含本插件运行项，也含 TUI 配置段
  *  （layout / notify / session / approval / localLog / colorschema，与旧代同口径并入）。 */
