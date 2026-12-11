@@ -17,8 +17,6 @@
 // slash 行绝不发给模型：本地目录命中即本地执行，未命中交宿主命令表，两侧都未命中给未知命令提示。
 // 插件入口（`TUI/src/main.ts`）只做「取宿主服务 → 建 App → 接事件 → 挂卸载」。
 
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { canExitOnCtrlD, CTRL_C_DOUBLE_MS } from "./adapter/exit-guards.ts";
 import { formatNoticeLine } from "./adapter/notice-format.ts";
 import {
@@ -35,28 +33,16 @@ import {
   registerApprovalObserver,
   type ApprovalBridge,
 } from "./adapter/host-approval.ts";
-import {
-  asHostCommands,
-  executeHostCommand,
-  type HostCommandResult,
-} from "./adapter/host-command.ts";
 import { asFileReferences } from "./adapter/host-files.ts";
 import { asCacheHitMonitor, readCacheJudge } from "./adapter/host-cache.ts";
 import {
-  readModelCatalog,
   createContextWindowCache,
-  selectAgentModel,
   type ContextWindowCache,
 } from "./adapter/host-model.ts";
-import { renameSessionTitle } from "./adapter/host-title.ts";
 import {
   readSessionUiState,
   writeSessionUiState,
 } from "./adapter/session-ui-state.ts";
-import {
-  readPermissionCatalog,
-  setApprovalPolicy as writeApprovalPolicy,
-} from "./adapter/host-policy.ts";
 import {
   createQuestionBridge,
   type QuestionBridge,
@@ -80,8 +66,12 @@ import type {
   QuestionAnswer,
 } from "./adapter/types/session-events.ts";
 import type { CommandPanelKind, HistoryMessage } from "./adapter/types.ts";
-import { buildOsc52, INIT_PROMPT, resolveModelSpec } from "./commands.ts";
 import type { TuiLayoutConfig } from "./config.ts";
+import {
+  createCommandActions,
+  type CommandActions,
+  type CommandDeps,
+} from "./controller/command-actions.ts";
 import {
   historyPanelHost,
   listPanelHost,
@@ -123,10 +113,8 @@ import {
 } from "./controller/session-switch.ts";
 import { appendShellRecord } from "./adapter/shell-log.ts";
 import { frameGeometry } from "./layout/geometry.ts";
-import { modelLabel } from "./layout/status-line.ts";
 import { sectionsFromBuffer } from "./layout/pipeline/replay.ts";
 import { applyDelivery, createSections } from "./layout/pipeline/sections.ts";
-import { joinedLastTextBySource } from "./layout/pipeline/sections.ts";
 import {
   mergeWidthSymbols,
   readWidthSymbols,
@@ -135,19 +123,15 @@ import {
 import { dumpWidthProbe } from "./adapter/width-dump.ts";
 import type { ProbeReject, ProbeVoid } from "../renderer/index.ts";
 import {
-  resetWidthProbeTries,
   requeueUnmeasuredProbes,
   setWidthOverrides,
   setWidthProbeEnabled,
   takePendingWidthProbes,
-  widthOverrideCodePoints,
 } from "./layout/markdown.ts";
 import type { SectionsState } from "./layout/pipeline/sections.ts";
 import type { BlockDelivery } from "./layout/pipeline/types.ts";
 import {
-  acceptCompletion,
   createMentionScheduler,
-  moveCompletionFocus,
   type MentionScheduler,
 } from "./runtime/completion.ts";
 import { createWarner } from "./runtime/context.ts";
@@ -210,7 +194,6 @@ import {
 } from "./runtime/question-panel.ts";
 import {
   handleStatusPanelKey,
-  permissionStatusPanel,
   type StatusPanelHost,
 } from "./runtime/status-panel.ts";
 import { dispatchSlashLine, isSlashLine } from "./runtime/slash.ts";
@@ -401,8 +384,8 @@ export class App {
   readonly #bell: Bell;
   /** 运行期 stderr 桥（启动时装、收尾时还原） */
   #stderrBridge: StderrBridge | undefined;
-  /** 列表面板保鲜定时停止函数（开新面板 / 收尾时停） */
-  #panelKeepalive: (() => void) | undefined;
+  /** 命令动作面（`controller/command-actions.ts`；控制器只做装配与派发） */
+  readonly #actions: CommandActions;
   /** 当前列表面板的命令与过滤词（面板内 `r` 手动重拉用；面板关闭即清空） */
   #panelQuery:
     | { command: ListPanelCommand; query: string; kind: CommandPanelKind }
@@ -497,6 +480,7 @@ export class App {
         process.stderr.write(`[tui] warn: ${message}\n`);
       });
     this.#warnOnce = createWarner(warn);
+    this.#actions = createCommandActions(this.#commandDeps());
     this.#panelRefreshMs = deps.panelRefreshMs ?? 2000;
     this.#autoCleanEmpty = deps.autoCleanEmpty === true;
     this.#profileDir = deps.profileDir ?? "";
@@ -872,7 +856,7 @@ export class App {
       void dispatchSlashLine(line, {
         runLocal: (candidate) =>
           runLocalCommand(candidate, this.#localCommandHost()),
-        runHost: (candidate) => this.#runHostCommand(candidate),
+        runHost: (candidate) => this.#actions.runHostCommand(candidate),
         setInputStatus: (status) =>
           this.dispatch({ type: "input-status", status }),
         notice: (message, tone) => this.#notice(message, tone),
@@ -1062,8 +1046,8 @@ export class App {
       // 面板有焦点时 Home / End：翻到最旧 / 最新（口径由帧报表给出，不用夹逼近似）
       scrollToOldest: () => this.#frameLoop.scrollDialogueToOldest(),
       scrollToBottom: () => this.dispatch({ type: "scroll-to-bottom" }),
-      acceptCompletion: () => this.#acceptCompletion(),
-      moveCompletion: (delta) => this.#moveCompletion(delta),
+      acceptCompletion: () => this.#actions.acceptCompletion(),
+      moveCompletion: (delta) => this.#actions.moveCompletion(delta),
       closeCompletion: () => {
         if (this.#state.completion !== null) {
           this.dispatch({ type: "completion-close" });
@@ -1427,27 +1411,26 @@ export class App {
         cancel: (id) => this.#questionBridge.cancel(id),
       },
       answerExitConfirm: (answer) => this.#answerExitConfirm(answer),
-      setTheme: (id) => this.#applyTheme(id),
-      clearTranscript: () => this.#clearTranscript(),
-      openPermissionPanel: () => this.#openPermissionPanel(),
-      applyPolicy: (policy) => void this.#applyPolicy(policy),
-      forwardHostCommand: (line) => this.#forwardHostCommand(line),
-      renameSession: (title) => this.#renameSession(title),
-      copyLastReply: () => this.#copyLastReply(),
-      sendInitPrompt: () => this.#sendInitPrompt(),
-      reprobeCharWidth: () => this.#reprobeCharWidth(),
-      selectModelSpec: (spec) => this.#selectModelSpec(spec),
+      setTheme: (id) => this.#actions.applyTheme(id),
+      clearTranscript: () => this.#actions.clearTranscript(),
+      openPermissionPanel: () => this.#actions.openPermissionPanel(),
+      applyPolicy: (policy) => void this.#actions.applyPolicy(policy),
+      forwardHostCommand: (line) => this.#actions.forwardHostCommand(line),
+      renameSession: (title) => this.#actions.renameSession(title),
+      copyLastReply: () => this.#actions.copyLastReply(),
+      sendInitPrompt: () => this.#actions.sendInitPrompt(),
+      reprobeCharWidth: () => this.#actions.reprobeCharWidth(),
+      selectModelSpec: (spec) => this.#actions.selectModelSpec(spec),
       requestExitConfirm: () => this.#requestExitConfirm(),
       quitRestart: () => this.#quitRestart(),
       quit: () => this.dispose({ exit: true }),
       exit: (code) => this.#exit(code),
-      stopPanelKeepalive: () => this.#stopPanelKeepalive(),
+      stopPanelKeepalive: () => this.#actions.stopPanelKeepalive(),
       startKeepalive: (command, query, host) => {
         const dispose = startPanelKeepalive(command, query, host, {
           intervalMs: this.#panelRefreshMs,
         });
-        this.#panelKeepalive = dispose;
-        return dispose;
+        return this.#actions.trackPanelKeepalive(dispose);
       },
       panelRefreshMs: () => this.#panelRefreshMs,
       panelQuery: () => this.#panelQuery,
@@ -1467,37 +1450,34 @@ export class App {
     return localCommandHost(this.#panelDeps());
   }
 
-  /**
-   * 宿主命令表派发（slash 未命中本地目录时）。
-   *
-   * 服务未挂载 / 形状不符 → 同步回 `undefined`（调用方 fail-close）；每次派发一个 AbortController，
-   * 收尾时统一 abort（在途命令不再落界面）。
-   */
-  #runHostCommand(
-    line: string,
-  ): Promise<HostCommandResult | undefined> | undefined {
-    const read = this.#commands;
-    if (read === undefined) return undefined;
-    const service = read();
-    if (asHostCommands(service) === undefined) {
-      this.#warnOnce(
-        "commands-unavailable",
-        "宿主命令表 commands 不可用：slash 行只走本地目录，其余按未知命令提示",
-      );
-      return undefined;
-    }
-    const controller = new AbortController();
-    this.#inflight.add(controller);
-    return executeHostCommand({
-      service,
-      agent: this.#agent,
-      line,
-      signal: controller.signal,
-    }).finally(() => {
-      this.#inflight.delete(controller);
-    });
+  /** 命令动作面的结构面（`controller/command-actions.ts`）。 */
+  #commandDeps(): CommandDeps {
+    return {
+      services: {
+        agent: () => this.#agent,
+        llm: this.#llm,
+        agentDefaultModel: this.#agentDefaultModel,
+        approval: this.#approvalService,
+        permissionPresets: this.#permissionPresets,
+        sessionTitle: this.#sessionTitle,
+        commands: this.#commands,
+      },
+      getState: () => this.#state,
+      getSections: () => this.#sections,
+      setSections: (next) => {
+        this.#sections = next;
+      },
+      dispatch: (action) => this.dispatch(action),
+      notice: (text, tone) => this.#notice(text, tone),
+      warnOnce: this.#warnOnce,
+      refresh: () => this.refresh(),
+      submit: () => this.submit(),
+      size: () => this.#renderer.getSize(),
+      setTheme: (id) => this.#renderer.setTheme(id),
+      probeSymbolWidths: this.#renderer.probeSymbolWidths?.bind(this.#renderer),
+      inflight: this.#inflight,
+    };
   }
-
   /** 问答面板宿主出口（`controller/panels.ts`）。 */
   #questionPanelHost(): QuestionPanelHost {
     return questionPanelHost(this.#panelDeps());
@@ -1549,220 +1529,6 @@ export class App {
   /** 新建会话（`controller/session-switch.ts`）。 */
   async #createHostSession(): Promise<{ id: string }> {
     return createHostSession(this.#sessionSwitchDeps());
-  }
-
-  /** `/copy`：最后一条模型回复经 OSC52 写入系统剪贴板（ANSI 已剥离） */
-  #copyLastReply(): void {
-    const text = (
-      joinedLastTextBySource(this.#sections, "assistant") ?? ""
-    ).trim();
-    if (text === "") {
-      this.#notice("没有可复制的模型回复", "warn");
-      return;
-    }
-    process.stdout.write(buildOsc52(text));
-    this.#notice("已复制最后一条回复到剪贴板", "success");
-  }
-
-  /** `/init`：当前目录已有 AGENTS.md → 提示跳过；否则把初始化指令作为一轮消息发出 */
-  #sendInitPrompt(): void {
-    if (existsSync(join(process.cwd(), "AGENTS.md"))) {
-      this.#notice("当前目录已有 AGENTS.md，跳过初始化指令", "info");
-      return;
-    }
-    // 先回落 steer 模式：调用点在 slash 派发中，模式仍是 slash 会被当成未知命令
-    this.dispatch({ type: "input-mode", mode: "steer" });
-    this.dispatch({
-      type: "input",
-      text: INIT_PROMPT,
-      cursor: INIT_PROMPT.length,
-    });
-    void this.submit();
-  }
-
-  /** `/detect-char-width`：清尝试次数后重测已知覆盖码点的宽度，命中即整帧重绘 */
-  #reprobeCharWidth(): void {
-    resetWidthProbeTries();
-    const chars = widthOverrideCodePoints().map((cp) =>
-      String.fromCodePoint(cp),
-    );
-    if (chars.length === 0) {
-      this.#notice("暂无可重测的符号（排版尚未遇到宽度不确定字符）", "info");
-      return;
-    }
-    const probe = this.#renderer.probeSymbolWidths;
-    if (probe === undefined) {
-      this.#notice("当前渲染器不支持宽度实测（无 CPR 探针）", "warn");
-      return;
-    }
-    void probe.call(this.#renderer, chars).then(
-      (widths) => {
-        const changed = setWidthOverrides(widths);
-        this.#notice(
-          `已重测 ${widths.size} 个符号宽度${changed ? "（已生效）" : "（无变化）"}`,
-          widths.size === 0 ? "warn" : "success",
-        );
-        if (changed) this.refresh();
-      },
-      () => this.#notice("宽度重测失败：终端未回 CPR 应答", "warn"),
-    );
-  }
-
-  /** 带参直切模型（`/model`、`/provider`、`/effort`）：目录 → 解析 → `Agent.model.select` */
-  #selectModelSpec(spec: string): void {
-    void readModelCatalog({
-      llm: this.#llm?.(),
-      defaultModel: this.#agentDefaultModel?.(),
-      agent: this.#agent,
-    }).then(
-      (catalog) => {
-        const result = resolveModelSpec(catalog, spec);
-        if ("error" in result) {
-          this.#notice(result.error, "warn");
-          return;
-        }
-        if (result.same) {
-          this.#notice("已在目标模型上", "info");
-          return;
-        }
-        try {
-          selectAgentModel(this.#agent, result.selection);
-          this.#notice(
-            `已切换模型：${modelLabel(result.selection)}`,
-            "success",
-          );
-        } catch (error) {
-          this.#notice(
-            error instanceof Error ? error.message : String(error),
-            "warn",
-          );
-        }
-      },
-      () => this.#notice("模型目录不可用，无法直切", "warn"),
-    );
-  }
-
-  /** 停列表面板保鲜定时（开新面板 / 收尾时；幂等）。 */
-  #stopPanelKeepalive(): void {
-    this.#panelKeepalive?.();
-    this.#panelKeepalive = undefined;
-  }
-
-  /**
-   * `/rename <标题>`：写宿主 `sessionTitle.rename(live Session, title)`。
-   * 成功后续由宿主 `session/title` 事件刷新标题栏与面板标题，**不手工改 state**；
-   * 服务缺失 / 标题非法 / 会话非 live 都落一条 warn 提示（不静默）。
-   */
-  async #renameSession(title: string): Promise<void> {
-    try {
-      renameSessionTitle({
-        sessionTitle: this.#sessionTitle?.(),
-        agent: this.#agent,
-        title,
-      });
-      this.#notice(`已重命名为「${title}」`, "success");
-    } catch (error) {
-      this.#notice(
-        `重命名失败：${error instanceof Error ? error.message : String(error)}`,
-        "warn",
-      );
-    }
-  }
-
-  /** `/permission` 无参：读宿主预设目录后开面板；目录不可用只告警不开空面板。 */
-  #openPermissionPanel(): void {
-    const session = (this.#agent as { session?: unknown } | undefined)?.session;
-    const catalog = readPermissionCatalog(this.#permissionPresets?.(), session);
-    if (catalog === undefined) {
-      this.#warnOnce(
-        "permission-presets-unavailable",
-        "/permission：宿主 permissionPresets 不可用（预设目录读不到）",
-      );
-      this.#notice("权限预设服务不可用", "warn");
-      return;
-    }
-    this.dispatch({
-      type: "status-panel-open",
-      panel: permissionStatusPanel(catalog),
-    });
-  }
-
-  /** `/policy <ask|never>` 直写：成功/失败都落一条提示（状态行取值由事件回读）。 */
-  async #applyPolicy(policy: "ask" | "never"): Promise<void> {
-    try {
-      await writeApprovalPolicy(this.#approvalService?.(), this.#agent, policy);
-      this.#notice(
-        policy === "ask"
-          ? "审批策略：ask（每次工具调用询问）"
-          : "审批策略：never（工具调用自动放行）",
-        "success",
-      );
-    } catch (error) {
-      this.#notice(
-        `审批策略服务不可用：${String(error instanceof Error ? error.message : error)}`,
-        "warn",
-      );
-    }
-  }
-
-  /**
-   * 转发一条宿主命令（`/permission <名>` 的写路径）：宿主回执直接进会话区 notice。
-   * 命令表不可用 / 未解析 / 抛错都落提示（不静默）。
-   */
-  #forwardHostCommand(line: string): void {
-    const inflight = this.#runHostCommand(line);
-    if (inflight === undefined) {
-      this.#notice(`宿主命令表不可用：${line} 未执行`, "warn");
-      return;
-    }
-    void inflight
-      .then((result) => {
-        if (result === undefined) {
-          this.#notice(`未知命令：${line}（宿主侧未解析）`, "error");
-          return;
-        }
-        const text = result.text ?? "";
-        if (result.kind === "error") {
-          if (text !== "") this.#notice(text, "error");
-          return;
-        }
-        if (text !== "") this.#notice(text, "info");
-      })
-      .catch((error: unknown) => {
-        this.#notice(`命令执行失败：${String(error)}`, "error");
-      });
-  }
-
-  /** 切主题：状态落库 → 渲染器换调色板（其内部使 delta 帧缓存失效）→ 强制全帧重绘。 */
-  #applyTheme(id: ThemeId): void {
-    this.dispatch({ type: "set-theme", themeId: id });
-    this.#renderer.setTheme(id);
-    this.refresh();
-  }
-
-  /**
-   * 清空会话区：缓冲与节缓存同源清空。
-   * 只换节缓存不同步 `state.pipeline` 会让下一次交付把旧内容原样带回来，故两处一起清。
-   */
-  #clearTranscript(): void {
-    this.dispatch({ type: "clear-buffer" });
-    const pipeline = createSections();
-    this.#sections = pipeline;
-    this.dispatch({ type: "pipeline-state", pipeline });
-  }
-
-  /** 接受补全候选（Tab）：命令名整串替换 / `@` 提及就地替换。 */
-  #acceptCompletion(): void {
-    acceptCompletion(this.#state, this.#renderer.getSize(), {
-      dispatch: (action) => this.dispatch(action),
-    });
-  }
-
-  /** 候选焦点移动（↑/↓）：夹在回合区可视候选数内。 */
-  #moveCompletion(delta: number): void {
-    moveCompletionFocus(this.#state, this.#renderer.getSize(), delta, {
-      dispatch: (action) => this.dispatch(action),
-    });
   }
 
   #start(): void {
@@ -1831,7 +1597,7 @@ export class App {
     // 还原 stderr（缓冲残行透传），否则后续裸写继续被吞进已销毁的回合区
     this.#stderrBridge?.restore();
     this.#stderrBridge = undefined;
-    this.#stopPanelKeepalive();
+    this.#actions.stopPanelKeepalive();
     this.#ticker.stop();
     this.#planProbe.dispose();
     this.#columnProbe.dispose();

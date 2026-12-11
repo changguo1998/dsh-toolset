@@ -1,7 +1,7 @@
 # TUI 控制器命令动作组搬出（2026-12-13）
 
 > 接取条目：`docs/BACKLOG.md`「TUI: 控制器命令动作组搬出」
-> 状态：调研与计划（待决策确认后实现）
+> 状态：实现完成（待真机确认）
 > 层：模块级（`TUI`）
 
 ## 1. 目标与判据
@@ -47,12 +47,25 @@
 
 ## 5. 实现记录
 
-（待实现）
+1. 新增 `TUI/src/app/controller/command-actions.ts`（386 行）：`CommandServices`（7 项服务惰读）+ `CommandDeps`（状态读写、`dispatch` / `notice` / `warnOnce` / `refresh` / `submit` / `size` / `setTheme` / 宽度探针 / `inflight`）+ `CommandActions`（15 个动作）与工厂 `createCommandActions()`。动作实现逐字沿用搬出前正文，只把 `this.#x` 换成结构面调用。
+2. 保鲜定时句柄随动作组搬入新模块（模块内 `keepalive` 变量），对外补 `trackPanelKeepalive()`；控制器 `#panelKeepalive` 字段删除，`#stop` 与面板层改为经 `#actions` 调用。
+3. `TUI/src/app/index.ts`：新增 `readonly #actions` 字段与 `#commandDeps()` 构造器（构造函数里建一次）；删除 13 个动作方法与 `#runHostCommand` 正文；四个调用点（slash 派发 `runHost`、按键面补全两项、面板层十个回调、`#stop`）改指 `#actions`，不保留同名委托。
+4. 清掉搬走后无用的导入：`node:fs` / `node:path`、`host-command` 整块、`host-title`、`host-policy`、`host-model` 的 `readModelCatalog` / `selectAgentModel`、`commands.ts` 三项、`modelLabel`、`joinedLastTextBySource`、markdown 的 `resetWidthProbeTries` / `widthOverrideCodePoints`、`runtime/completion.ts` 的 `acceptCompletion` / `moveCompletionFocus`、`status-panel` 的 `permissionStatusPanel`。
+5. 行数：`index.ts` 1913 → 1679（−234，达成「约 1700 行以下」判据）；新模块 386 行；`controller/` 五模块合计 1694 行。
 
 ## 6. 测试与证据
 
-（待实现）
+| 编号 | 命令                    | 结果                                            |
+| ---- | ----------------------- | ----------------------------------------------- |
+| 1    | `pnpm -C TUI run check` | ✓ 退出码 0（`tsc --noEmit` 无输出）             |
+| 2    | `pnpm -C TUI run test`  | ✓ `pass 1160 fail 0`（改前 1160，行为等价重构） |
+| 3    | `pnpm run check`        | ✓ 21 包全 OK                                    |
+| 4    | `pnpm run build`        | ✓ 21 包全 OK（TUI 2242 ms）                     |
+| 5    | `pnpm run check:docs`   | ✓ 97 篇 / 654 个 .ts，0 错 0 警                 |
+
+行为判据：动作正文逐字未改，仅调用面由 `this.#x` 换成 `CommandDeps`；`pass 1160 fail 0` 说明命令面与补全面用例无退化。
 
 ## 7. 遗留
 
-（待实现）
+1. 真机确认待重装 `fff` profile 后执行：`/copy`、`/init`、`/model <spec>`、`/rename`、`/permission`、`/policy never`、`/theme`、`/clear`、`/detect-char-width`、Tab 补全与 ↑↓ 候选移动、`/jobs` 面板保鲜定时（开面板后按 `r` 手动重拉仍生效）。
+2. 控制器余下的装配面：构造函数与字段、`#start` / `#stop`、`#panelDeps()` 等构造器、按键与提交入口、会话切换与新建，约 1680 行；条目判据已达成，是否继续拆分另议。
