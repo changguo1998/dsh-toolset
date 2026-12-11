@@ -1,6 +1,6 @@
 # c-tool 缺省初始工具与条件豁免名单沿用旧代（接取条目：`docs/BACKLOG.md`「c-tool：缺省初始工具与条件豁免名单沿用旧代」）
 
-状态：实现　　开启：2026-12-10　　关闭：（未关）
+状态：关闭　　开启：2026-12-10　　关闭：2026-12-11
 本文件是本任务唯一的追踪文档与文档改动位置；计划外的文件不改。
 工作树：`.worktree/new-gen`（分支 `next`）。
 
@@ -71,5 +71,5 @@
 ## 收尾
 
 1. 已回写：`c-tool/README.md`、`c-tool/DESIGN.md`。
-2. 待办：`fnew` profile 重装后按真机确认上述默认面（写 `~/.dsh`，需用户批准）。
-3. 待办：确认后清理 `docs/BACKLOG.md` 条目、本文件移入 `docs/archived/`。
+2. 2026-12-11 真机确认：`fnew` 已由用户重装，`dsh --profile fnew --dump-config` 的 `c-tool` 段为 `initialTools` 12 项、`plainWhenTools` 6 项，与本文件目标一致。
+3. 2026-12-11 关闭：`docs/BACKLOG.md` 条目已移入 §1 已完成索引，本文件移入 `docs/archived/`。

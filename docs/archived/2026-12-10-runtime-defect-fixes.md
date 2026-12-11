@@ -1,6 +1,6 @@
 # 新代运行时核查发现的四处小缺陷修复（接取条目：`docs/BACKLOG.md`「新代运行时核查发现的四处小缺陷：`c_run` 语言误判 / `c_log` 空态文案 / `c_tool_query` 初始工具提示 / `c_memory` 回执」）
 
-状态：测试　　开启：2026-12-10　　关闭：（未关）
+状态：关闭　　开启：2026-12-10　　关闭：2026-12-11
 本文件是本任务唯一的追踪文档与文档改动位置；计划外的文件不改。
 工作树：`.worktree/new-gen`（分支 `next`）。
 
@@ -96,5 +96,5 @@
 ## 收尾
 
 1. 已回写：`c-run/README.md`、`c-tool/README.md`、`c-memory/README.md`；`TUI/README.md` 与 `TUI/docs/DESIGN.md` 只描述日志来源与落盘，不含该文案，未改。
-2. 待办：真宿主复核。当前在用 profile `fnew` 是 `file:` 快照（`.worktree/new-gen/dist` 的复制），改动要生效需重跑 `scripts/install.sh --profile fnew --sync`；该动作写 `~/.dsh`，需用户批准后再做。
-3. 待办：人工确认通过后，把 `docs/BACKLOG.md` 的条目从 §2 清理、本文件移入 `docs/archived/`、`STATUS.md` 由用户择时更新。
+2. 2026-12-11 真机复核：`fnew` 已由用户重装，四处修复随重装生效（同一会话内 `c_tool_query` 对宿主工具可用、启动目录含宿主原生命令）。
+3. 2026-12-11 关闭：`docs/BACKLOG.md` 条目已移入 §1 已完成索引，本文件移入 `docs/archived/`；`STATUS.md` 由用户择时更新。

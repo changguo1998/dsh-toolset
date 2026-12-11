@@ -1,6 +1,6 @@
 # c-tool 宿主工具收编与影子注册（接取条目：`docs/BACKLOG.md`「c-tool：宿主工具未被收编与影子注册」）
 
-状态：实现　　开启：2026-12-10　　关闭：（未关）
+状态：关闭　　开启：2026-12-10　　关闭：2026-12-11
 本文件是本任务唯一的追踪文档与文档改动位置；计划外的文件不改。
 工作树：`.worktree/new-gen`（分支 `next`）。
 
@@ -73,5 +73,5 @@
 ## 收尾
 
 1. 已回写：`c-tool/README.md`、`c-tool/DESIGN.md`。
-2. 待办：真机复核。`fnew` profile 是 `file:` 快照，需 `scripts/install.sh --profile fnew --sync` 刷新后重启会话，才能在模型面看到宿主工具的短说明与占位 schema。
-3. 待办：人工确认通过后清理 `docs/BACKLOG.md` 条目、本文件移入 `docs/archived/`；`STATUS.md` 由用户择时更新。
+2. 2026-12-11 真机复核：`fnew` 重装并重启会话后，`c_tool_query` 对宿主工具 `web_search` 回 `ok:true` / `revealed`，证实宿主工具已收编进 catalog（旧代码下该查询会失败）。
+3. 2026-12-11 关闭：`docs/BACKLOG.md` 条目已移入 §1 已完成索引，本文件移入 `docs/archived/`；`STATUS.md` 由用户择时更新。
