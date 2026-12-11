@@ -17,6 +17,10 @@ import {
   toolResultLine,
   workflowLine,
 } from "../layout/tool-line.ts";
+import {
+  compactionNoticeText,
+  compactionSummaryText,
+} from "./compaction-text.ts";
 import type { AppState } from "./types.ts";
 import { appendNotice, appendToolLine } from "./updates.ts";
 import type { StateAction } from "./actions.ts";
@@ -56,7 +60,7 @@ export function reduceTool(
       }
       return appendNotice(
         { ...state, compactingBySession: flags },
-        action.phase === "start" ? "正在压缩上下文..." : "压缩完成",
+        compactionNoticeText(action.phase),
         false,
         action.phase === "start" ? "info" : "success",
       );
@@ -162,10 +166,8 @@ export function reduceTool(
         "info",
       );
     case "compaction-summary": {
-      // B5：压缩摘要仅 toast（`压缩完成：<text 首行>`；空摘要给占位）+ 每会话保留最近一条原始载荷（raw，不改写）
-      const toast = action.text
-        ? "压缩完成：" + action.text.split("\n")[0]
-        : "压缩完成（无摘要）";
+      // B5：压缩摘要仅 toast（`Compacted history items: <text 首行>`；空摘要给占位）+ 每会话保留最近一条原始载荷（raw，不改写）
+      const toast = compactionSummaryText(action.text);
       return appendNotice(
         {
           ...state,

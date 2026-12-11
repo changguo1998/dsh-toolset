@@ -2,7 +2,7 @@
 //
 // B4：subagent/descriptor → buffer 行 `@ <label> <os|ct>`（append-only 不配对不折叠；
 //     one-shot→os / continuable→ct；label 由 adapter 归一化保证非空）。
-// B5：compaction-summary → notice toast「压缩完成：<text 首行>」，空摘要给占位；
+// B5：compaction-summary → notice toast「Compacted history items: <text 首行>」，空摘要给占位；
 //     原始载荷保留于 compactionBySession（每会话仅最近一条）。
 
 import { test } from "node:test";
@@ -39,7 +39,7 @@ test("B4 subagent 行：mode 缩略映射 one-shot→os / continuable→ct，lab
 
 const raw = { compactionId: "c1", model: "deepseek-v4" };
 
-test("B5 compaction 摘要 toast：非空 text 取首行 `压缩完成：<text 首行>`", () => {
+test("B5 compaction 摘要 toast：非空 text 取首行 `Compacted history items: <text 首行>`", () => {
   let s = initialState();
   s = reduceState(s, {
     type: "compaction-summary",
@@ -48,10 +48,10 @@ test("B5 compaction 摘要 toast：非空 text 取首行 `压缩完成：<text �
     raw,
   });
   const texts = s.local.map((l) => l.text);
-  assert.deepEqual(texts, ["压缩完成：第一行总结"]);
+  assert.deepEqual(texts, ["Compacted history items: 第一行总结"]);
 });
 
-test("B5 compaction 摘要空文本：toast 给「压缩完成（无摘要）」", () => {
+test("B5 compaction 摘要空文本：toast 给「Compacted history items (no summary).」", () => {
   let s = initialState();
   s = reduceState(s, {
     type: "compaction-summary",
@@ -61,7 +61,7 @@ test("B5 compaction 摘要空文本：toast 给「压缩完成（无摘要）」
   });
   assert.deepEqual(
     s.local.map((l) => l.text),
-    ["压缩完成（无摘要）"],
+    ["Compacted history items (no summary)."],
   );
 });
 
@@ -93,6 +93,10 @@ test("B5 compaction 摘要：原始载荷保留于 state，每会话仅最近一
   // toast 行按事件累计（每个摘要一条 notice）
   assert.deepEqual(
     s.local.map((l) => l.text),
-    ["压缩完成：旧", "压缩完成：新", "压缩完成：另一会话"],
+    [
+      "Compacted history items: 旧",
+      "Compacted history items: 新",
+      "Compacted history items: 另一会话",
+    ],
   );
 });

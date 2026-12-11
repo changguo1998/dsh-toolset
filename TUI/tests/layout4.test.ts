@@ -2318,8 +2318,8 @@ test("buildFrame: compaction/retry toast 文案入帧", () => {
   const plain = buildFrame(s, { rows: 16, cols: 60 })
     .map((l) => rowAnsi(l).replace(/\x1b\[[0-9;]*m/g, ""))
     .join("\n");
-  assert.ok(plain.includes("正在压缩上下文..."), "start toast");
-  assert.ok(plain.includes("压缩完成"), "end toast");
+  assert.ok(plain.includes("Compacting history..."), "start toast");
+  assert.ok(plain.includes("Compacted history items."), "end toast");
   assert.ok(
     plain.includes("重试 1/2 (1.5s): TRANSPORT 连接被重置"),
     "retry toast 文案",

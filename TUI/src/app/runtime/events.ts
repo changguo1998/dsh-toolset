@@ -7,7 +7,12 @@
 
 import type { DshEvent } from "../adapter/types/events.ts";
 import type { NoticeTone } from "../adapter/types.ts";
+import { formatNoticeLine } from "../adapter/notice-format.ts";
 import type { BlockDelivery } from "../layout/pipeline/types.ts";
+import {
+  compactionNoticeText,
+  compactionSummaryText,
+} from "../state/compaction-text.ts";
 import type { StateAction } from "../state.ts";
 
 /** 事件作用域（交付归属；`turn = 0` 表示尚未收到回合边界）。 */
@@ -291,7 +296,8 @@ export function planEvent(
     case "compaction": {
       // 压缩过程提示：状态层（`state.local`，旧代渲染来源）与节缓存（新代唯一渲染来源）双写。
       // 只派发状态 action 时提示只进缓冲，真机帧里看不到（本条目即此缺陷）。
-      const text = event.phase === "start" ? "正在压缩上下文..." : "压缩完成";
+      // 正文与宿主 `/compact` 回执同口径（英文句式）；前缀 `[hh:mm:ss tui]` 由交付侧补。
+      const text = formatNoticeLine(compactionNoticeText(event.phase), now);
       const tone: NoticeTone = event.phase === "start" ? "info" : "success";
       actions.push({
         type: "compaction",
@@ -304,11 +310,9 @@ export function planEvent(
       break;
     }
     case "compaction-summary": {
-      // 压缩摘要 toast（`压缩完成：<text 首行>`，空摘要给占位）；原始载荷同时交状态层留档。
+      // 压缩摘要 toast（`Compacted history items: <首行>`，空摘要给占位）；原始载荷同时交状态层留档。
       // 与 `compaction` 同口径：状态 action 写缓冲、notice 交付写节缓存，两者齐备才可见。
-      const text = event.text
-        ? "压缩完成：" + event.text.split("\n")[0]
-        : "压缩完成（无摘要）";
+      const text = formatNoticeLine(compactionSummaryText(event.text), now);
       actions.push({
         type: "compaction-summary",
         sessionId: event.sessionId,

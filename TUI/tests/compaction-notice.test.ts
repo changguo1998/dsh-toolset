@@ -2,10 +2,12 @@
 //
 // 真机渲染只认节缓存（`state.pipeline`，交付驱动），`state.local` 不参与构帧：
 // 事件桥若只派发状态 action 而不投 notice 交付，压缩提示就只在缓冲里、帧上不可见
-// （缺陷现象：只看到结束提示，看不到「正在压缩上下文...」）。
+// （缺陷现象：只看到结束提示，看不到开始提示）。
+// 提示文案与宿主 `/compact` 回执同口径（英文句式 + `[hh:mm:ss tui]` 前缀）。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { formatNoticeLine } from "../src/app/adapter/notice-format.ts";
 import { createEventBridge, planEvent } from "../src/app/runtime/events.ts";
 import {
   applyDelivery,
@@ -32,7 +34,11 @@ test("planEvent: compaction start/end 与摘要都投 notice 交付", () => {
     0,
   );
   assert.deepEqual(start.deliveries, [
-    { kind: "notice", text: "正在压缩上下文...", tone: "info" },
+    {
+      kind: "notice",
+      text: formatNoticeLine("Compacting history...", 0),
+      tone: "info",
+    },
   ]);
   const end = planEvent(
     { type: "compaction", phase: "end", sessionId: "s1" },
@@ -40,7 +46,11 @@ test("planEvent: compaction start/end 与摘要都投 notice 交付", () => {
     0,
   );
   assert.deepEqual(end.deliveries, [
-    { kind: "notice", text: "压缩完成", tone: "success" },
+    {
+      kind: "notice",
+      text: formatNoticeLine("Compacted history items.", 0),
+      tone: "success",
+    },
   ]);
   const summary = planEvent(
     {
@@ -63,7 +73,10 @@ test("planEvent: compaction start/end 与摘要都投 notice 交付", () => {
   assert.deepEqual(summary.deliveries, [
     {
       kind: "notice",
-      text: "压缩完成：已压缩 182 条历史消息",
+      text: formatNoticeLine(
+        "Compacted history items: 已压缩 182 条历史消息",
+        0,
+      ),
       tone: "success",
     },
   ]);
@@ -85,7 +98,7 @@ test("桥 → 节缓存 → 帧：压缩开始与结束提示都可见", () => {
     },
   });
   bridge.onEvent({ type: "compaction", phase: "start", sessionId: "s1" });
-  assert.match(frameText(state), /正在压缩上下文\.\.\./);
+  assert.match(frameText(state), /Compacting history\.\.\./);
   bridge.onEvent({ type: "compaction", phase: "end", sessionId: "s1" });
   bridge.onEvent({
     type: "compaction-summary",
@@ -94,8 +107,12 @@ test("桥 → 节缓存 → 帧：压缩开始与结束提示都可见", () => {
     raw: { compactionId: "c1" },
   });
   const text = frameText(state);
-  assert.match(text, /压缩完成/);
-  assert.match(text, /压缩完成：已压缩 182 条历史消息/);
+  assert.match(text, /Compacted history items\./);
+  // 摘要首行随宽度折行，只断言行首与尾部两段
+  assert.match(text, /Compacted history items: 已压缩 182 条/);
+  assert.match(text, /历史消息/);
+  // 前缀与宿主 `/compact` 回执同口径：`[hh:mm:ss tui] 正文`
+  assert.match(text, /\[\d{2}:\d{2}:\d{2} tui\] Compacting history\.\.\./);
 });
 
 test("无交付时提示不进帧（缺陷复现口径，守成防回退）", () => {
@@ -107,12 +124,12 @@ test("无交付时提示不进帧（缺陷复现口径，守成防回退）", ()
     pipeline: createSections(),
   });
   assert.ok(
-    state.local.some((row) => row.text === "正在压缩上下文..."),
+    state.local.some((row) => row.text === "Compacting history..."),
     "状态层仍有该行（/copy 与测试口径不变）",
   );
   assert.doesNotMatch(
     frameText(state),
-    /正在压缩上下文/,
+    /Compacting history/,
     "无 notice 交付时节缓存不含该行 —— 故桥必须补交付",
   );
 });
