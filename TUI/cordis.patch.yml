@@ -3,3 +3,10 @@
 - insert:
     - id: tui
       name: '@dsh-toolset/tui'
+
+# 自动会话标题由 TUI 接管（旧代 `session-title-cutoff` 语义）：宿主 `ctx.sessionTitle` 只允许
+# 一个 provider，base 层 `dsh-base/cordis.patch.yml:55-59` 的 `session-title-llm`
+# （`@deepseek-ai/dsh-session-title-first-prompt-llm`）必须先停挂，TUI 的 `tui-title-cutoff`
+# 才能注册成功（否则宿主抛 `already registered`）。服务本体 `session-title`（:48-53）保留。
+- id: session-title-llm
+  disabled: true

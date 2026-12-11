@@ -88,16 +88,19 @@ test("装配后宿主事件流能到达 App（session/event → 状态）", asyn
   const { ctx, recorded } = fakeCtx({});
   const assembly = await assemble({ ctx, renderer: createFakeRenderer() });
   const listeners = recorded.listeners.get("session/event") ?? [];
-  assert.equal(listeners.length, 1);
-  listeners[0]?.(
-    { id: "session-fake" },
-    {
-      type: "session/title",
-      seq: 1,
-      time: 1,
-      data: { title: "来自宿主" },
-    },
-  );
+  // 两条：App 中继（受「单活跃会话过滤」）+ 自动会话标题的提交记账（不过滤，见 title-provider.ts）
+  assert.equal(listeners.length, 2);
+  for (const listener of listeners) {
+    listener(
+      { id: "session-fake" },
+      {
+        type: "session/title",
+        seq: 1,
+        time: 1,
+        data: { title: "来自宿主" },
+      },
+    );
+  }
   assert.equal(assembly.app.state.sessionTitle, "来自宿主");
   assembly.dispose({ exit: false });
 });

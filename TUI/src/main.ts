@@ -8,6 +8,14 @@
 import { App } from "./app/index.ts";
 import { registerCLogTool } from "./app/adapter/c-log-tool.ts";
 import type { QuestionAnswer } from "./app/adapter/types/session-events.ts";
+import {
+  CommitCutoffTracker,
+  isCommitCall,
+} from "./app/adapter/title-cutoff.ts";
+import {
+  buildTitleProvider,
+  registerTitleProvider,
+} from "./app/adapter/title-provider.ts";
 import { asAgentLike } from "./app/adapter/host-session.ts";
 import {
   loadTuiConfig,
@@ -357,6 +365,37 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     warn: warnOnce,
   });
   let disposed = false;
+  // 自动会话标题（旧代 `session-title-cutoff` 语义收进 TUI）：记账单开一条 `session/event`
+  // 订阅——上面那条会转给 App 且受「单活跃会话过滤」，不能共用。回调只认 `tool/call` 的命令
+  // 文本，seq 取事件信封、会话 id 取事件自带的 session（不受活跃会话过滤影响）。
+  const cutoffTracker = new CommitCutoffTracker();
+  unbinds.push(
+    onHostEvent(ctx, "session/event", (session, event) => {
+      const payload = event as {
+        type?: unknown;
+        seq?: unknown;
+        data?: unknown;
+      };
+      if (payload.type !== "tool/call") return;
+      const data = payload.data as { arguments?: unknown } | undefined;
+      if (!isCommitCall(data?.arguments)) return;
+      const eventSessionId = (session as { id?: unknown } | undefined)?.id;
+      if (typeof eventSessionId !== "string" || eventSessionId === "") return;
+      cutoffTracker.note(eventSessionId, Number(payload.seq));
+    }),
+  );
+  // 唯一标题 provider（base 层 `session-title-llm` 已由 cordis.patch.yml 禁用）：缺服务 /
+  // 已有 provider 只告警一次；注销句柄随 unbinds 在卸载处执行。
+  unbinds.push(
+    registerTitleProvider(ctx, {
+      provider: buildTitleProvider({
+        ctx,
+        tracker: cutoffTracker,
+        warn: (message: string): void => warnOnce("title-provider", message),
+      }),
+      warn: (message: string): void => warnOnce("title-provider", message),
+    }),
+  );
   const dispose = (teardown?: { exit?: boolean }): void => {
     if (disposed) return;
     disposed = true;

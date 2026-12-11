@@ -75,9 +75,66 @@ export interface SessionTitleSnapshotLike {
 /** live Session 句柄：对 TUI 不透明（不读任何字段），仅原样透传给宿主服务。 */
 export type LiveSessionHandle = Record<string, unknown>;
 
+/** 标题路由（宿主 `SessionTitleModelIdentity` 的结构面，只取两项） */
+export interface SessionTitleRouteLike {
+  provider: string;
+  model: string;
+}
+
+/** 标题 provider 的入模人消息（宿主 `SessionTitleUserMessage` 的结构面） */
+export interface SessionTitleUserMessageLike {
+  /** 源 `user/message` 事件 seq */
+  seq: number;
+  /** 该消息的正文文本 */
+  text: string;
+}
+
+/** 宿主标题 provider 请求（`SessionTitleProviderRequest` 的结构面，只取本包用到的字段） */
+export interface SessionTitleProviderRequestLike {
+  /** live Session（只读 id 与 requestHeader；其余原样透传） */
+  session?:
+    | {
+        id?: unknown;
+        requestHeader?(): unknown;
+      }
+    | undefined;
+  /** 本次修订可见的全部人消息（升序 seq） */
+  messages?: readonly SessionTitleUserMessageLike[] | undefined;
+  /** 已记录的会话主请求路由；缺失时按 `session.requestHeader().config` 回退 */
+  route?: SessionTitleRouteLike | undefined;
+  /** 调用时的当前标题快照（据它做「标题未变」去重） */
+  currentTitle?: { title?: string | undefined } | undefined;
+  /** 宿主取消信号（透传给 helper） */
+  signal?: AbortSignal | undefined;
+}
+
+/** 宿主标题 provider 结果（`SessionTitleProviderResult` 的结构面） */
+export interface SessionTitleProviderResultLike {
+  /** 标题正文（宿主会按 maxTitleBytes 再裁剪） */
+  title: string;
+  /** 本次结果实际使用的人消息 seq（必须是请求 messages 的有序非空子集） */
+  messageSeqs: readonly number[];
+  /** 实际使用的辅助模型路由 */
+  model?: SessionTitleRouteLike | undefined;
+}
+
+/** 宿主标题 provider（注册进 `sessionTitle.register` 的形态） */
+export interface SessionTitleProviderLike {
+  /** 稳定 provider id */
+  id: string;
+  /** 自动生成节奏（`all-prompts`：每条真实用户消息后调度一次） */
+  automatic: "first-prompt" | "all-prompts";
+  /** 产出一次标题修订 */
+  generate(
+    request: SessionTitleProviderRequestLike,
+  ): Promise<SessionTitleProviderResultLike>;
+}
+
 export interface SessionTitleLike {
   /** 首参为 live Session 对象（见 LiveSessionHandle） */
   rename?(session: LiveSessionHandle, title: string): SessionTitleSnapshotLike;
+  /** 注册唯一标题 provider（宿主只允许一个；已有注册时抛 `already registered`） */
+  register?(provider: unknown): unknown;
 }
 
 /** 宿主会话存储服务结构面（ctx.get('sessions')，dsh-session SessionStore；读 live 会话原始事件用） */
