@@ -100,6 +100,8 @@ export function createFrameLoop(options: FrameLoopOptions): FrameLoop {
         return;
       }
     }
+    // 贴底跟随时先按视口容量补窗：扩窗的 dispatch 会标脏，随后统一清脏只出一帧
+    growDialogueToFill();
     dirty = false;
     renderFrame();
     lastFrameAt = now();
@@ -117,6 +119,31 @@ export function createFrameLoop(options: FrameLoopOptions): FrameLoop {
       reportState = state;
     }
     return report;
+  };
+
+  /**
+   * 贴底跟随时按视口容量自适应扩窗（旧代 `frame.ts:227-247` 口径：**还有空位就不折叠**）。
+   *
+   * 条件同时成立才继续补：仍在贴底（`dialogueTop === null`）、还有未物化的更早回合组、
+   * 且会话区还没被内容填满（`dialogueMaxScroll === 0`）。每次补 `WINDOW_GROW_STEP` 组，
+   * 就地重算报表判断是否装得下，直到装不下或全量物化——每轮至少推进一组，单调收敛。
+   * 返回是否发生过扩窗（供调用方决定帧序，不参与判定）。
+   */
+  const growDialogueToFill = (): boolean => {
+    let grew = false;
+    for (let guard = 0; guard < 512; guard += 1) {
+      const state = options.getState();
+      if (state.dialogueTop !== null) break;
+      const groups = sectionGroupCount(sectionsOf(state));
+      if (state.windowGroups >= groups) break;
+      if (paneReport().dialogueMaxScroll > 0) break;
+      options.dispatch({
+        type: "window-grow",
+        groups: Math.min(groups, state.windowGroups + WINDOW_GROW_STEP),
+      });
+      grew = true;
+    }
+    return grew;
   };
 
   const scrollDialogue = (delta: number): void => {
@@ -212,6 +239,7 @@ export function createFrameLoop(options: FrameLoopOptions): FrameLoop {
     },
     paintNow(): void {
       if (disposed) return;
+      growDialogueToFill();
       dirty = false;
       clearFrameTimer();
       renderFrame();
@@ -219,6 +247,7 @@ export function createFrameLoop(options: FrameLoopOptions): FrameLoop {
     },
     refresh(): void {
       if (disposed) return;
+      growDialogueToFill();
       dirty = false;
       clearFrameTimer();
       const size = options.renderer.getSize();
