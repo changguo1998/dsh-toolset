@@ -1,7 +1,7 @@
 # TUI 控制器命令动作组搬出（2026-12-13）
 
 > 接取条目：`docs/BACKLOG.md`「TUI: 控制器命令动作组搬出」
-> 状态：实现完成（待真机确认）
+> 状态：已关闭（2026-12-13，真机确认通过）
 > 层：模块级（`TUI`）
 
 ## 1. 目标与判据
@@ -67,5 +67,6 @@
 
 ## 7. 遗留
 
-1. 真机确认待重装 `fff` profile 后执行：`/copy`、`/init`、`/model <spec>`、`/rename`、`/permission`、`/policy never`、`/theme`、`/clear`、`/detect-char-width`、Tab 补全与 ↑↓ 候选移动、`/jobs` 面板保鲜定时（开面板后按 `r` 手动重拉仍生效）。
+1. 真机确认（2026-12-13）：重装 `fff` profile 后逐条过命令——`/copy` 先确认通过，其余（`/theme`、`/clear`、`/model <spec>`、`/rename`、`/policy`、`/permission`、`/detect-char-width`、`/init`、Tab 补全与 ↑↓ 候选移动、`/jobs` 面板按 `r` 重拉）用户回复全部通过。
 2. 控制器余下的装配面：构造函数与字段、`#start` / `#stop`、`#panelDeps()` 等构造器、按键与提交入口、会话切换与新建，约 1680 行；条目判据已达成，是否继续拆分另议。
+3. 关闭记录：`docs/BACKLOG.md` §1 第 32 行，§2 条目移除，本文件移入 `docs/archived/`。
