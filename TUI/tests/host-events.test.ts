@@ -277,6 +277,6 @@ test("todo/write、sandbox/mode、compaction 归一化", () => {
 
 test("子集外的事件类型静默忽略", () => {
   const n = make();
-  assert.deepEqual(send(n, "llm/retry", {}, 1), []);
+  assert.deepEqual(send(n, "deliverables/presented", {}, 1), []);
   assert.deepEqual(send(n, "plan/mode", { active: true }, 2), []);
 });

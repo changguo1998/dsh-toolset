@@ -10,6 +10,13 @@ import type { NoticeTone } from "../adapter/types.ts";
 import { formatNoticeLine } from "../adapter/notice-format.ts";
 import type { BlockDelivery } from "../layout/pipeline/types.ts";
 import {
+  commandErrorLine,
+  commandRunLine,
+  hookLine,
+  retryStartedLine,
+  workflowLine,
+} from "../layout/tool-line.ts";
+import {
   compactionNoticeText,
   compactionSummaryText,
 } from "../state/compaction-text.ts";
@@ -36,6 +43,8 @@ export interface EventPlanOptions {
   reasoningIndex?: number | undefined;
   /** 工具调用缺 `callId` 时的兜底配对键 */
   callIdFallback?: string | undefined;
+  /** 辅助行块身份（command / hook / workflow / 重试提示等本地工具行；同 index 才并条） */
+  auxIndex?: number | undefined;
   /** 审批超时时刻（`approval` 事件用；缺省不显示倒计时） */
   approvalDeadline?: number | undefined;
   /** 回合结束钩子（声音提醒：一声） */
@@ -50,6 +59,53 @@ export interface EventPlanOptions {
 function scoped(scope: EventScope): boolean {
   return scope.turn > 0;
 }
+
+/**
+ * 本地辅助行交付（`text` + `source:"tool"`）：command / hook / workflow / 重试提示这类
+ * reducer 只写进缓冲的工具行，真机帧里要靠这条交付才可见。
+ *
+ * `turn = 0` 时返回 undefined（同 `scoped` 口径：不开 0/0 假节）。
+ */
+function auxRow(
+  scope: EventScope,
+  index: number,
+  text: string,
+  tone?: NoticeTone,
+): BlockDelivery | undefined {
+  if (!scoped(scope)) return undefined;
+  return {
+    kind: "text",
+    turn: scope.turn,
+    step: scope.step,
+    index,
+    source: "tool",
+    text,
+    ...(tone === undefined ? {} : { tone }),
+    full: true,
+  };
+}
+
+/** 重试 toast 正文（与 `reducer-tool.ts` 的 `retry` 分支逐字同源）。 */
+function retryNoticeText(event: {
+  attempt: number;
+  max: number;
+  delayMs: number;
+  code: string;
+  message?: string | undefined;
+}): string {
+  return (
+    `重试 ${event.attempt}/${event.max} (${(event.delayMs / 1000).toFixed(1)}s): ${event.code}` +
+    (event.message ? " " + event.message : "")
+  );
+}
+
+/** 会产出辅助行的通知类事件（桥侧据此递增 `auxIndex`，避免两条行并成一条）。 */
+const AUX_ROW_EVENTS: ReadonlySet<DshEvent["type"]> = new Set([
+  "retry-started",
+  "command",
+  "hook",
+  "workflow",
+]);
 
 /**
  * 单个归一化事件 → 状态 action 与块交付（纯函数，便于逐事件断言）。
@@ -345,6 +401,24 @@ export function planEvent(
         ...(event.text === undefined ? {} : { text: event.text }),
         ...(event.ok === undefined ? {} : { ok: event.ok }),
       });
+      // 运行灰行 / 失败红行；成功静默（结果由命令自身 notice 呈现，避免重复）
+      const row =
+        event.phase === "run"
+          ? auxRow(
+              next,
+              options.auxIndex ?? 0,
+              commandRunLine(event.name),
+              "log",
+            )
+          : event.ok === false
+            ? auxRow(
+                next,
+                options.auxIndex ?? 0,
+                commandErrorLine(event.name, event.text ?? ""),
+                "error",
+              )
+            : undefined;
+      if (row !== undefined) deliveries.push(row);
       break;
     }
     case "hook": {
@@ -356,6 +430,13 @@ export function planEvent(
         ...(event.decision === undefined ? {} : { decision: event.decision }),
         ok: event.ok,
       });
+      const row = auxRow(
+        next,
+        options.auxIndex ?? 0,
+        hookLine(event.phase, event.point, event.decision, event.ok),
+        event.phase === "result" && !event.ok ? "error" : "log",
+      );
+      if (row !== undefined) deliveries.push(row);
       break;
     }
     case "workflow": {
@@ -366,6 +447,25 @@ export function planEvent(
         label: event.label,
         ...(event.detail === undefined ? {} : { detail: event.detail }),
       });
+      if (event.phase === "run-end") {
+        // 结束折叠为 toast（与 reducer 同文案；交付侧补 `[hh:mm:ss tui]` 前缀）
+        deliveries.push({
+          kind: "notice",
+          text: formatNoticeLine(
+            "workflow 结束" + (event.detail ? " (" + event.detail + ")" : ""),
+            now,
+          ),
+          tone: "success",
+        });
+        break;
+      }
+      const row = auxRow(
+        next,
+        options.auxIndex ?? 0,
+        workflowLine(event.phase, event.label, event.detail),
+        event.phase === "agent-end" ? "success" : "info",
+      );
+      if (row !== undefined) deliveries.push(row);
       break;
     }
     case "compaction-prune": {
@@ -391,6 +491,30 @@ export function planEvent(
         sessionId: event.sessionId,
         attempt: event.attempt,
       });
+      const row = auxRow(
+        next,
+        options.auxIndex ?? 0,
+        retryStartedLine(event.attempt),
+        "log",
+      );
+      if (row !== undefined) deliveries.push(row);
+      break;
+    }
+    case "retry": {
+      // 模型重试 toast：状态层（缓冲）与节缓存（渲染唯一来源）双写，与压缩提示同口径
+      actions.push({
+        type: "retry",
+        attempt: event.attempt,
+        max: event.max,
+        delayMs: event.delayMs,
+        code: event.code,
+        ...(event.message === undefined ? {} : { message: event.message }),
+      });
+      deliveries.push({
+        kind: "notice",
+        text: formatNoticeLine(retryNoticeText(event), now),
+        tone: "warn",
+      });
       break;
     }
     case "jobs-changed": {
@@ -414,9 +538,11 @@ export function planEvent(
       break;
     }
     case "rule-injection": {
-      actions.push({
-        type: "notice",
-        text: `规则注入：${event.text.split("\n")[0] ?? ""}`,
+      const text = `规则注入：${event.text.split("\n")[0] ?? ""}`;
+      actions.push({ type: "notice", text, tone: "info" });
+      deliveries.push({
+        kind: "notice",
+        text: formatNoticeLine(text, now),
         tone: "info",
       });
       break;
@@ -460,13 +586,15 @@ export function planEvent(
       break;
     }
     case "approval-closed": {
+      const text =
+        event.reason === "timeout"
+          ? "审批已超时（按拒绝处理）"
+          : "审批已失效（请求被取消）";
       actions.push({ type: "approval", approval: null });
-      actions.push({
-        type: "notice",
-        text:
-          event.reason === "timeout"
-            ? "审批已超时（按拒绝处理）"
-            : "审批已失效（请求被取消）",
+      actions.push({ type: "notice", text, tone: "warn" });
+      deliveries.push({
+        kind: "notice",
+        text: formatNoticeLine(text, now),
         tone: "warn",
       });
       break;
@@ -536,6 +664,7 @@ export function createEventBridge(options: EventBridgeOptions): EventBridge {
   let scope: EventScope = { turn: 0, step: 0 };
   let assistantIndex = 0;
   let reasoningIndex = 0;
+  let auxIndex = 0;
   let callSeq = 0;
 
   const apply = (plan: EventPlan): void => {
@@ -552,11 +681,14 @@ export function createEventBridge(options: EventBridgeOptions): EventBridge {
       if (event.type === "step" && event.phase === "start") {
         assistantIndex = 0;
         reasoningIndex = 0;
+        auxIndex = 0;
       }
       if (event.type === "tool-call") assistantIndex += 1;
+      if (AUX_ROW_EVENTS.has(event.type)) auxIndex += 1;
       const plan = planEvent(event, scope, now(), {
         assistantIndex,
         reasoningIndex,
+        auxIndex,
         callIdFallback: `call-${callSeq++}`,
         ...(options.onTurnEnd === undefined
           ? {}

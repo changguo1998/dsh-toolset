@@ -591,9 +591,93 @@ export class HostEventNormalizer {
         // 子代理生命周期变化：状态列 Agents 块与 /agents 面板即时刷新
         return [{ type: "subagent-activity" }];
       }
+      case "llm/retry":
+      case "llm/retry-started": {
+        // 宿主重试记账事件：`llm/retry` 带失败事实与退避（转重试 toast），
+        // `llm/retry-started` 只带轮次（转「重试中」辅助行）
+        const retry = data["retry"];
+        const attempt = typeof retry === "number" ? retry : 1;
+        if (type === "llm/retry-started") {
+          return [{ type: "retry-started", sessionId, attempt }];
+        }
+        const failure = (data["failure"] ?? {}) as Record<string, unknown>;
+        const maxRetries = data["maxRetries"];
+        return [
+          {
+            type: "retry",
+            attempt,
+            // `mode: "always"` 的载荷没有 maxRetries：退一格用 attempt + 1
+            max: typeof maxRetries === "number" ? maxRetries : attempt + 1,
+            delayMs: typeof data["delayMs"] === "number" ? data["delayMs"] : 0,
+            code:
+              typeof failure["code"] === "string" ? failure["code"] : "RETRY",
+            ...(typeof failure["message"] === "string"
+              ? { message: failure["message"] }
+              : {}),
+          },
+        ];
+      }
+      case "tool-workflow/run-start":
+      case "tool-workflow/agent-start":
+      case "tool-workflow/agent-end":
+      case "tool-workflow/run-end": {
+        // 工作流运行记账（`tool-workflow/*`）：run 开头与成员上下屏成辅助行，run-end 折叠 toast
+        const runId = data["runId"];
+        const run = typeof runId === "string" ? runId : "";
+        const seq = data["seq"];
+        const seqDetail =
+          typeof seq === "number" ? { detail: String(seq) } : {};
+        if (type === "tool-workflow/run-start") {
+          const name = data["name"];
+          return [
+            {
+              type: "workflow",
+              sessionId,
+              phase: "run-start",
+              label: typeof name === "string" ? name : "",
+              runId: run,
+            },
+          ];
+        }
+        if (type === "tool-workflow/agent-start") {
+          const label = data["label"];
+          return [
+            {
+              type: "workflow",
+              sessionId,
+              phase: "agent-start",
+              label: typeof label === "string" ? label : "",
+              ...seqDetail,
+              runId: run,
+            },
+          ];
+        }
+        if (type === "tool-workflow/agent-end") {
+          return [
+            {
+              type: "workflow",
+              sessionId,
+              phase: "agent-end",
+              label: "",
+              ...seqDetail,
+              runId: run,
+            },
+          ];
+        }
+        const stop = data["stopReason"];
+        return [
+          {
+            type: "workflow",
+            sessionId,
+            phase: "run-end",
+            label: "",
+            ...(typeof stop === "string" ? { detail: stop } : {}),
+            runId: run,
+          },
+        ];
+      }
       case "command/run":
-      case "command/done": {
-        const name = data["name"];
+      case "command/done": {        const name = data["name"];
         return [
           {
             type: "command",
