@@ -127,7 +127,8 @@ export function planEvent(
           options.callIdFallback ??
           `call:${next.turn}:${next.step}:${event.name}`,
         name: event.name,
-        args: event.summary,
+        // 参数列表要原始入参（JSON 原序逐条成行）；历史回放没有原文时回落摘要
+        args: event.args ?? event.summary,
         full: true,
       });
       break;

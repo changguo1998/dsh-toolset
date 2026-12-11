@@ -79,14 +79,21 @@ test("tool/call 的 JSON 参数取关键字段摘要，tool/result 带成败与�
       sessionId: "s1",
       name: "read",
       summary: "/tmp/a.ts",
+      // 原文另带一份：回合区参数列表按 JSON 原序逐条成行
+      args: '{"path":"/tmp/a.ts"}',
       callId: "c1",
     },
+  ]);
+  // 无 arguments（空串）时不带 args 字段，投递侧回落摘要
+  const noArgs = send(n, "tool/call", { name: "bash" }, 3);
+  assert.deepEqual(noArgs, [
+    { type: "tool-call", sessionId: "s1", name: "bash", summary: "(无参数)" },
   ]);
   const result = send(
     n,
     "tool/result",
     { message: { content: [{ type: "text", text: "第一行\n第二行" }] } },
-    3,
+    4,
   );
   assert.deepEqual(result, [
     { type: "tool-result", sessionId: "s1", ok: true, detail: "第一行" },

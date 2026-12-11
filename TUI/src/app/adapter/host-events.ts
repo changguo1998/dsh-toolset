@@ -415,6 +415,8 @@ export class HostEventNormalizer {
             sessionId,
             name,
             summary: summarizeToolArguments(args),
+            // 摘要供会话区单行显示；原文另行携带，回合区参数列表逐条成行
+            ...(args === "" ? {} : { args }),
             ...(callId === undefined ? {} : { callId }),
           },
         ];

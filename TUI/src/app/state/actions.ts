@@ -209,7 +209,14 @@ export type StateAction =
   | { type: "plan-stage"; stage: PlanStageState | null }
   /** Agent Teams 生效开关（懒读 agentTeams.isEnabled(root)；标题栏 team 符号用，只读） */
   | { type: "team-enabled"; enabled: boolean | undefined }
-  | { type: "tool-call"; sessionId: string; name: string; summary: string }
+  | {
+      type: "tool-call";
+      sessionId: string;
+      name: string;
+      summary: string;
+      /** 原始入参串（`tool/call.arguments`）：回合区参数列表据此逐条成行；缺失回落 `summary` */
+      args?: string | undefined;
+    }
   | {
       type: "model-selection";
       sessionId: string;

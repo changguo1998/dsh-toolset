@@ -136,6 +136,30 @@ test("工具调用与结果：交付成组，缺 callId 用兜底键", () => {
   ]);
 });
 
+test("工具调用交付：有原始入参时整块投递原文，缺失才回落摘要", () => {
+  const raw = planEvent(
+    {
+      type: "tool-call",
+      sessionId: "s1",
+      name: "read",
+      summary: "/tmp/a",
+      args: '{"path":"/tmp/a","limit":10}',
+    },
+    { turn: 1, step: 1 },
+    0,
+  );
+  const delivery = raw.deliveries.find(
+    (item): item is Extract<typeof item, { kind: "tool-call" }> =>
+      item.kind === "tool-call",
+  );
+  assert.equal(
+    delivery?.args,
+    '{"path":"/tmp/a","limit":10}',
+    "原文整块投递（回合区参数列表据此逐条成行）",
+  );
+  assert.equal(delivery?.full, true);
+});
+
 test("作用域未知（turn=0）时内容交付丢弃，状态 action 照发", () => {
   const plan = planEvent(
     { type: "stream", sessionId: "s1", text: "甲" },

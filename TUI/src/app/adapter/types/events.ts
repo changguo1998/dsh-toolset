@@ -37,6 +37,8 @@ export type DshEvent =
       sessionId: string;
       name: string;
       summary: string;
+      /** 原始入参串（`tool/call.arguments`）：回合区参数列表据此逐条成行；缺失回落 `summary` */
+      args?: string | undefined;
       /** 宿主工具调用 id：审批草稿据此回查命令/参数（3.3.3） */
       callId?: string | undefined;
     }
