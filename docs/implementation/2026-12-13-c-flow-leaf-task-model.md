@@ -103,12 +103,12 @@
 | 6    | `c-flow/src/engine.ts`                   | 推进取当前任务改用新函数；`CPush` 结构面加 `status()`，`mode === "paused"` 或面缺失时跳过回合末推进；当前任务为 `failed` / `blocked` 时停住并 `pausePush()`；父节点待验收路径核对                                                                                                                              |
 | 7    | `c-flow/src/commands.ts`                 | `goal` 取 DFS 当前任务；`task` 缩进树输出核对                                                                                                                                                                                                                                                                  |
 | 8    | `c-flow/src/checklist.ts`                | 口径不变；分解后清单应写新当前任务，随用例核对首行文本                                                                                                                                                                                                                                                         |
-| 9    | `c-flow/tests/*.ts`                      | 改写后序 / 容器用例；新增当前任务选择（含待验收父节点优先）、分解后父节点待验收、阶段继承、`failed` 叶子仍当前、子任务缺验收声明被拒、整树完成                                                                                                                                                                 |
+| 9    | `c-flow/tests/*.ts`                      | 改写后序 / 容器用例；新增当前任务选择（含待验收父节点优先）、分解后父节点待验收、阶段继承、`failed` 叶子仍当前、子任务缺验收声明被拒、整树完成；新增 `tests/current-task.test.ts` 作为可运行样例                                                                                                               |
 | 10   | `TUI/src/app/runtime/status-column.ts`   | 新增 `siblingsExtrasOf`（当前节点 + 同父兄弟）、`taskExtrasOf` 改路径、删除 `flowExtrasOf`；Todo 块数据源改吃 c-flow，不再读宿主 `todo/write`                                                                                                                                                                  |
 | 11   | `TUI/src/app/components/StatusColumn.ts` | Task / Todo 块渲染改口径，删除 Flow 块                                                                                                                                                                                                                                                                         |
 | 12   | `TUI/src/app/state/types.ts`             | `StatusExtras` 字段调整（`task` / `todo` 语义、删 `flow`）                                                                                                                                                                                                                                                     |
 | 13   | `TUI/src/app/layout/top-region.ts`       | 状态列调用面字段核对                                                                                                                                                                                                                                                                                           |
-| 14   | `TUI/tests/*.ts`                         | 状态列两块渲染用例改写，补兄弟与路径断言                                                                                                                                                                                                                                                                       |
+| 14   | `TUI/tests/*.ts`                         | 状态列两块渲染用例改写，补兄弟与路径断言；改 `status-column.test.ts` / `status-column-equivalence.test.ts` / `title-bar-status.test.ts`                                                                                                                                                                        |
 | 15   | `c-flow/DESIGN.md`                       | §2.1 第 19、22 条、§2.2、§3、§4 按新语义改写                                                                                                                                                                                                                                                                   |
 | 16   | `c-flow/PLAN.md`                         | 追记 2026-12-13 裁定；标注决策 12 作废、决策 13 部分作废（决策 14 只改入口）                                                                                                                                                                                                                                   |
 | 17   | `c-flow/README.md`                       | 接口、容器节点段、任务清单段改写                                                                                                                                                                                                                                                                               |
@@ -116,20 +116,127 @@
 | 19   | `docs/new-generation/PACKAGES.md`        | 第 15 至 17 节的模型工具与提清单口径                                                                                                                                                                                                                                                                           |
 | 20   | `TUI/docs/SPEC.md`                       | §5.3 六块改五块，两块口径改写                                                                                                                                                                                                                                                                                  |
 | 21   | `TUI/docs/DESIGN.md`                     | 第 71 行状态列块清单                                                                                                                                                                                                                                                                                           |
-| 22   | `docs/BACKLOG.md`                        | 关闭时清理 §2 条目并在 §1 登记索引行                                                                                                                                                                                                                                                                           |
+| 22   | `TUI/README.md`                          | 状态列段「六块」与 Flow 块口径、`status({ sessionId })` 消费说明                                                                                                                                                                                                                                               |
+| 23   | `c-flow-plan/README.md`                  | 起根口径改为两步（`new` 建根 → `decompose(mode)`）                                                                                                                                                                                                                                                             |
+| 24   | `c-flow-pipeline8/README.md`             | 同上                                                                                                                                                                                                                                                                                                           |
+| 25   | `docs/BACKLOG.md`                        | 关闭时清理 §2 条目并在 §1 登记索引行                                                                                                                                                                                                                                                                           |
 
 ## 6. 待确认
 
 无。2026-12-13 全部裁定与单方案细节已写进 §3 与 §4。
 
-## 7. 实现记录
+## 7. 规划（阶段划分与逻辑验收标准）
+
+### 7.1 阶段划分
+
+| 编号 | 阶段              | 内容                                                                                | 产出                                                       | 依赖           |
+| ---- | ----------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------- | -------------- |
+| S1   | c-flow 语义与用例 | 摘 `container`、换当前任务规则、起根与分解、推进门控与停住重试、命令与清单          | `c-flow` 源码与用例按 §4 口径，单包 `check` 与 `test` 通过 | 无             |
+| S2   | TUI 状态列        | extras 语义与两块渲染、Flow 块移除、对应用例                                        | TUI 源码与用例按 §4 口径，单包 `check` 与 `test` 通过      | S1（语义定稿） |
+| S3   | 文档回写          | `c-flow` 三份、两个固定模式 README、根层契约两份、`TUI/docs` 两份与 `TUI/README.md` | 文档与代码一致，旧口径全仓清零                             | S1、S2         |
+| S4   | 项目验收与真机    | 21 包检查、构建、测试与真机 6 项                                                    | 项目验收结论与真机确认记录                                 | S3             |
+
+### 7.2 逻辑验收标准（判据，不含命令）
+
+1. `c_flow_decompose` 任何入参都不建根；`c_flow_run new` 在无树时建根、有树时报错。
+2. 代码里不存在 `container` 字段的读写路径；「是否等子」只由子节点状态决定。
+3. 任一树上 `currentNodeId` 都等于后序第一个「非 `done` 且无子或子全 `done`」的节点；`plan` 骨架先验 A1 才进 A2。
+4. 分解只对当前任务生效；指向其他节点时被拒且树不变。
+5. 子任务缺 `mechanical` / `semantic` 验收声明时整次分解被拒且树不变。
+6. 子节点 `stage` 与父节点一致（含 `readonly`），只读门禁按它判定。
+7. `new` 后 `loop.state` 为 `paused`，`continue` 后为 `automatic`，分解前后不变。
+8. `failed` / `blocked` 当前任务下自动推进停住且不改节点状态；`continue` 后置回 `pending`、重试计数清零。
+9. 状态列只剩 Goal / Todo / Jobs / Agents / Task 五块；Todo 为「当前节点 + 同父兄弟」，Task 为「根 → 当前节点」路径；`flowExtrasOf` 与 Flow 块不再存在。
+10. 旧口径在全仓清零：`c-flow` 源码与用例、`c-flow` / 两个模式包 README、`IMPLEMENTATION.md` / `PACKAGES.md`、`TUI/docs` 两份与 `TUI/README.md` 都不再出现「`container`」「后序验收」「六块」「Flow 块」。
+
+### 7.3 覆盖的改动面
+
+| 编号 | 改动面   | 范围                                                                                                                                    |
+| ---- | -------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | 代码     | `c-flow/src/` 8 个文件（`types` / `store` / `tree` / `index` / `engine` / `commands` / `checklist` / `tools`）、`TUI/src/app/` 4 个文件 |
+| 2    | 用例     | `c-flow/tests/` 6 个文件 + 新增 1 个、`TUI/tests/` 3 个文件                                                                             |
+| 3    | 文档     | `c-flow` 3 份、两个固定模式 README 2 份、根层 2 份、`TUI/docs` 2 份、`TUI/README.md`、`docs/BACKLOG.md`                                 |
+| 4    | 配置     | 无：`c-flow` / `TUI` 的配置键与默认值不变，profile 与 `cordis.patch.yml` 不改                                                           |
+| 5    | 脚本入口 | 无：`scripts/` 与 `install.sh` 不改                                                                                                     |
+
+### 7.4 风险落点
+
+1. S1：删类型会牵连 `tests` 编译（`tsconfig.json` 的 `include` 含 `tests`），必须同任务内改用例；推进门控会触及既有「回合末推进」用例。
+2. S2：状态列折叠四级与滚动 clamp 依赖块数量，删掉 Flow 块后需回归折叠与滚动用例。
+3. S4：真机需重启宿主，属人工步骤，不计入机械验收。
+
+## 8. 拆解（任务与验收命令）
+
+### 8.1 批次与并行
+
+| 批次 | 任务          | 批内并行           | 批间依赖           |
+| ---- | ------------- | ------------------ | ------------------ |
+| A    | 任务 1 至 5   | 无：同包同文件交叉 | 无                 |
+| B    | 任务 6 至 7   | 无：同包同文件交叉 | A 之后（语义依赖） |
+| C    | 任务 8 至 10  | 有：三组文件不相交 | B 之后             |
+| D    | 任务 11 至 12 | 无                 | C 之后             |
+
+### 8.2 任务清单
+
+| 编号 | 阶段 | 做法                                                                                                                                                                                       | 涉及文件                                                                                                                                          | 依赖     | 定向验收命令                                                                                | 判据类别 |
+| ---- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------- | -------- |
+| 1    | S1   | 摘除 `container`：删字段与校验、删 `stageScaffold` 两处置真、`store` 读取忽略，待验收判定改由子节点状态决定                                                                                | `c-flow/src/types.ts`、`store.ts`、`tree.ts`、`index.ts`、`tests/tree.test.ts`、`tests/scaffold.test.ts`、`tests/store.test.ts`                   | 无       | `pnpm -C c-flow exec node --experimental-transform-types --test tests/tree.test.ts`         | 先验     |
+| 2    | S1   | 新增 `currentTaskOf`（后序第一个「非 `done` 且无子或子全 `done`」）、删 `isAcceptable` / `nextAcceptableAfter`、改 `advanceCurrent` 与起根取值                                             | `c-flow/src/tree.ts`、`index.ts`、`engine.ts`、新增 `tests/current-task.test.ts`、`tests/engine.test.ts`                                          | 1        | `pnpm -C c-flow exec node --experimental-transform-types --test tests/current-task.test.ts` | 先验     |
+| 3    | S1   | 起根只走 `new` 并转暂停；`decompose` 去起根分支、`parentId` 缺省当前任务、非当前任务拒绝、子任务验收声明必填、`stage` 继承、当前节点前移；`switch` 接 `decompose` 缺省；工具 schema 与说明 | `c-flow/src/index.ts`、`tools.ts`、`tests/scaffold.test.ts`、`tests/integration.test.ts`、`tests/tools.test.ts`                                   | 2        | `pnpm -C c-flow exec node --experimental-transform-types --test tests/scaffold.test.ts`     | 先验     |
+| 4    | S1   | 推进门控与停住重试：`CPush` 面加 `status()`、`paused` 或面缺失跳过；`failed` / `blocked` 停住并提示；`continue` 重试路径                                                                   | `c-flow/src/engine.ts`、`index.ts`、`tests/engine.test.ts`、`tests/integration.test.ts`                                                           | 3        | `pnpm -C c-flow exec node --experimental-transform-types --test tests/engine.test.ts`       | 先验     |
+| 5    | S1   | `goal` 取当前任务；清单首行核对继承后的阶段名                                                                                                                                              | `c-flow/src/commands.ts`、`checklist.ts`、`tests/commands.test.ts`、`tests/checklist.test.ts`                                                     | 2        | `pnpm -C c-flow exec node --experimental-transform-types --test tests/commands.test.ts`     | 先验     |
+| 6    | S2   | 新增 `siblingsExtrasOf`、`taskExtrasOf` 改路径、删 `flowExtrasOf`；两块渲染改口径、删 Flow 块；`StatusExtras` 与调用面调整；用例先做编译适配                                               | `TUI/src/app/runtime/status-column.ts`、`components/StatusColumn.ts`、`state/types.ts`、`layout/top-region.ts`、`TUI/tests/status-column.test.ts` | 5        | `pnpm -C TUI run check`                                                                     | 先验     |
+| 7    | S2   | 两块渲染断言改写与兄弟 / 路径新增断言；折叠与滚动回归                                                                                                                                      | `TUI/tests/status-column.test.ts`、`status-column-equivalence.test.ts`、`title-bar-status.test.ts`                                                | 6        | `pnpm -C TUI exec node --experimental-transform-types --test tests/status-column.test.ts`   | 先验     |
+| 8    | S3   | `c-flow` 三份文档按新语义改写（含 PLAN 决策 12 / 13 作废标注）                                                                                                                             | `c-flow/DESIGN.md`、`PLAN.md`、`README.md`                                                                                                        | 5        | `pnpm run check:docs`                                                                       | 先验     |
+| 9    | S3   | 两个固定模式 README 的起根口径改为两步（`new` 建根 → `decompose(mode)`）                                                                                                                   | `c-flow-plan/README.md`、`c-flow-pipeline8/README.md`                                                                                             | 5        | `pnpm run check:docs`                                                                       | 先验     |
+| 10   | S3   | 根层契约、包清单与 TUI 文档回写（五块、两块口径）                                                                                                                                          | `docs/new-generation/IMPLEMENTATION.md`、`docs/new-generation/PACKAGES.md`、`TUI/docs/SPEC.md`、`TUI/docs/DESIGN.md`、`TUI/README.md`             | 7        | `pnpm run check:docs`                                                                       | 先验     |
+| 11   | D    | 项目验收：21 包检查、构建与测试；旧口径机械清零                                                                                                                                            | 无代码改动                                                                                                                                        | 8、9、10 | `pnpm run check && pnpm run build && pnpm run test`                                         | 后验     |
+| 12   | D    | 真机确认：起一次真宿主逐条验 6 项                                                                                                                                                          | 无代码改动                                                                                                                                        | 11       | `pnpm run run:new-gen`                                                                      | 后验     |
+
+### 8.3 阶段与项目验收命令
+
+| 编号 | 范围             | 命令（可直接复制）                                                                                                         | 判据                                          |
+| ---- | ---------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| 1    | 任务 1 至 5 每个 | `pnpm -C c-flow run check`                                                                                                 | 退出码 0、无诊断                              |
+| 2    | 批次 A           | `pnpm -C c-flow run test 2>&1 \| tail -8`                                                                                  | `fail 0`，`pass ≥ 148`（2026-12-13 基线 148） |
+| 3    | 任务 6、7        | `pnpm -C TUI run check`                                                                                                    | 退出码 0、无诊断                              |
+| 4    | 批次 B           | `pnpm run test:tui 2>&1 \| tail -8`                                                                                        | `fail 0`，`pass ≥ 1160`（基线 1160）          |
+| 5    | 批次 C           | `pnpm run check:docs` 与 `grep -rn "container\|后序验收\|六块" c-flow/src TUI/src TUI/README.md TUI/docs c-flow/README.md` | 前者 0 错 0 警；后者无输出                    |
+| 6    | 项目（任务 11）  | `pnpm run check && pnpm run build && pnpm run test`                                                                        | 21 包全通过                                   |
+| 7    | 真机（任务 12）  | `pnpm run run:new-gen`                                                                                                     | 见 8.4 六项                                   |
+
+### 8.4 可运行检查样例与真机判据
+
+核心逻辑（当前任务选择）的可运行样例 = 新增用例文件，单独跑即可复现：
+
+```sh
+pnpm -C c-flow exec node --experimental-transform-types --test tests/current-task.test.ts
+```
+
+真机 6 项：
+
+1. `c_flow_run new` 之后 `loop.state` 为 `paused`，回合末不推进。
+2. `c_flow_decompose({ mode: "plan" })` 在根下建出三段骨架，且不再能免父节点起根。
+3. 分解当前任务后状态列 Todo 块横向为「当前节点 + 同父兄弟」，Task 块纵向为「根 → 当前节点」，Flow 块消失。
+4. 子节点继承只读阶段后，只读阶段里 `bash` / `write` 被拒。
+5. `failed` 节点使推进停住并提示；`c_flow_run continue` 后置回 `pending` 重跑一次。
+6. 整树完成后 `loop` 停住、当前任务显示为末节点完成态。
+
+### 8.5 执行规则
+
+1. 每个任务改完立即跑本行定向命令，失败就地修，不带入下一任务。
+2. 批次结束跑该批验收；未通过时按输出定位到出问题的任务，改完重跑该批验收。
+3. 只改任务列出的文件；途中发现的计划外问题登记到 §11 遗留，不顺手改。
+4. 任务 1 至 7 串行（同包同文件交叉）；任务 8 至 10 可并行（文件不相交）。
+
+## 9. 实现记录
 
 （实施后填写）
 
-## 8. 验证
+## 10. 验证
 
 （实施后填写：`pnpm run check` / `build` / `test`、c-flow 与 TUI 用例数、真机确认）
 
-## 9. 遗留
+## 11. 遗留
 
 （收尾时填写）
