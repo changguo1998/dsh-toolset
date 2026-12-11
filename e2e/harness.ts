@@ -49,8 +49,22 @@ export function writeModelPatch(): string {
     "  config:",
     "    providers:",
     "      tg:",
+    "        api: openai-completions",
     "        apiKeyEnv: TOLLGATE_API_KEY",
     "        baseURL: http://127.0.0.1:8787/v1",
+    "        reasoning: max",
+    "        compat:",
+    "          supportsDeveloperRole: false",
+    // 宿主 0.2.2 起，provider 的模型必须显式声明（catalog 不描述 tg 路由）
+    "        models:",
+    "          - id: ds41f",
+    "            contextWindow: 1000000",
+    "            maxTokens: 393216",
+    "            reasoningEfforts:",
+    "              'off': none",
+    "              high: high",
+    "              low: low",
+    "              max: max",
     "",
   ].join("\n");
   writeFileSync(path, body, "utf8");
@@ -94,7 +108,7 @@ export function prepareHome():
       "--store-dir",
       join(TMP, "pnpm-store"),
     ],
-    { encoding: "utf8" },
+    { encoding: "utf8", timeout: 10 * 60 * 1000 },
   );
   if (install.status !== 0) {
     return {
@@ -109,8 +123,8 @@ export function prepareHome():
 export interface InputStep {
   readonly atMs: number;
   readonly text?: string;
-  /** `enter` / `ctrl-d` 等（写成 `script` 可转发的控制字节）。 */
-  readonly key?: "enter" | "ctrl-d" | "ctrl-c" | "1" | "esc";
+  /** `enter` / `ctrl-d` / `esc` / 审批与问答面板的单键答复。 */
+  readonly key?: "enter" | "ctrl-d" | "ctrl-c" | "1" | "2" | "y" | "n" | "esc";
 }
 
 /** 跑一次 TUI 的入参。 */
@@ -122,6 +136,8 @@ export interface RunTuiOptions {
   readonly patch?: string | undefined;
   /** 起会话参数（如 `-c`）。 */
   readonly args?: readonly string[];
+  /** 落盘名（给了就把捕获文本写到 `tmp/e2e/<name>.log`，失败时便于复盘）。 */
+  readonly dumpAs?: string | undefined;
 }
 
 /** 控制字节映射（与 TUI 的按键解码一致）。 */
@@ -130,6 +146,9 @@ const KEY_BYTES: Record<NonNullable<InputStep["key"]>, string> = {
   "ctrl-d": "\u0004",
   "ctrl-c": "\u0003",
   "1": "1",
+  "2": "2",
+  y: "y",
+  n: "n",
   esc: "\u001b",
 };
 
@@ -212,7 +231,13 @@ export function runTui(options: RunTuiOptions): {
   );
   const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
   const code = run.status ?? 0;
-  return { output, text: stripAnsi(output), timedOut: code === 124 };
+  const text = stripAnsi(output);
+  // 落盘：真宿主行为不可复现时的唯一现场证据（`tmp/` 已被 .gitignore 忽略）
+  if (options.dumpAs !== undefined) {
+    writeFileSync(dumpPath(`${options.dumpAs}.log`), `${text}\n`, "utf8");
+    writeFileSync(dumpPath(`${options.dumpAs}.ansi.log`), output, "utf8");
+  }
+  return { output, text, timedOut: code === 124 };
 }
 
 /** 去掉 ANSI 控制序列（断言按纯文本匹配，避免转义把一行里的词拆开）。 */

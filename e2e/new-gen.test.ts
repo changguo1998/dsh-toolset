@@ -1,10 +1,11 @@
 /**
  * e2e（子进程形态）：真宿主 + 真模型的端到端用例。
  *
- * 判据来源：屏幕捕获文本里的短子串（`Type a message` / 模型段 / 回合标记 / 工具回执）。
- * 需要 `TOLLGATE_API_KEY`（模型网关）与 `redis-server` / `herdr`；缺省时整组跳过。
+ * 判据来源：屏幕捕获文本里的短子串（`Type a message` / 模型段 / 回合标记 / 工具回执 /
+ * 审批面板）。需要 `TOLLGATE_API_KEY`（模型网关）与 `redis-server` / `herdr`；缺省时整组跳过。
  *
- * 运行：`pnpm run test:e2e`（约 3 分钟，含一次 profile 安装与四次真宿主起停）。
+ * 运行：`pnpm run test:e2e`（约 5 分钟，含一次 profile 安装与四次真宿主起停）。
+ * 每次运行都把去 ANSI 的屏幕文本落到 `tmp/e2e/<名字>.log`（失败复盘的唯一现场证据）。
  */
 
 import assert from "node:assert/strict";
@@ -25,7 +26,7 @@ const skip = ready.ok ? false : `e2e 前置缺失：${ready.reason}`;
 const BOOT_MS = 12_000;
 
 test("首帧：输入区占位与模型段按配置回填", { skip }, () => {
-  const { text } = runTui({ totalMs: 25_000 });
+  const { text } = runTui({ totalMs: 25_000, dumpAs: "first-frame" });
   assert.match(text, /Type a message/, "输入区占位应出现（首帧已渲染）");
   assert.match(text, /tg\/ds41f/, "状态行的模型段应回填 tg/ds41f");
 });
@@ -33,6 +34,7 @@ test("首帧：输入区占位与模型段按配置回填", { skip }, () => {
 test("一轮对话：提交一句后回合起来并收到回复", { skip }, () => {
   const { text } = runTui({
     totalMs: 75_000,
+    dumpAs: "one-turn",
     steps: [
       { atMs: BOOT_MS, text: "只回复：e2e-ok" },
       { atMs: BOOT_MS + 500, key: "enter" },
@@ -47,12 +49,13 @@ test(
   {
     skip:
       skip === false && process.env["E2E_TOOLS"] !== "1"
-        ? "需要 E2E_TOOLS=1（多一跳模型，较慢）"
+        ? "需要 E2E_TOOLS=1（多两跳模型，较慢）"
         : skip,
   },
   () => {
-    const { output } = runTui({
-      totalMs: 120_000,
+    const { text } = runTui({
+      totalMs: 150_000,
+      dumpAs: "tools",
       steps: [
         {
           atMs: BOOT_MS,
@@ -61,8 +64,46 @@ test(
         { atMs: BOOT_MS + 500, key: "enter" },
       ],
     });
-    assert.match(output, /c_tool_query/, "应看到揭示工具的调用行");
-    assert.match(output, /c_log/, "应看到 c_log 的调用行");
-    assert.match(output, /"ok":true/, "c_log 回执应是 ok:true");
+    assert.match(text, /c_tool_query/, "应看到揭示工具的调用行");
+    assert.match(text, /c_log/, "应看到 c_log 的调用行");
+    // 揭示后调用成功的证据：c_log 的 shell 来源回执文本（无记录也是一条回执）
+    assert.match(
+      text,
+      /条 \$ 命令记录|无 \$ 命令记录/,
+      "c_log 应回 shell 来源的回执文本",
+    );
+    assert.doesNotMatch(
+      text,
+      /未在当前会话揭示/,
+      "揭示门禁不应拦下 c_log（拦下说明揭示未生效）",
+    );
+  },
+);
+
+test(
+  "审批面板：c_run 在 ask 模式下等审批，按 1 放行后回执成功",
+  {
+    skip:
+      skip === false && process.env["E2E_TOOLS"] !== "1"
+        ? "需要 E2E_TOOLS=1（多两跳模型，较慢）"
+        : skip,
+  },
+  () => {
+    const { text } = runTui({
+      totalMs: 160_000,
+      dumpAs: "approval",
+      steps: [
+        {
+          atMs: BOOT_MS,
+          text: "先 c_tool_query 揭示 c_run，再调 c_run（language=bash，script=echo approval-ok）。",
+        },
+        { atMs: BOOT_MS + 500, key: "enter" },
+        // 解释 → 两次工具调用 → 审批面板：留足时间后按「批准」
+        { atMs: 90_000, key: "1" },
+      ],
+    });
+    assert.match(text, /等待审批/, "应弹出审批面板");
+    assert.match(text, /批准/, "审批选项应含「批准」");
+    assert.match(text, /approval-ok/, "放行后应看到脚本输出");
   },
 );

@@ -19,7 +19,7 @@ pnpm run test:smoke        # 真机 smoke（scripts/run-smoke.sh；包名显式�
 sh scripts/run-new-gen.sh  # 人工验收：临时 DSH_HOME + 临时 profile 里起新代 TUI（不碰 ~/.dsh）
 ```
 
-`scripts/run-new-gen.sh` 是人工验收入口：它先按拓扑序构建全部子包（`--skip-build` 可跳过），再把仓内 profile 的清单复制到临时 `DSH_HOME` 下的 `profiles/new-gen-batch7/`（`link:../../x` 重写成仓内绝对路径，于是在该临时目录里装依赖），最后把 dsh 领进当前终端。缺省 `DSH_HOME` 为 `tmp/dsh-home`，可用 `NEWGEN_DSH_HOME` 覆盖；脚本拒绝使用 `~/.dsh`。**所有运行产物（`node_modules`、宿主生成的 `cordis.yml`、宽度符号列表 `tui-width-symbols.json`）都落在 `tmp/` 下**（已被 `.gitignore` 忽略），仓内 `profiles/new-gen-batch7/` 只留声明文件。退出后临时物留在该目录，可自行检查或删除；`dsh --profile new-gen-batch7 --dump-config` 可复核登录条目。宿主当前版本没有 `@deepseek-ai/dsh/profile-boot`，故 `test:e2e` 仍是空面，真宿主验收先走这个入口。
+`scripts/run-new-gen.sh` 是人工验收入口：它先按拓扑序构建全部子包（`--skip-build` 可跳过），再把仓内 profile 的清单复制到临时 `DSH_HOME` 下的 `profiles/new-gen-batch7/`（`link:../../x` 重写成仓内绝对路径，于是在该临时目录里装依赖），最后把 dsh 领进当前终端。缺省 `DSH_HOME` 为 `tmp/dsh-home`，可用 `NEWGEN_DSH_HOME` 覆盖；脚本拒绝使用 `~/.dsh`。**所有运行产物（`node_modules`、宿主生成的 `cordis.yml`、宽度符号列表 `tui-width-symbols.json`）都落在 `tmp/` 下**（已被 `.gitignore` 忽略），仓内 `profiles/new-gen-batch7/` 只留声明文件。退出后临时物留在该目录，可自行检查或删除；`dsh --profile new-gen-batch7 --dump-config` 可复核登录条目。宿主当前版本没有 `@deepseek-ai/dsh/profile-boot`，故 `test:e2e` 走**子进程形态**（`e2e/harness.ts`：临时 `DSH_HOME` + `script -qec` PTY，见 `e2e/README.md`）；人工验收仍走这个入口。
 
 构建序不写死包名：`scripts/pkg-order.sh <包名...>` 读各包 `package.json` 的 `@dsh-toolset/*` 依赖做拓扑分波，`scripts/test-parallel.sh` 与 `scripts/install.sh` 共用同一份逻辑。
 
