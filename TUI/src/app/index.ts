@@ -708,8 +708,18 @@ export class App {
   dispatch(action: StateAction): void {
     const prev = this.#state;
     this.#state = reduceState(this.#state, action);
-    const next = this.#state;
+    let next = this.#state;
     if (prev.activeSessionId !== next.activeSessionId) {
+      // 会话换了：内容真源（App 侧节缓存）必须与状态一起复位。只清 `state.pipeline`
+      // 不够——`#sections` 仍是上一会话的，下一次交付（如 /new 成功后的提示经
+      // `#applyDelivery`）会把它原样写回 `state.pipeline`，旧正文留在会话区。
+      // 恢复路径（`history-resume-ok` / `history-restore`）随后按历史行重放覆盖。
+      this.#sections = createSections();
+      this.#state = reduceState(this.#state, {
+        type: "pipeline-state",
+        pipeline: this.#sections,
+      });
+      next = this.#state;
       // 会话切换（resume / /new / 启动识别）：先落上一会话的本地开关，再按新会话快照回填
       this.#sessionState.flush();
       this.#restoreSessionState();
