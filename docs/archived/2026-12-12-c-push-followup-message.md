@@ -1,6 +1,6 @@
 # c-push 注入载荷修复与旧会话日志修复（接取条目：`docs/BACKLOG.md`「c-push：注入用纯字符串调宿主 `followup`，回合起手即崩、并把会话日志写成不可加载」）
 
-状态：测试（代码与用例完成，旧会话真文件替换待用户决定）　　开启：2026-12-12　　关闭：—
+状态：完成　　开启：2026-12-12　　关闭：2026-12-12
 本文件是本任务唯一的追踪文档与文档改动位置；计划外的文件不改。
 
 ## 目标
@@ -81,11 +81,14 @@
 5. 2026-12-12 22:09 门禁：`format` 改动文件；`pnpm -C c-push run test`（72 例全过）、`pnpm run check`、`pnpm run build`、`pnpm run test`（21 包全绿，TUI 1161）、`pnpm run check:docs`（错误 0 / 警告 0）。
 6. 2026-12-12 22:10 旧会话日志：原文件备份到 `tmp/tui-mxkgc1lj-bbtwyzri.session.v4.jsonl.zstd.broken.bak`（sha256 `cf8f9e28…`）；先整文件重压一版，宿主解码报 `corrupt Zstandard session log: first frame is not exactly one header line`（该日志是 485 个 zstd 帧，首帧只装 header 行）→ 改为逐帧改压：只重压含非法 `inserted` 的 7 帧，其余 478 帧原样保留，帧数与首帧结构不变（脚本 `tmp/repair-session-zstd.mjs`），产物 `tmp/repaired-v2.session.v4.jsonl.zstd`（485 帧、965 行、`zstd -t` 通过）。
 7. 2026-12-12 22:11 副本验证：把修复版放进隔离 `DSH_HOME`（`tmp/dshhome`，profile 只挂 `dsh-base` + `@dsh-toolset/tui`）调宿主 `agents.resume`，输出 `RESUME OK session: tui-mxkgc1lj-bbtwyzri`；同一探测在修复前报 `SessionPersistenceCorruptionError … SessionFormatError: agent/inbox/spliced requires message objects`。
-8. 2026-12-12 22:12 落到真文件被拒：`install … ~/.dsh/sessions/…/session.v4.jsonl.zstd` 首次报沙箱只读（工作区外），按审批升级为 `danger-full-access` 时**用户拒绝**，故真文件未动（sha256 仍为 `cf8f9e28…`，与备份一致）。该步改为待用户决定：由用户执行替换命令，或再次授权后由在下执行。
+8. 2026-12-12 22:12 首次落盘被拒：`install … ~/.dsh/sessions/…/session.v4.jsonl.zstd` 报沙箱只读（工作区外），按审批升级为 `danger-full-access` 时用户拒绝，真文件未动（sha256 仍为 `cf8f9e28…`，与备份一致）。
+9. 2026-12-12 22:29 用户指示「分批提交，然后继续修复」：先按模块分三批提交（`9289f27e` c-flow、`8f666189` TUI、`8dfdd6b3` c-push），再重试落盘。
+10. 2026-12-12 22:30 落盘完成（用户放行审批）：`install -m 600 tmp/repaired-v2.session.v4.jsonl.zstd` 覆盖真文件，真文件 sha256 = `13f24b97…`（与修复版一致），`zstd -t` 通过；`rm -f ~/.dsh/storages/session_projcache/sessions/tui-mxkgc1lj-bbtwyzri.json` 清掉该项投影缓存。
+11. 2026-12-12 22:31 落盘后复验：把**真文件**复制到隔离 `DSH_HOME` 的同一路径再调 `agents.resume`，输出 `RESUME OK tui-mxkgc1lj-bbtwyzri tui-mxkgc1lj-bbtwyzri`。
 
 ## 偏差
 
-1. 旧会话日志修复未落到真文件：写入路径在会话工作区之外（`~/.dsh/sessions/…`），沙箱以只读拒绝；按审批升级到 `danger-full-access` 时用户拒绝，故停在「修复版已生成并在副本上验证通过」。真文件与备份 sha256 一致，未产生半成品。恢复方式见收尾。
+1. 旧会话日志落盘曾一次被拒（2026-12-12 22:12）：写入路径在会话工作区之外（`~/.dsh/sessions/…`），沙箱以只读拒绝，审批升级被用户拒绝；当日 22:30 用户放行后完成落盘与复验，偏差已消除，真文件 sha256 = `13f24b97…`。
 2. 修法比决策 3 多一步：决策 3 定「就地改写 7 条 `inserted` 元素」，实现时发现整文件重压会丢掉宿主要求的「首帧只装 header 行」帧结构（宿主解码报错见实现记录第 6 条），故改为逐帧改压、只重压含非法条目的帧。语义与决策 3 一致，压缩产物结构按宿主既有形态对齐。
 3. 用例基线订正：PLAN 第 8 节偏差 7 记的「63 例」是初版数字，本次改动前实测 69 例、改动后 72 例（本次 +3）。
 
@@ -100,19 +103,13 @@
 7. `pnpm run check:docs` → `✓ check:docs 通过: 97 篇现行 Markdown / 656 个 .ts, 规则 0 项, 错误 0 / 警告 0`。
 8. 修复版日志：`zstd -t` 通过；485 帧（与原文件一致）；`zstd -dc | wc -l` = 965（与原文件一致）；非法 `inserted` 计数 0；宿主 `agents.resume` 副本验证 `RESUME OK session: tui-mxkgc1lj-bbtwyzri`。
 9. 修复前对照：同一探测（隔离 `DSH_HOME` + 同一 profile）报 `SessionPersistenceCorruptionError: session "tui-mxkgc1lj-bbtwyzri": stored log is corrupt: SessionFormatError: agent/inbox/spliced requires message objects`。
+10. 真文件落盘后：sha256 `13f24b97…` = 修复版，`zstd -t` 通过；投影缓存 `storages/session_projcache/sessions/tui-mxkgc1lj-bbtwyzri.json` 已删除（`ls | grep` 计数 0）；用真文件副本在同款隔离环境复验 `RESUME OK`。
+11. 提交：`9289f27e`（c-flow）、`8f666189`（TUI）、`8dfdd6b3`（c-push，含本任务的条目与本追踪文档）。工作区在三次提交后对上述范围无残留。
 
 ## 收尾
 
-1. 回写文档：本追踪文档（实现记录 / 偏差 / 测试与证据 / 收尾）、`docs/BACKLOG.md` 条目、`c-push/PLAN.md`、`c-push/TASKS.md`、`c-push/README.md`。
-2. 遗留（待用户决定）：真会话日志替换未执行。命令（用户在工作区外执行或授权代跑）：
-
-   ```sh
-   install -m 600 tmp/repaired-v2.session.v4.jsonl.zstd \
-     ~/.dsh/sessions/--home-guochang-Projects-dsh-toolset--/tui-mxkgc1lj-bbtwyzri/session.v4.jsonl.zstd
-   rm -f ~/.dsh/storages/session_projcache/sessions/tui-mxkgc1lj-bbtwyzri.json
-   ```
-
-   回退：把 `tmp/tui-mxkgc1lj-bbtwyzri.session.v4.jsonl.zstd.broken.bak` 复制回同一路径即可。
-
-3. 临时文件：`tmp/repaired-v2.session.v4.jsonl.zstd`（修复版）、`tmp/repair-session-zstd.mjs`（逐帧改压脚本）、`tmp/tui-mxkgc1lj-bbtwyzri.session.v4.jsonl.zstd.broken.bak`（原文件备份）三项保留到用户确认替换完成；其余探测临时物（隔离 `DSH_HOME`、探测脚本、中间 jsonl）已删除。
-4. BACKLOG 状态：条目保持〔进行中〕，待真文件落定后再标完成并从 `docs/BACKLOG.md` 清理、本文件移入 `docs/archived/`。
+1. 回写文档：本追踪文档、`docs/BACKLOG.md`（条目完成并清理）、`c-push/PLAN.md`、`c-push/TASKS.md`、`c-push/README.md`。
+2. 归档：本文件从 `docs/implementation/` 移入 `docs/archived/`，关闭日期 2026-12-12。
+3. 用户数据：真会话日志已替换（备份保留 `tmp/tui-mxkgc1lj-bbtwyzri.session.v4.jsonl.zstd.broken.bak`，sha256 `cf8f9e28…`）；回退方式是把该备份复制回 `~/.dsh/sessions/--home-guochang-Projects-dsh-toolset--/tui-mxkgc1lj-bbtwyzri/session.v4.jsonl.zstd`。
+4. 临时文件：隔离 `DSH_HOME`、探测脚本、中间 jsonl、已部署的修复版副本与逐帧改压脚本均已删除；仅留上述备份供回退，用户确认会话可正常打开后可删。
+5. 遗留：真机侧的最终确认（用户重启 TUI 用 `-c` 或 `/session` 打开 `tui-mxkgc1lj-bbtwyzri`）由用户执行；若出现新问题，按新任务另开 BACKLOG 条目，不在本文件之后追加提交。
