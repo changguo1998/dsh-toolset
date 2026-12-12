@@ -50,8 +50,8 @@ export interface HistoryPanelHost {
   readMessages(id: string): Promise<HistoryMessage[]>;
   /** 官方标题（缺失回 undefined，调用方本地兜底） */
   readTitle(id: string): Promise<string | undefined>;
-  /** 切到持久化会话（释放旧句柄 → agents.resume → 采纳新 agent）；失败抛错 */
-  resumeTo(id: string): Promise<void>;
+  /** 切到持久化会话（先取新句柄 → 采纳 → 释放旧句柄）；会话忙时回 `false`，其余失败抛错 */
+  resumeTo(id: string): Promise<boolean>;
   /** 新建会话（释放旧句柄 → agents.create → 采纳新 agent）；失败抛错 */
   newSession(): Promise<{ id: string }>;
   /** 删除一个持久化会话目录 */
@@ -302,7 +302,12 @@ async function resumeToSession(
 ): Promise<void> {
   host.dispatch({ type: "history-resume", id });
   try {
-    await host.resumeTo(id);
+    const switched = await host.resumeTo(id);
+    // 会话忙: 提示行已由宿主出口给出, 面板退回列表（不留 resuming 阶段）
+    if (!switched) {
+      host.dispatch({ type: "history-open" });
+      return;
+    }
     const messages = await host.readMessages(id);
     const current = host.getState().history;
     if (

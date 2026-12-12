@@ -72,6 +72,8 @@
 
 - **c-flow：`flow rollback` 置上的中止位不复位，回滚后推进永久停摆**（登记 2026-12-12，〔进行中〕）：`flow rollback` 调 `engine.abort()`（`c-flow/src/index.ts:690`），回合末推进一进来即跳过（`c-flow/src/engine.ts:651-654`），而中止位只有 `engine.reset()`（插件重载时调，`c-flow/src/index.ts:1009`）会清；`c_flow_run continue` 只做 `push.advance()` 与 `setPaused(false)`（`c-flow/src/index.ts:822-826`），故回滚后 `continue` 无法恢复推进，`loop.message` 也停在「推进已中止…」旧文案 → 期望：`continue` 先清中止位再开推进并记一行「推进已开启」，补守成用例（回滚后回合末跳过、`continue` 后恢复推进）→ P1 → 来源：同上。
 
+- **TUI：会话切换与新建加守门，并收紧句柄口径**（登记 2026-12-12，〔进行中〕）：用户 2026-12-12 裁定四条——①「正在进行任务」的判据只取宿主运行态（`agentStatus !== "idle"` / `inputStatus === "running"` / 压缩中，即 `App.#busy()`）；②「关掉其他会话」只在本 TUI 范围内做：任何时刻至多一个活句柄，切换/新建成功后释放旧句柄、失败时释放已取到的新句柄并保留旧句柄；③拒绝时出一行提示行，不进面板错误阶段；④新建会话（`/new`）同样受拦。现状：切换是「先释放旧句柄再 `agents.resume`」（`TUI/src/app/controller/session-switch.ts:56-73`），resume 失败会让会话丢失；切换与新建都不看运行态，会话在跑时也能切走 → 已按四条改完：`session-switch.ts` 增 `SessionSwitchBusyError` 与 `busy` 判据、句柄顺序改为「先取新、成功后释放旧」；`controller/panels.ts` 的 `resumeTo` 捕获忙错出提示行并回 `false`；`runtime/history-panel.ts` 收到 `false` 退回列表；`index.ts` 注入 `busy` → 期望：守成用例补到 `TUI/tests/session-switch-guard.test.ts`（5 条）→ P1 → 来源：2026-12-12 用户「修改一下会话切换功能, 切换到某个会话时,关掉其他会话.如果某个会话正在进行任务, 那么应该不允许切换到其他会话」与同轮 1a / 2a / 3a / 4b 的口径裁定。
+
 ## 3. 里程碑
 
 新代里程碑即 `docs/new-generation/IMPLEMENTATION.md` 第 4 节的批次表（批次 0 骨架 → 1–7 逐层 → 8 收尾）；各批验收标准写在批次表与第 9 节「验收口径」，已通过批次登记在本文件 §1，未完成项在 §2。

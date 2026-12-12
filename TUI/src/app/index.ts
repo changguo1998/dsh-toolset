@@ -1363,6 +1363,7 @@ export class App {
     return {
       agents: this.#agents,
       agentOptions: this.#agentOptions,
+      busy: () => this.#busy(),
       now: () => this.#now(),
       handle: () => this.#handle,
       setHandle: (handle) => {

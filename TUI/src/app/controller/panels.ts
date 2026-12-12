@@ -63,6 +63,7 @@ import {
   startNewSession,
 } from "../runtime/history-panel.ts";
 import type { HistoryPanelHost } from "../runtime/history-panel.ts";
+import { SessionSwitchBusyError } from "./session-switch.ts";
 import { policyStatusPanel } from "../runtime/status-panel.ts";
 import type { StatusPanelHost } from "../runtime/status-panel.ts";
 import type { LocalCommandHost } from "../runtime/local-commands.ts";
@@ -532,7 +533,19 @@ export function historyPanelHost(deps: PanelDeps): HistoryPanelHost {
     readMessages: (id) => readHistoryMessagesOf(deps, id),
     readTitle: (id) =>
       readHistoryTitle(asSessionQuery(services.sessionQuery?.()), id),
-    resumeTo: (id) => deps.resumeHostSession(id),
+    resumeTo: async (id) => {
+      try {
+        await deps.resumeHostSession(id);
+        return true;
+      } catch (error) {
+        // 会话忙: 一行提示行, 不切会话也不进面板错误阶段
+        if (error instanceof SessionSwitchBusyError) {
+          deps.notice(error.message, "warn");
+          return false;
+        }
+        throw error;
+      }
+    },
     newSession: () => deps.createHostSession(),
     deleteSession: async (id) => {
       const state = deps.getState();
