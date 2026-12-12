@@ -1,12 +1,14 @@
-// TUI/tests/session-alias-status.test.ts — 会话别名状态行段（BACKLOG TUI#48）
+// TUI/tests/session-alias-status.test.ts — 会话别名段的渲染位置
 //
-// 覆盖：设别名后水平状态行出现 `@<别名>` 段；未设别名时该段不出现（不占位）；
-// ticker 的合并写入不会吞掉别名；窄宽度下仍可渲染。
+// 2026-12-12 用户裁定：别名显示在**标题与状态符号之间**（标题栏首行），状态行不再承载。
+// 覆盖：设别名后标题栏出现 `@<别名>` 且位于符号组之后、标题之前；状态行不再出现该段；
+// ticker 的合并写入不会吞掉别名；窄宽度下别名让位而标题仍在。
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { frameGeometry } from "../src/app/layout.ts";
+import { titleBarSegments } from "../src/app/layout/title-bar.ts";
 import { initialState, setSystemStatus } from "../src/app/state.ts";
 import { rowText } from "./helpers/rowText.ts";
 
@@ -14,51 +16,56 @@ import { rowText } from "./helpers/rowText.ts";
 function stateWith(alias?: string) {
   let s = initialState(undefined, {});
   s = setSystemStatus(s, { time: "12:00", git: "main", cwd: "~/proj" });
+  s = { ...s, sessionTitle: "会话标题" };
   if (alias !== undefined) s = setSystemStatus(s, { alias });
   return s;
 }
 
-/** 取状态行首行文本。 */
+/** 标题栏首行纯文本（直接调纯函数，避免依赖整帧装配）。 */
+function titleLine(alias?: string, width = 100): string {
+  return titleBarSegments(
+    stateWith(alias),
+    {},
+    {
+      symbolUnify: true,
+      notifyEnabled: true,
+      taskTarget: "none",
+      daemon: false,
+    },
+    width,
+  )
+    .map((segment) => segment.text)
+    .join("");
+}
+
+/** 状态行首行文本。 */
 function statusLine(alias?: string, cols = 100): string {
   const geom = frameGeometry(stateWith(alias), { cols, rows: 30 });
   return rowText(geom.statusLines[0]!);
 }
 
-test("状态行：设别名后出现 `@<别名>` 段；未设别名时不出现（不占位）", () => {
-  const withAlias = statusLine("docs");
-  assert.ok(withAlias.includes("@docs"), `应含别名段：${withAlias}`);
-  const without = statusLine();
-  assert.ok(!without.includes("@"), `不应出现别名段：${without}`);
-  assert.ok(
-    withAlias.length > without.length,
-    "设别名后状态行文本更长（段是增量，不挤掉既有段）",
-  );
+test("标题栏：设别名后出现 `@<别名>`，位于状态符号之后、标题之前", () => {
+  const row = titleLine("docs");
+  assert.ok(row.includes("@docs"), `标题栏应含别名段：${row}`);
+  const at = row.indexOf("@docs");
+  const titleAt = row.indexOf("会话标题");
+  assert.ok(at > 0, `别名左侧应有状态符号：${row}`);
+  assert.ok(titleAt > at, `别名应在标题之前：${row}`);
 });
 
-test("状态行：ticker 的合并写入不吞掉别名段", () => {
+test("状态行：不再出现别名段", () => {
+  assert.ok(!statusLine("docs").includes("@docs"));
+  assert.equal(statusLine("docs"), statusLine());
+});
+
+test("ticker 的合并写入不吞掉别名", () => {
   let s = stateWith("docs");
-  // 模拟 ticker 周期写入 time/git/cwd（部分字段）
-  s = setSystemStatus(s, { time: "12:01", git: "main*", cwd: "~/proj" });
+  s = setSystemStatus(s, { time: "12:01", git: "main*", cwd: "~/proj/sub" });
   assert.equal(s.systemStatus.alias, "docs", "别名应被保留");
-  const geom = frameGeometry(s, { cols: 100, rows: 30 });
-  assert.ok(rowText(geom.statusLines[0]!).includes("@docs"));
 });
 
-test("状态行：窄宽度下仍可渲染（不崩溃，别名段优先保留）", () => {
-  const narrow = frameGeometry(stateWith("docs"), { cols: 60, rows: 30 });
-  assert.ok(
-    rowText(narrow.statusLines[0]!).includes("@docs"),
-    "60 列仍应显示别名",
-  );
-  const tiny = frameGeometry(stateWith("docs"), { cols: 24, rows: 30 });
-  assert.ok(rowText(tiny.statusLines[0]!).length > 0, "极窄宽度不应渲染成空行");
-});
-
-test("状态行：无别名时与既有布局一致（回归）", () => {
-  const base = rowText(
-    frameGeometry(stateWith(), { cols: 100, rows: 30 }).statusLines[0]!,
-  );
-  assert.ok(base.includes("~/proj"), "cwd 段仍在");
-  assert.ok(base.includes("main"), "git 段仍在");
-  assert.ok(base.includes("12:00"), "time 段仍在");
+test("窄宽度：别名让位，标题仍在", () => {
+  const row = titleLine("a-very-long-alias", 20);
+  assert.ok(!row.includes("@"), `窄宽应让掉别名：${row}`);
+  assert.ok(row.includes("会话标题"), `标题应保留：${row}`);
 });

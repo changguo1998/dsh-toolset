@@ -137,8 +137,11 @@ export class CSyncService implements CSync {
     return this.#track(this.#timers.interval(intervalMs, callback));
   }
 
-  async report(sessionId: string): Promise<string> {
-    return this.#call("report", () => this.#alias.report(sessionId));
+  async report(
+    sessionId: string,
+    options?: { prefix?: string | undefined } | undefined,
+  ): Promise<string> {
+    return this.#call("report", () => this.#alias.report(sessionId, options));
   }
 
   async aliasList(): Promise<readonly SyncAlias[]> {

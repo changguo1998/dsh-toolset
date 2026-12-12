@@ -124,7 +124,7 @@ test("apply：经 provide 挂 cSync, 12 个方法齐备", async (t) => {
   }
   if (reachable) {
     const alias = await service.report("sess-apply");
-    assert.match(alias, /^session-\d+$/);
+    assert.match(alias, /^tui-[a-z]+$/u);
     assert.equal(await service.aliasClear({ sessionId: "sess-apply" }), 1);
   } else {
     t.diagnostic("Redis 不可达, 跨进程部分未执行");

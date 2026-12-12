@@ -168,7 +168,7 @@ test("别名增删：跨进程可见, 清除后消失", async (t) => {
   const reporter = start("report-alias");
   const reported = await reporter.waitFor("reported");
   const alias = String(reported.data["alias"]);
-  assert.match(alias, /^session-\d+$/);
+  assert.match(alias, /^tui-[a-z]+$/u);
 
   const list = await service.aliasList();
   const entry = list.find((item) => item.alias === alias);
@@ -186,7 +186,8 @@ test("别名增删：跨进程可见, 清除后消失", async (t) => {
   const second = start("report-alias");
   const reportedAgain = await second.waitFor("reported");
   const aliasAgain = String(reportedAgain.data["alias"]);
-  assert.notEqual(aliasAgain, alias);
+  // 命名取词由会话 id 决定（2026-12-12 口径）：同一会话清除后重报得回同一个别名。
+  assert.equal(aliasAgain, alias);
   second.send("clear");
   const cleared = await second.waitFor("cleared");
   assert.equal(cleared.data["count"], 1);

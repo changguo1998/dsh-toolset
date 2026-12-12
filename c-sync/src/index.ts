@@ -41,6 +41,18 @@ export {
   renderLivedSessions,
 } from "./command.ts";
 export { createKeys, formatAlias, queueScore, ttlMs } from "./keys.ts";
+export {
+  ALIAS_PREFIX_SUB,
+  ALIAS_PREFIX_TUI,
+  ALIAS_SUFFIX_TRIES,
+  ALIAS_WORDS,
+  aliasCandidate,
+  aliasPrefixFor,
+  aliasRandomSuffix,
+  aliasSuffixedCandidate,
+  aliasWordAt,
+} from "./alias-words.ts";
+export { normalAliasPrefix } from "./alias.ts";
 export { ManualClock, createTimers } from "./timers.ts";
 
 /** bundle 条目 id（与 cordis.patch.yml / profile 层一致）。 */

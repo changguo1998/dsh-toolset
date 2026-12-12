@@ -17,6 +17,11 @@
 // slash 行绝不发给模型：本地目录命中即本地执行，未命中交宿主命令表，两侧都未命中给未知命令提示。
 // 插件入口（`TUI/src/main.ts`）只做「取宿主服务 → 建 App → 接事件 → 挂卸载」。
 
+import {
+  aliasPrefixOfAgent,
+  asAliasReportFace,
+  reportSessionAlias,
+} from "./adapter/host-alias.ts";
 import { canExitOnCtrlD, CTRL_C_DOUBLE_MS } from "./adapter/exit-guards.ts";
 import { formatNoticeLine } from "./adapter/notice-format.ts";
 import {
@@ -372,6 +377,7 @@ export class App {
   #gitBusy = false;
   /** 本会话别名缓存（值变化才落状态） */
   #aliasCache: string | undefined;
+  #aliasReported: string | undefined;
   /** 别名读取单飞 */
   #aliasBusy = false;
   /** 宽度实测在途（同一时刻只发一批） */
@@ -1101,6 +1107,24 @@ export class App {
   }
 
   /**
+   * 会话别名上报（`cSync.report`）：会话建立 / 切换后上报自身 id，由 c-sync 分配别名。
+   *
+   * 口径来源 `docs/new-generation/IMPLEMENTATION.md:534`：分配归 c-sync，上报归会话侧。
+   * 同一会话只上报一次；缺面 / 抛错静默跳过（增强项，不影响主流程）。
+   */
+  #reportSessionAlias(sessionId: string | undefined): void {
+    if (sessionId === undefined || sessionId === "") return;
+    if (sessionId === this.#aliasReported) return;
+    const face = asAliasReportFace(this.#cSync?.());
+    if (face === undefined) return;
+    // c-sync 侧按会话 id 命中已有别名，重复上报幂等，故不必去抖并发
+    const prefix = aliasPrefixOfAgent(this.#agent);
+    void reportSessionAlias(face, sessionId, prefix).then((ok) => {
+      if (ok) this.#aliasReported = sessionId;
+    });
+  }
+
+  /**
    * 会话别名刷新（旧代 TUI#48 同口径）：读 `cSync.aliasList()` 找本会话条目，
    * 值变化才落状态；服务未挂载 / 无别名 / 读取异常一律静默跳过（状态行增强项）。
    */
@@ -1374,7 +1398,10 @@ export class App {
         this.#agent = handle.agent;
         this.#submitter = createSubmitter(handle.agent);
         this.#normalizer.setActiveSession();
-        return asAgentLike(handle.agent)?.session.id;
+        const id = asAgentLike(handle.agent)?.session.id;
+        // 会话侧上报（IMPLEMENTATION.md:534）：切换 / 新建后立即上报以取得别名
+        this.#reportSessionAlias(id);
+        return id;
       },
       setSubmitter: (submitter) => {
         this.#submitter = submitter;
@@ -1561,6 +1588,8 @@ export class App {
     });
     // 启动恢复的会话：按快照回填本地开关（无快照则保持配置默认值），首帧前完成
     this.#restoreSessionState();
+    // 会话侧上报别名（启动即恢复的会话；缺面静默跳过）
+    this.#reportSessionAlias(this.#state.activeSessionId ?? undefined);
     this.restoreSessionTitle();
     // 状态行模型段初值（宿主会话日志末条 model/selection；读不到回落 Agent.model.current()）
     this.#restoreSessionModel();

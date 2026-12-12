@@ -17,7 +17,7 @@ DSH（DeepSeek Harness）进程内插件：同步面 —— 共享资源登记�
 | 3    | `exclusive`                           | 跨进程互斥，回租约（键、令牌、`release`）  |
 | 4    | `status`                              | 只读快照：资源、持有者、等待队列、更新时间 |
 | 5    | `now` / `schedule` / `interval`       | 读钟与进程内排期                           |
-| 6    | `report` / `aliasList` / `aliasClear` | 会话上报、别名列表与清除                   |
+| 6    | `report` / `aliasList` / `aliasClear` | 会话上报、别名列表与清除（别名 = `<前缀><词表词>`，撞名接随机 4 位 hex） |
 
 关键语义：
 
@@ -74,7 +74,8 @@ const queue = await sync.register({
 });
 const [ticket] = await sync.allocate(queue, 1, 5_000); // 等到号回号码, 超时抛 timeout
 await sync.wake(queue, { freed: true }); // 归还号位, 队首到号
-const alias = await sync.report("sess-1"); // session-1
+const alias = await sync.report("sess-1"); // tui-otter（词表词，由会话 id 决定）
+const sub = await sync.report("sess-2", { prefix: "sub-" }); // sub-heron（子代理会话）
 const lease = await sync.exclusive("build", 30_000, 10_000);
 await lease.release();
 ```

@@ -87,9 +87,7 @@ function formatRate(v: number): string {
  *  <1s 用 ms, >=1s 用 s（保留 1 位小数, 注明近似）。
  *  例: 350 → ` 350 ms`, 1500 → ` 1.5 s`, 0 → `   0 ms`。 */
 function formatTtfb(ms: number): string {
-  const num = ms < 1000
-    ? String(Math.round(ms))
-    : (ms / 1000).toFixed(1);
+  const num = ms < 1000 ? String(Math.round(ms)) : (ms / 1000).toFixed(1);
   const unit = ms < 1000 ? "ms" : "s";
   return `${num.padStart(4, " ")} ${unit}`;
 }
@@ -227,16 +225,11 @@ export function renderStatusLine(
   const maxSegW = Math.max(1, cols - 2); // 留首尾各 1 列
   // 段配色：time 默认 / git 洋红 / cwd 蓝 / title 青 / provider 紫 / model 青
   //          / 后缀 正常前景 / ctx 蓝 / cache 默认
-  // 会话别名段（TUI#48）：仅在 session-channel 已设别名时出现，`@<别名>` 以示区别
-  const aliasSeg: FrameSegment[][] =
-    status.alias === undefined || status.alias === ""
-      ? []
-      : [[{ text: `@${status.alias}`, style: { fg: "cyan" } }]];
+  // 会话别名自 2026-12-12 起改在标题栏渲染（状态符号组与标题之间），状态行不再出别名段
   const envFull: FrameSegment[][] = [
     [{ text: status.time }],
     [{ text: status.git, style: { fg: "magenta" } }],
     [{ text: status.cwd, style: { fg: "blue" } }],
-    ...aliasSeg,
   ];
   const llmFull: FrameSegment[][] = [
     [...colorModel(modelSeg)],
@@ -247,19 +240,14 @@ export function renderStatusLine(
   // 各组超宽兜底（单组放不满一行时组内压缩）
   const envFit = (w: number): FrameSegment[][] => {
     const gitS = fitGit(status.git, GIT_FIT_WIDTH);
-    const aliasW =
-      status.alias === undefined || status.alias === ""
-        ? 0
-        : displayWidth(`@${status.alias}`) + 3; // 段间 `•` 与留白
     const budget = Math.max(
       1,
-      w - displayWidth(status.time) - displayWidth(gitS) - 2 - 1 - aliasW,
+      w - displayWidth(status.time) - displayWidth(gitS) - 2 - 1,
     );
     return [
       [{ text: status.time }],
       [{ text: gitS, style: { fg: "magenta" } }],
       [{ text: fitTail(status.cwd, budget), style: { fg: "blue" } }],
-      ...aliasSeg,
     ];
   };
   const llmFit = (w: number): FrameSegment[][] => {

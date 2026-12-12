@@ -54,7 +54,7 @@ test("上报：分配别名并写双向映射与在线登记", async (t) => {
     return;
   }
   const alias = await service.report("sess-a");
-  assert.match(alias, /^session-\d+$/);
+  assert.match(alias, /^tui-[a-z]+$/u);
   assert.equal(await redisGet(`alias:${alias}`), "sess-a");
   assert.equal(await redisGet(`aliasrev:sess-a`), alias);
 
@@ -153,7 +153,7 @@ test("降级：Redis 不可用时别名只在本进程可见且告警一次", as
     { warn: (message) => warnings.push(message) },
   );
   const alias = await local.report("sess-local");
-  assert.match(alias, /^session-\d+$/);
+  assert.match(alias, /^tui-[a-z]+$/u);
   const list = await local.aliasList();
   assert.equal(
     list.find((item) => item.alias === alias)?.sessionId,

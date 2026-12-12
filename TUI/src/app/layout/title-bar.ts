@@ -183,18 +183,30 @@ export function titleBarSegments(
   if (mainSegs.length > 0 && flowSegs.length > 0) symSegs.push(seg(" • "));
   symSegs.push(...flowSegs);
 
+  // 会话别名（2026-12-12 用户裁定：显示在标题与状态符号之间）：`@<别名>`，青色；
+  // 数据源 `cSync.aliasList()`（App 每拍刷新写 `status.alias`），缺省不占位。
+  const alias = state.systemStatus.alias;
+  const aliasSeg: FrameSegment[] =
+    alias === undefined || alias === ""
+      ? []
+      : [seg(`@${alias}`, { fg: "cyan" })];
   const rawTitle = (state.sessionTitle ?? "").trim();
   const title = rawTitle === "" ? "<title>" : rawTitle;
   const MIN_TITLE = 8; // 标题至少保留 8 列，不足则按让位顺序收缩符号区
   const GAP = 2; // 符号区与标题之间 2 空格
   const widthOf = (segs: readonly FrameSegment[]): number =>
     segs.reduce((a, x) => a + displayWidth(x.text), 0);
-  const compose = (withPreset: boolean): FrameSegment[] => {
+  const compose = (withPreset: boolean, withAlias = true): FrameSegment[] => {
     const out: FrameSegment[] = [];
     if (withPreset && presetSegs.length > 0) out.push(...presetSegs);
     if (symSegs.length > 0) {
       if (out.length > 0) out.push(seg(" "));
       out.push(...symSegs);
+    }
+    // 别名段紧跟状态符号组之后、标题之前（让位顺序：preset → 别名 → 符号组）
+    if (withAlias && aliasSeg.length > 0) {
+      if (out.length > 0) out.push(seg(" "));
+      out.push(...aliasSeg);
     }
     return out;
   };
@@ -202,6 +214,9 @@ export function titleBarSegments(
     head.length > 0 ? widthOf(head) + GAP : 0;
   let head = compose(true);
   if (head.length > 0 && width - used(head) < MIN_TITLE) head = compose(false); // ① preset 让位
+  if (head.length > 0 && width - used(head) < MIN_TITLE) {
+    head = compose(false, false); // ② 别名段让位
+  }
   if (head.length > 0 && width - used(head) < MIN_TITLE) head = []; // ③ 符号组让位
   // ② 标题按剩余宽截断（空标题 `<title>` 占位保持边框色）
   const titleText = truncateToWidth(title, Math.max(1, width - used(head)));

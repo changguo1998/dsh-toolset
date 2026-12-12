@@ -120,7 +120,10 @@ export interface CSync {
   now(): number;
   schedule(delayMs: number, callback: () => void): () => void;
   interval(intervalMs: number, callback: () => void): () => void;
-  report(sessionId: string): Promise<string>;
+  report(
+    sessionId: string,
+    options?: { prefix?: string | undefined } | undefined,
+  ): Promise<string>;
   aliasList(): Promise<readonly SyncAlias[]>;
   aliasClear(filter?: { alias?: string; sessionId?: string }): Promise<number>;
 }
