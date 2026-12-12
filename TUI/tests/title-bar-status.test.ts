@@ -30,6 +30,10 @@ function titleText(rows: FrameRow[]): string {
   return (rows[0]?.segments ?? []).map((segment) => segment.text).join("");
 }
 
+test("任务目标符号：靶心 + 箭（md-bullseye_arrow U+F08C9）", () => {
+  assert.equal(TITLE_ICON.target, "\u{F08C9}");
+});
+
 test("sandbox/mode 事件 → 沙箱符号按等级着色（read-only 绿 / workspace-write 黄）", async () => {
   const { app, renderer, flush } = createTestApp();
   app.onSessionEvent(

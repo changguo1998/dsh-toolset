@@ -67,7 +67,8 @@ function statusStartFor(len: number, offset: number, rows: number): number {
  *  - 开关：`fa-route` U+EDA6（plan 段位）/
  *    `md-spellcheck` U+F04C6（符号统一）/ `md-bell_ring_outline` U+F009F（声音提醒）/
  *    `fa-tasks` U+F0AE（flow-track 注入开关）/ `fa-clock_o` U+F017（c-push 定时）/
- *    `fa-bullseye` U+F140（任务目标与推进态）/ `fa-users` U+F0C0（Agent Teams 生效开关）
+ *    `md-bullseye_arrow` U+F08C9（任务目标与推进态；2026-12-12 用户裁定换成「靶心 + 箭」）/
+ *    `fa-users` U+F0C0（Agent Teams 生效开关）
  *  - 预设：`md-puzzle_outline` U+F0A66（后接预设名） */
 export const TITLE_ICON = {
   boxClosed: "\u{F03D7}",
@@ -77,7 +78,7 @@ export const TITLE_ICON = {
   plan: "\u{EDA6}",
   symbolUnify: "\u{F04C6}",
   bell: "\u{F009F}",
-  target: "\u{F140}",
+  target: "\u{F08C9}",
   flowTrack: "\u{F0AE}",
   daemon: "\u{F017}",
   team: "\u{F0C0}",
