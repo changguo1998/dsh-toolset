@@ -1,7 +1,7 @@
 /**
  * c-flow 三个模型工具用例: 入参校验、回执结构、cPush 两种调用与缺面 ready 重试。
  *
- * 覆盖: `c_flow_run` 的 new / continue / pause 与非法 action、`c_flow_decompose` 的起根与展开、
+ * 覆盖: `c_flow_run` 的 new / continue / pause 与非法 action、`c_flow_decompose` 的起根与分解、
  *   `c_flow_status` 的四段回执与 rootId 校验、缺 cTool 时告警一次并在 `ready` 后重登记。
  */
 
@@ -16,21 +16,18 @@ import {
   buildToolSpecs,
 } from "../src/tools.ts";
 import type { FlowStatus } from "../src/types.ts";
-import { FakeTool, makeApp } from "./fake-host.ts";
+import { FakeTool, makeApp, newRoot } from "./fake-host.ts";
 import type { App } from "./fake-host.ts";
 
 /** 起一棵「根 + 一个子节点」的树。 */
 async function seed(app: App): Promise<void> {
-  await app.tool?.call(
-    DECOMPOSE_TOOL,
-    { mode: "free", task: "把流程包实现完" },
-    app.sessionId,
-  );
+  await newRoot(app, "把流程包实现完");
   await app.tool?.call(
     DECOMPOSE_TOOL,
     {
-      parentId: "root",
-      nodes: [{ goal: "实现存续层", acceptKind: "skipped" }],
+      nodes: [
+        { goal: "实现存续层", acceptKind: "mechanical", acceptCommand: "true" },
+      ],
     },
     app.sessionId,
   );
@@ -52,7 +49,7 @@ test("三个工具都登记, 参数 schema 标 action 必填", () => {
   const decomposeParams = app.tool?.find(DECOMPOSE_TOOL)?.parameters as {
     properties?: Record<string, unknown>;
   };
-  for (const key of ["parentId", "mode", "nodes", "task"]) {
+  for (const key of ["parentId", "mode", "nodes"]) {
     assert.ok(
       decomposeParams.properties?.[key] !== undefined,
       `decompose 参数缺 ${key}`,
@@ -75,7 +72,8 @@ test("c_flow_run new 只建自由根, 回执给根与循环状态", async () => 
   assert.equal(receipt.root, "root");
   assert.equal(receipt.rootNode.goal, "先建自由根");
   assert.equal(receipt.currentNode.id, "root");
-  assert.equal(receipt.loop.state, "idle");
+  // 建根后一律暂停推进, 等模型 continue
+  assert.equal(receipt.loop.state, "paused");
   const status = (await app.tool?.call(STATUS_TOOL, {}, app.sessionId)) as {
     tree: Array<{ id: string }>;
   };
@@ -100,6 +98,7 @@ test("c_flow_run 非法 action 抛明示例外", async () => {
 test("c_flow_run continue / pause 分别调 cPush.advance / cPush.pause", async () => {
   const app = makeApp();
   await seed(app);
+  const pausesAfterSeed = app.push?.pauseCount ?? 0;
   const continued = (await app.tool?.call(
     RUN_TOOL,
     { action: "continue" },
@@ -112,7 +111,7 @@ test("c_flow_run continue / pause 分别调 cPush.advance / cPush.pause", async 
     { action: "pause" },
     app.sessionId,
   )) as { loop: { paused: boolean; state: string } };
-  assert.equal(app.push?.pauseCount, 1);
+  assert.equal(app.push?.pauseCount, pausesAfterSeed + 1);
   assert.equal(paused.loop.paused, true);
   assert.equal(paused.loop.state, "paused");
 });
@@ -125,23 +124,17 @@ test("cPush 缺面时 continue 抛明示例外", async () => {
   );
 });
 
-test("c_flow_decompose 起根与展开, 回执给新建节点与父节点 id", async () => {
+test("c_flow_decompose 在当前任务下分解, 回执给新建节点与父节点 id", async () => {
   const app = makeApp();
-  const rootReceipt = (await app.tool?.call(
-    DECOMPOSE_TOOL,
-    { mode: "free", task: "总目标" },
-    app.sessionId,
-  )) as {
-    rootId: string;
-    parentId: string | null;
-    nodes: Array<{ id: string; goal: string }>;
-  };
-  assert.equal(rootReceipt.rootId, "root");
-  assert.equal(rootReceipt.parentId, null);
-  assert.equal(rootReceipt.nodes[0]?.goal, "总目标");
+  await newRoot(app, "总目标");
   const childReceipt = (await app.tool?.call(
     DECOMPOSE_TOOL,
-    { parentId: "root", nodes: [{ goal: "子一" }, { goal: "子二" }] },
+    {
+      nodes: [
+        { goal: "子一", acceptKind: "mechanical", acceptCommand: "true" },
+        { goal: "子二", acceptKind: "mechanical", acceptCommand: "true" },
+      ],
+    },
     app.sessionId,
   )) as { parentId: string; nodes: Array<{ id: string; order: number }> };
   assert.equal(childReceipt.parentId, "root");
@@ -154,18 +147,19 @@ test("c_flow_decompose 起根与展开, 回执给新建节点与父节点 id", a
   );
 });
 
-test("c_flow_decompose 两种入参都缺即拒绝", async () => {
+test("c_flow_decompose 缺树或缺入参即拒绝", async () => {
   const app = makeApp();
   await assert.rejects(
     app.tool!.call(DECOMPOSE_TOOL, {}, app.sessionId),
-    /父节点与模式至少给一个/u,
+    /还没有任务树/u,
+  );
+  await newRoot(app);
+  await assert.rejects(
+    app.tool!.call(DECOMPOSE_TOOL, {}, app.sessionId),
+    /要么给 mode/u,
   );
   await assert.rejects(
-    app.tool!.call(
-      DECOMPOSE_TOOL,
-      { parentId: "root", nodes: [{ goal: "" }] },
-      app.sessionId,
-    ),
+    app.tool!.call(DECOMPOSE_TOOL, { nodes: [{ goal: "" }] }, app.sessionId),
     /缺少非空 goal/u,
   );
 });
@@ -182,7 +176,7 @@ test("c_flow_status 回执四段, 条数与存续键一一对应", async () => {
   assert.equal(receipt.tree.length, 2);
   assert.deepEqual(receipt.stages, []);
   assert.equal(receipt.logs.length, 2);
-  assert.equal(receipt.loop.state, "idle");
+  assert.equal(receipt.loop.state, "paused");
 });
 
 test("c_flow_status 的 rootId 不符时抛明示例外", async () => {

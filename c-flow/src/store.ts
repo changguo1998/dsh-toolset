@@ -207,7 +207,6 @@ function toNode(text: string): FlowNode | undefined {
       record["acceptKind"] === "semantic" || record["acceptKind"] === "skipped"
         ? record["acceptKind"]
         : "mechanical",
-    ...(record["container"] === true ? { container: true } : {}),
     backend:
       backend !== null && typeof backend === "object"
         ? {

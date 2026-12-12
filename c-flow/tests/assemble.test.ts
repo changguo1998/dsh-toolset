@@ -11,7 +11,7 @@ import { test } from "node:test";
 
 import { apply, inject, name, provide } from "../src/index.ts";
 import type { CFlow } from "../src/types.ts";
-import { FakeHost, makeApp } from "./fake-host.ts";
+import { FakeHost, makeApp, newRoot } from "./fake-host.ts";
 
 test("bundle 条目、服务面声明与八个必需面", () => {
   assert.equal(name, "c-flow");
@@ -84,7 +84,7 @@ test("八类缺面各只告警一次且不抛", () => {
 
 test("卸载注销四段接线并幂等", async () => {
   const app = makeApp();
-  await app.service.decompose({ mode: "free", sessionId: app.sessionId });
+  await newRoot(app);
   assert.equal(app.tool?.specs.length, 3);
   assert.equal(app.command?.specs.length, 5);
   assert.equal(app.boundary?.registrations.length, 1);
@@ -114,15 +114,12 @@ test("宿主 fiber 卸载也走同一套清理", () => {
 
 test("重启恢复: 新装配不预读, 首个调用按会话读到同一棵树", async () => {
   const first = makeApp();
+  await newRoot(first, "总目标", "s-root");
   await first.service.decompose({
-    mode: "free",
     sessionId: "s-root",
-    task: "总目标",
-  });
-  await first.service.decompose({
-    parentId: "root",
-    sessionId: "s-root",
-    nodes: [{ goal: "子目标", acceptKind: "skipped" }],
+    nodes: [
+      { goal: "子目标", acceptKind: "mechanical", acceptCommand: "true" },
+    ],
   });
   const before = await first.service.status({ sessionId: "s-root" });
   first.dispose();

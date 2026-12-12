@@ -2,7 +2,7 @@
  * c-flow 推进任务用例: 状态机八条迁移、串行标记、中止路径与两条终态。
  *
  * 覆盖: 回合末触发只认根会话与子代理会话跳过、`inFlight` 期间后到的触发跳过、一次推进一个
- *   节点、通过后前移（后序验收, 容器父节点要等子节点全部 `done`）、打回与达上限
+ *   节点、通过后前移（后序验收, 父节点要等子节点全部 `done`）、打回与达上限
  *   （`cPush.pause`）、执行后端运行失败、可选面缺失标 `blocked`、中止位（记录与日志保留,
  *   节点与元数据不写）、写盘失败只告警。
  */
@@ -89,6 +89,7 @@ async function makeEngine(
     readonly seed?: boolean;
     readonly run?: RunFace | undefined;
     readonly seedMeta?: FlowMeta;
+    readonly push?: false;
   } = {},
 ): Promise<EngineApp> {
   const memory = new FakeMemory();
@@ -108,7 +109,7 @@ async function makeEngine(
     getStore: () => store,
     getRun: () => ("run" in options ? options.run : run),
     getHosts: () => ({ subagents, workflowEngine: workflow }),
-    getPush: () => push,
+    getPush: () => ("push" in options ? undefined : push),
     getGuide: () => guide,
     now: () => {
       clock += 1000;
@@ -175,21 +176,30 @@ test("别的根会话的回合末跳过并告警一次", async () => {
   assert.ok(app.warnings.some((line) => line.includes("推进只服务一个根会话")));
 });
 
-test("通过: 执行后端 → 验收 skipped → 节点 done → 当前节点前移 → 清单刷新", async () => {
+test("通过: 执行后端 → 验收 mechanical → 节点 done → 当前节点前移 → 清单刷新", async () => {
   const app = await makeEngine();
   const result = await app.engine.advance("s-root", { name: "root-agent" });
 
+  // 当前任务是先序第一个未完成叶子 root/a1（root 要等子节点全部 done 才验收）
   assert.equal(result.kind, "advanced");
-  assert.equal(result.kind === "advanced" ? result.nextNodeId : "?", "root/a1");
+  assert.equal(result.kind === "advanced" ? result.nodeId : "?", "root/a1");
+  assert.equal(result.kind === "advanced" ? result.nextNodeId : "?", "root");
   const tree = await readTree(app.store);
-  assert.equal(tree.nodes.find((node) => node.id === "root")?.status, "done");
-  assert.equal(tree.meta.currentNodeId, "root/a1");
+  assert.equal(
+    tree.nodes.find((node) => node.id === "root/a1")?.status,
+    "done",
+  );
+  assert.equal(
+    tree.nodes.find((node) => node.id === "root")?.status,
+    "pending",
+  );
+  assert.equal(tree.meta.currentNodeId, "root");
   assert.equal(tree.meta.nextStageSeq, 2);
   assert.equal(tree.meta.nextLogSeq, 2);
   const stages = await app.store.readStages(SESSION_ID);
   assert.equal(stages.length, 1);
-  assert.equal(stages[0]?.result, "skipped");
-  assert.equal(stages[0]?.nodeId, "root");
+  assert.equal(stages[0]?.result, "passed");
+  assert.equal(stages[0]?.nodeId, "root/a1");
   const logs = await app.store.readLogs(SESSION_ID);
   assert.equal(logs.length, 1);
   assert.equal(logs[0]?.action, "advance");
@@ -198,7 +208,7 @@ test("通过: 执行后端 → 验收 skipped → 节点 done → 当前节点�
   assert.deepEqual(order.slice(-4), [
     `${CATEGORY_STAGE}:stage/1`,
     "flow-log:log/1",
-    `${CATEGORY_NODE}:node/root`,
+    `${CATEGORY_NODE}:node/root/a1`,
     "flow-meta:meta",
   ]);
   // 清单刷新了两次（进入 running 一次, 通过后一次）
@@ -208,7 +218,7 @@ test("通过: 执行后端 → 验收 skipped → 节点 done → 当前节点�
   // 进入下一个节点的一次性提示
   const active = app.guide.active();
   assert.equal(active.length, 1);
-  assert.match(active[0]?.text ?? "", /进入节点 root\/a1/u);
+  assert.match(active[0]?.text ?? "", /进入节点 root/u);
 });
 
 test("打回: 重试计数 +1, 节点仍 pending, 清单保持原样, 不暂停心跳", async () => {
@@ -389,12 +399,11 @@ test("cMemory 缺面: 回合末跳过并告警一次", async () => {
   void memory;
 });
 
-test("后序验收: 容器父节点未满足时不验收, 子节点全部 done 后才验收", async () => {
+test("后序验收: 父节点未满足时不验收, 子节点全部 done 后才验收", async () => {
   const memory = new FakeMemory();
   const store = createStore(memory);
-  const containerRoot: FlowNode = { ...ROOT, container: true };
   await store.saveMeta(META, SESSION_ID);
-  await store.saveNode(containerRoot, SESSION_ID);
+  await store.saveNode(ROOT, SESSION_ID);
   await store.saveNode(CHILD, SESSION_ID);
   const engine = createEngine({
     warner: createWarner(() => {}),
@@ -407,7 +416,7 @@ test("后序验收: 容器父节点未满足时不验收, 子节点全部 done �
     now: () => 1000,
   });
 
-  // 当前节点是容器根: 不可验收, 先推进子节点 root/a1
+  // 当前节点是父节点: 子节点未完成即不可验收, 先推进子节点 root/a1
   const first = await engine.advance("s-root", { agent: {} });
   assert.equal(first.kind, "advanced");
   assert.equal(first.kind === "advanced" ? first.nodeId : "?", "root/a1");
@@ -423,7 +432,7 @@ test("后序验收: 容器父节点未满足时不验收, 子节点全部 done �
   );
   assert.equal(tree.meta.currentNodeId, "root");
 
-  // 子节点全部 done 后容器根才可验收, 通过即整树完成并暂停心跳
+  // 子节点全部 done 后父节点才可验收, 通过即整树完成并暂停心跳
   const second = await engine.advance("s-root", { agent: {} });
   assert.equal(second.kind, "advanced");
   assert.equal(second.kind === "advanced" ? second.nextNodeId : "?", null);
@@ -451,4 +460,73 @@ test("整树完成: 没有待验收节点时跳过并写明完成", async () => 
   const result = await engine.advance("s-root", { agent: {} });
   assert.equal(result.kind, "skipped");
   assert.match(engine.loop().message, /整树推进完成/u);
+});
+
+test("推进已暂停: 回合末不推进, 只记一行原因", async () => {
+  const app = await makeEngine();
+  app.push.mode = "paused";
+  app.engine.onTurnEnd([app.session]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(app.engine.loop().message, /推进已暂停/u);
+  const tree = await readTree(app.store);
+  assert.equal(tree.meta.currentNodeId, "root");
+  assert.equal(
+    tree.nodes.every((node) => node.status === "pending"),
+    true,
+  );
+  assert.equal(app.engine.inFlight(), false);
+});
+
+test("cPush 缺面: 回合末按暂停处理", async () => {
+  const app = await makeEngine({ push: false });
+  app.engine.onTurnEnd([app.session]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(app.engine.loop().message, /cPush 不可用/u);
+  const tree = await readTree(app.store);
+  assert.equal(tree.meta.currentNodeId, "root");
+});
+
+test("cPush.status 抛错: 按暂停处理并告警一次", async () => {
+  const app = await makeEngine();
+  app.push.throwOnStatus = new Error("状态面坏了");
+  app.engine.onTurnEnd([app.session]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(app.engine.loop().message, /按暂停处理/u);
+  assert.ok(app.warnings.some((line) => line.includes("cPush.status")));
+});
+
+test("停住: 当前任务 failed 时推进停下并 pause, 节点与阶段记录都不动", async () => {
+  const app = await makeEngine({
+    seedMeta: { ...META, currentNodeId: "root/a1" },
+  });
+  const failedChild: FlowNode = { ...CHILD, status: "failed", retries: 1 };
+  await app.store.saveNode(failedChild, SESSION_ID);
+  const result = await app.engine.advance("s-root", { name: "root-agent" });
+  assert.equal(result.kind, "skipped");
+  assert.equal(
+    result.kind === "skipped" ? result.reason : "",
+    "当前任务已 failed",
+  );
+  const tree = await readTree(app.store);
+  const node = tree.nodes.find((item) => item.id === "root/a1");
+  assert.equal(node?.status, "failed");
+  assert.equal(node?.retries, 1);
+  assert.equal(tree.meta.currentNodeId, "root/a1");
+  assert.deepEqual(await app.store.readStages(SESSION_ID), []);
+  assert.equal(app.push.pauseCount, 1);
+  assert.match(app.guide.active()[0]?.text ?? "", /推进已停住/u);
+});
+
+test("停住: 当前任务 blocked 时同样停下", async () => {
+  const app = await makeEngine({
+    seedMeta: { ...META, currentNodeId: "root/a1" },
+  });
+  await app.store.saveNode({ ...CHILD, status: "blocked" }, SESSION_ID);
+  const result = await app.engine.advance("s-root", { name: "root-agent" });
+  assert.equal(result.kind, "skipped");
+  assert.equal(
+    result.kind === "skipped" ? result.reason : "",
+    "当前任务已 blocked",
+  );
+  assert.equal(app.push.pauseCount, 1);
 });

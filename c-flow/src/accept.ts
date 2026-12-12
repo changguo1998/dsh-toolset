@@ -110,17 +110,20 @@ async function acceptSemantic(
 ): Promise<AcceptOutcome> {
   const face = deps.hosts.subagents;
   if (face === undefined) {
+    // 原因写进阶段记录: `loop.message` 会被后续回合覆盖, 事后只能靠记录回溯
+    const reason = `宿主 subagents 面未挂载，节点 ${node.id} 的语义验收跑不了`;
     return {
       kind: "blocked",
-      record: stageRecord(node, deps, "blocked", {}),
-      reason: `宿主 subagents 面未挂载，节点 ${node.id} 的语义验收跑不了`,
+      record: stageRecord(node, deps, "blocked", { stdout: reason }),
+      reason,
     };
   }
   if (deps.parent === undefined) {
+    const reason = `取不到父 agent（turn/end 实参上没有 session.agent），节点 ${node.id} 的语义验收跑不了`;
     return {
       kind: "blocked",
-      record: stageRecord(node, deps, "blocked", {}),
-      reason: `取不到父 agent，节点 ${node.id} 的语义验收跑不了`,
+      record: stageRecord(node, deps, "blocked", { stdout: reason }),
+      reason,
     };
   }
   const criteria = node.acceptCriteria ?? node.acceptCommand ?? "";

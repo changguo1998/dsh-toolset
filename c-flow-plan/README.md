@@ -1,6 +1,6 @@
 # c-flow-plan（三段固定模式）
 
-DSH（DeepSeek Harness）进程内集成插件。向 `c-flow` 注册三段固定模式 `plan`（规划 / 执行 / 验收），只提供模式声明（说明与阶段表），不提供构建回调；阶段节点生成、推进与验收由 `c-flow` 承担。
+DSH（DeepSeek Harness）进程内集成插件。向 `c-flow` 注册三段固定模式 `plan`（规划 / 执行 / 验收），只提供模式声明（说明与阶段表），不提供构建回调；起根后按阶段表建骨架、推进与验收均由 `c-flow` 承担。
 
 ## 状态
 
@@ -8,7 +8,7 @@ DSH（DeepSeek Harness）进程内集成插件。向 `c-flow` 注册三段固定
 
 ## 模式
 
-经 `c_flow_decompose` 的 `mode: "plan"` 选定，或 `switch plan` 之后起根（契约 `docs/new-generation/IMPLEMENTATION.md` 5.16）。
+经 `c_flow_decompose` 的 `mode: "plan"` 在起根后按阶段表建骨架；`switch plan` 只记下次分解用的缺省模式，不影响起根（契约 `docs/new-generation/IMPLEMENTATION.md` 5.16）。
 
 | 顺序 | 阶段名 | 只读 | `accept` 验收口径    |
 | ---- | ------ | ---- | -------------------- |
@@ -21,8 +21,11 @@ DSH（DeepSeek Harness）进程内集成插件。向 `c-flow` 注册三段固定
 ## 用法
 
 1. 宿主加载：本包按 `package.json` 的 `dsh.bundle.patch` 装进进程，`apply` 从 `ctx.get("cFlow")` 取服务面并登记模式。
-2. 起根：`c_flow_decompose({ mode: "plan", task: "<任务描述>" })`，c-flow 建出「根 + 三段子节点」的骨架（根记录最终任务目标）。
-3. 不做：不推进（归 c-push）、不验收（归 c-flow）、不存续、不注册模型工具或 slash 命令。
+2. 起根分两步，建根只有 `c_flow_run new` 一个入口：
+   1. `c_flow_run new`（可带 `goal: "<任务描述>"` 作根节点目标）建自由根，建完推进默认暂停。
+   2. `c_flow_decompose({ mode: "plan" })` 在当前任务（此时就是根）下按阶段表建骨架，每阶段一个子节点，子节点按阶段 `order` 升序给同父顺序，当前任务前移到第一阶段子节点。
+3. 验收：阶段子节点带阶段声明的 `stage`（含只读），子节点全部 `done` 之后才轮到根自己验收；自由根没有验收声明，记 `skipped` 视为通过。
+4. 不做：不推进（归 c-push）、不验收（归 c-flow）、不存续、不注册模型工具或 slash 命令。
 
 ## 依赖
 
@@ -41,8 +44,9 @@ pnpm -C c-flow-plan run test    # node --test 'tests/*.test.ts'
 ## 边界
 
 1. 只登记模式声明，不接管 c-flow 的推进、验收与存续。
-2. 阶段属性（只读、门禁、验收口径）由 c-flow 定义并执行。
-3. 同一 `cFlow` 服务面重复装配只登记一次；最后一份卸载句柄释放时才注销。
+2. 阶段属性（只读、门禁、验收口径）由 c-flow 定义并执行；只读阶段里写面被拒。
+3. 分解只能针对当前任务；按 `nodes` 显式分解出的子任务必须声明验收（`mechanical` 带 `acceptCommand`，或 `semantic` 带 `acceptCriteria`），记 `skipped` 或缺声明整次拒绝。
+4. 同一 `cFlow` 服务面重复装配只登记一次；最后一份卸载句柄释放时才注销。
 
 ## 文档
 

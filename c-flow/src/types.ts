@@ -83,13 +83,6 @@ export interface FlowNode {
   readonly acceptCriteria?: string | undefined;
   /** 验收方式。 */
   readonly acceptKind: FlowAcceptKind;
-  /**
-   * 是否容器节点（缺省 `false`）。
-   *
-   * `true` 表示「要等子节点全部 `done` 之后才进入待验收」; 与「怎么验收」正交,
-   * 验收方式仍由 `acceptKind` 决定。
-   */
-  readonly container?: boolean | undefined;
   /** 执行后端。 */
   readonly backend: FlowBackend;
   /** 阶段归属（自由分解的节点省略）。 */
@@ -114,11 +107,9 @@ export interface FlowNodeSpec {
   readonly acceptCriteria?: string | undefined;
   /** 验收方式; 缺省按「有命令即 mechanical, 无命令即 skipped」。 */
   readonly acceptKind?: FlowAcceptKind | undefined;
-  /** 是否容器节点（缺省 `false`）; `true` 即要等子节点全部 `done` 之后才可验收。 */
-  readonly container?: boolean | undefined;
   /** 执行后端; 缺省 `{ kind: "command" }`（无事可做, 直接进验收）。 */
   readonly backend?: FlowBackend | undefined;
-  /** 阶段归属。 */
+  /** 阶段归属; 分解时一律继承父节点, 显式声明会被拒绝。 */
   readonly stage?: FlowNodeStage | undefined;
 }
 
@@ -259,23 +250,21 @@ export interface FlowModeView {
 
 /** `cFlow.decompose` 的入参。 */
 export interface FlowDecomposeInput {
-  /** 父节点 id（可选）; 不给即按模式起根。 */
+  /** 父节点 id（可选）; 缺省取当前任务, 显式给出时必须是当前任务。 */
   readonly parentId?: string | undefined;
-  /** 模式（可选）; 起根时必填。 */
+  /** 模式（可选）; 给了即在当前任务下按阶段表建阶段骨架（不与 `nodes` 同给）。 */
   readonly mode?: string | undefined;
-  /** 节点列表（可选）。 */
+  /** 子任务列表（可选）; 每项必须显式声明验收方式。 */
   readonly nodes?: readonly FlowNodeSpec[] | undefined;
-  /** 任务描述（起根时传给模式构建回调）。 */
-  readonly task?: string | undefined;
   /** 会话 id（工具面从执行上下文取, 服务面调用可显式给）。 */
   readonly sessionId?: string | undefined;
 }
 
-/** `cFlow.decompose` 的返回: 新建的节点树与父节点 id。 */
+/** `cFlow.decompose` 的返回: 本次新建的节点与父节点 id。 */
 export interface FlowDecomposeResult {
   /** 树根节点 id。 */
   readonly rootId: string;
-  /** 父节点 id（起根时为 `null`）。 */
+  /** 父节点 id（`c_flow_run new` 起根时为 `null`）。 */
   readonly parentId: string | null;
   /** 本次新建的节点（先序）。 */
   readonly nodes: readonly FlowNode[];
@@ -315,7 +304,7 @@ export interface FlowSelectResult {
 export interface CFlow {
   /** 注册固定模式, 返回注销函数。 */
   register(mode: FlowModeInput): () => void;
-  /** 展开任务节点（起根或挂到父节点下）。 */
+  /** 分解当前任务（在其下挂子任务或按模式阶段表建骨架）。 */
   decompose(input: FlowDecomposeInput): Promise<FlowDecomposeResult>;
   /** 查任务树与推进状态（只读）。 */
   status(input?: FlowStatusInput): Promise<FlowStatus>;

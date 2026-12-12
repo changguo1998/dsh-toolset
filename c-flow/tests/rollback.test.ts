@@ -12,24 +12,18 @@ import { test } from "node:test";
 
 import { CATEGORY_LOG, CATEGORY_NODE, META_KEY } from "../src/ids.ts";
 import type { CFlow } from "../src/types.ts";
-import { makeApp } from "./fake-host.ts";
+import { makeApp, newRoot } from "./fake-host.ts";
 import type { App } from "./fake-host.ts";
 
 /** 起树并展开两个子节点。 */
 async function seedTree(app: App): Promise<CFlow> {
   const service = app.service;
+  await newRoot(app);
   await service.decompose({
-    mode: "free",
-    sessionId: app.sessionId,
-    task: "总目标",
-  });
-  const root = await service.status({ sessionId: app.sessionId });
-  await service.decompose({
-    parentId: root.rootId,
     sessionId: app.sessionId,
     nodes: [
-      { goal: "子一", acceptKind: "skipped" },
-      { goal: "子二", acceptKind: "skipped" },
+      { goal: "子一", acceptKind: "mechanical", acceptCommand: "true" },
+      { goal: "子二", acceptKind: "mechanical", acceptCommand: "true" },
     ],
   });
   return service;
@@ -48,9 +42,8 @@ test("回滚: 删后继节点、目标置回 pending 且重试归零、追加 ro
   assert.ok(target !== undefined);
 
   const after = await app.service.decompose({
-    parentId: "root/a1",
     sessionId: app.sessionId,
-    nodes: [{ goal: "孙一" }],
+    nodes: [{ goal: "孙一", acceptKind: "mechanical", acceptCommand: "true" }],
   });
   assert.equal(after.nodes[0]?.parentId, "root/a1");
 
@@ -142,7 +135,8 @@ test("switch 只写 pending-mode, 不改 meta、不写日志", async () => {
   );
   assert.equal(app.memory?.keys(CATEGORY_LOG, app.sessionId).length, logBefore);
   const status = await service.status({ sessionId: app.sessionId });
-  assert.equal(status.currentNodeId, "root");
+  // 当前任务按树现算（先序第一个未完成叶子）, switch 前后不变
+  assert.equal(status.currentNodeId, "root/a1");
 });
 
 test("switch 未登记模式回错误回执", async () => {
@@ -210,14 +204,16 @@ test("switch 之后起根缺省用选中模式", async () => {
     }),
   });
   await app.service.select({ sessionId: app.sessionId });
+  await newRoot(app, "按三段模式做");
   const switched = await app.command?.call("switch", { mode: "plan" });
   assert.equal((switched as { kind?: string }).kind, "success");
-  const root = await app.service.decompose({
-    sessionId: app.sessionId,
-    task: "按三段模式做",
-  });
-  assert.equal(root.nodes[0]?.goal, "按三段模式做");
-  assert.equal(root.nodes[0]?.stage?.readonly, true);
+  // 不给 mode 时取待用模式: 在当前任务（根）下建阶段骨架
+  const result = await app.service.decompose({ sessionId: app.sessionId });
+  assert.deepEqual(
+    result.nodes.map((node) => node.stage?.name),
+    ["plan", "execute"],
+  );
+  assert.equal(result.nodes[0]?.stage?.readonly, true);
   const status = await app.service.status({ sessionId: app.sessionId });
   assert.equal(status.mode, "plan");
   dispose();
@@ -226,24 +222,18 @@ test("switch 之后起根缺省用选中模式", async () => {
 test("已有树时再起根回明确错误", async () => {
   const app = makeApp();
   await seedTree(app);
-  await assert.rejects(
-    app.service.decompose({ mode: "free", sessionId: app.sessionId }),
-    /已有任务树/u,
-  );
+  await assert.rejects(newRoot(app), /已有任务树/u);
 });
 
-test("父节点与模式都不给即拒绝", async () => {
+test("分解既不给模式也不给节点即拒绝", async () => {
   const app = makeApp();
+  await newRoot(app);
   await assert.rejects(
     app.service.decompose({ sessionId: app.sessionId }),
-    /父节点与模式至少给一个/u,
+    /要么给 mode/u,
   );
   await assert.rejects(
-    app.service.decompose({
-      parentId: "root",
-      sessionId: app.sessionId,
-      nodes: [],
-    }),
-    /还没有任务树|至少给一个节点/u,
+    app.service.decompose({ sessionId: app.sessionId, nodes: [] }),
+    /要么给 mode/u,
   );
 });

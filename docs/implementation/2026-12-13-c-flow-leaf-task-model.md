@@ -231,12 +231,45 @@ pnpm -C c-flow exec node --experimental-transform-types --test tests/current-tas
 
 ## 9. 实现记录
 
-（实施后填写）
+逐任务记录（判据"先验"= 定向用例断言，"后验"= 运行结果固化）：
+
+| 编号 | 任务               | 落地位置                                                                                                                                                                                                                                                                                                               | 结论                                                                                                    |
+| ---- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 1    | 摘除 `container`   | `c-flow/src/types.ts`（删两个字段）、`tree.ts`（删校验与建节点分支，待验收判定改由子节点状态决定）、`store.ts`（读取忽略旧字段）、`index.ts`（阶段骨架不再置真）                                                                                                                                                       | ✓ 定向用例 `tests/tree.test.ts` 15 条通过；旧条目兼容用例改写为「读出时丢弃」                           |
+| 2    | 当前任务选择       | `tree.ts` 新增 `currentTaskOf`、删 `isAcceptable` / `nextAcceptableAfter`、`advanceCurrent` 改用它；`index.ts` 起根取值、`engine.ts` 推进取当前任务、`statusOf` / 门禁 / 清单按树现算                                                                                                                                  | ✓ 新增 `tests/current-task.test.ts` 6 条（DFS 叶子、父节点优先、`failed` / `blocked` 仍当前、整树完成） |
+| 3    | 起根与分解         | `index.ts`：`startRoot` 只建自由根并 `cPush.pause()` + `setPaused(true)`；`decompose` 改为「当前任务下分解」（`parentId` 缺省当前任务、别的节点拒绝、`mode` 只建阶段骨架、`mode` 与 `nodes` 不同给）；新增 `decomposeUnder` / `stageChildren` / `assertChildSpecs`；`tools.ts` 参数说明改写；`types.ts` 删 `task` 入参 | ✓ `tests/scaffold.test.ts` 12 条重写（两步流程、缺验收声明被拒、阶段继承、非当前任务被拒、待用模式）    |
+| 4    | 推进门控与停住重试 | `engine.ts`：`PushFace` 加 `status()`、`onTurnEnd` 按 `mode` 门控（缺面 / 抛错按暂停）、`runOnce` 遇 `failed` / `blocked` 停下并 `pausePush()` + 一次性提示；`index.ts` 新增 `resetStoppedCurrent`（`continue` 先置回 `pending`、重试清零、记 `advance` 日志）                                                         | ✓ `tests/engine.test.ts` 19 条（新增 5 条：暂停态、缺面、`status` 抛错、failed 停住、blocked 停住）     |
+| 5    | 命令与清单         | `commands.ts`：`switch` 文案改「下次分解」；`goal` 与清单取现算当前任务（`statusOf` / `checklist.ts` 回落游标）                                                                                                                                                                                                        | ✓ `tests/commands.test.ts` 13 条、`tests/checklist.test.ts` 11 条                                       |
+| 6    | TUI 数据面         | `runtime/status-column.ts` 新增 `siblingsExtrasOf`、删 `flowExtrasOf`；`state/types.ts` 的 `StatusExtras` 改 `todo` 块、删 `flow`；`components/StatusColumn.ts` 删 Flow 块与宿主 `todo` 渲染；`layout/title-bar.ts` / `layout/top-region.ts` 去掉 `todos` 入参                                                         | ✓ `pnpm -C TUI run check` 通过                                                                          |
+| 7    | TUI 用例           | 状态列四个用例文件改写：Todo 块断言改兄弟语义（`●` / `○` / `✓` / `✗` / `□`）、Task 块断言路径、等价性矩阵去掉宿主 `todo` 维度、折叠四级改吃兄弟快照                                                                                                                                                                    | ✓ TUI 全量 1160 条通过                                                                                  |
+
+实现期间的口径修正（计划外但属同一逻辑改动，已并入）：
+
+1. 打回路径原来不写 `currentNodeId`，新模型下会留下落后游标：改为打回时把元数据游标对齐到当前任务（`engine.ts` 打回分支）。
+2. `status` / 门禁 / 清单三处读当前节点改为「按树现算 + 整树完成时回落游标」，避免旧树与外部改写留下的游标让状态列与推进判断不一致。
 
 ## 10. 验证
 
-（实施后填写：`pnpm run check` / `build` / `test`、c-flow 与 TUI 用例数、真机确认）
+| 编号 | 范围       | 命令                                                                                                       | 结果                                                                          |
+| ---- | ---------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| 1    | c-flow     | `pnpm -C c-flow run check` / `pnpm -C c-flow run test`                                                     | ✓ 退出码 0；`pass 167` / `fail 0`（基线 148，新增 19 条）                     |
+| 2    | TUI        | `pnpm -C TUI run check` / `pnpm run test:tui`                                                              | ✓ 退出码 0；`pass 1160` / `fail 0`（与基线 1160 持平）                        |
+| 3    | 项目检查   | `pnpm run check`                                                                                           | ✓ 21 个包全部 OK                                                              |
+| 4    | 项目构建   | `pnpm run build`                                                                                           | ✓ 21 个包全部 OK                                                              |
+| 5    | 项目测试   | `pnpm run test`                                                                                            | ✓ 21 个包全部 `fail 0`（c-flow 167、TUI 1160）                                |
+| 6    | 文档       | `pnpm run check:docs`                                                                                      | ✓ 97 篇现行 Markdown / 655 个 `.ts`，0 错 0 警                                |
+| 7    | 旧口径清零 | `grep -rn 'container\|后序验收\|六块\|Flow 块' c-flow/src TUI/src c-flow/README.md TUI/README.md TUI/docs` | ✓ 无输出（`c-flow/PLAN.md` 仅在作废标注与追记里保留历史原文，符合该文件职责） |
+| 8    | 真机       | `pnpm run run:new-gen`（人工）                                                                             | 待人工确认（见第 11 节第 1 条）                                               |
+
+可运行样例（当前任务选择）：
+
+```sh
+pnpm -C c-flow exec node --experimental-transform-types --test c-flow/tests/current-task.test.ts
+```
 
 ## 11. 遗留
 
-（收尾时填写）
+1. 真机确认未做（任务 12）：需人工运行 `pnpm run run:new-gen` 逐条确认六项——`c_flow_run new` 后 `loop.state` 为 `paused` 且回合末不推进；`c_flow_decompose({ mode: "plan" })` 在根下建出三段骨架且不再能免父节点起根；状态列 Todo 块为「当前节点 + 同父兄弟」、Task 块为「根 → 当前」路径、Flow 块消失；只读阶段里 `bash` / `write` 被拒；`failed` 节点使推进停住并可经 `continue` 置回重跑；整树完成后推进停住且当前任务显示末节点完成态。
+2. `cFlow.register` 的 `build` 回调：登记签名仍保留并保存，但起根与分解都不再调用它（起根只建自由根，模式只贡献阶段表）。是否删除该字段属接口取舍，待用户裁定后另立条目。
+3. `docs/BACKLOG.md` 的关闭清理（把 §2 条目移出、在 §1 记索引行）与追踪文档移入 `docs/archived/` 属收尾步骤，待提交确认后执行。
+4. 计划外发现、未改动：`docs/BACKLOG.md` §2 首条「状态列六块审计」里的缺陷 ⑦⑧ 随 Flow 块删除而失效，需在关闭该条目时统一改写。

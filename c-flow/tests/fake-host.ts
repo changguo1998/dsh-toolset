@@ -185,6 +185,8 @@ export class FakePush {
   mode: "automatic" | "paused" = "automatic";
   /** 非 `undefined` 时 `pause` 抛这个错。 */
   throwOnPause: unknown = undefined;
+  /** 非 `undefined` 时 `status` 抛这个错。 */
+  throwOnStatus: unknown = undefined;
 
   advance(): void {
     this.advanceCount += 1;
@@ -195,6 +197,25 @@ export class FakePush {
     this.pauseCount += 1;
     this.mode = "paused";
     if (this.throwOnPause !== undefined) throw this.throwOnPause;
+  }
+
+  status(): { readonly mode: "automatic" | "paused" } {
+    if (this.throwOnStatus !== undefined) throw this.throwOnStatus;
+    return { mode: this.mode };
+  }
+}
+
+/** 假宿主 `ctx.agents` 面: 按会话 id 取活 agent（`get`）。 */
+export class FakeAgents {
+  readonly #byId = new Map<string, unknown>();
+
+  /** 登记某会话的活 agent。 */
+  bind(sessionId: string, agent: unknown): void {
+    this.#byId.set(sessionId, agent);
+  }
+
+  get(id: string): unknown {
+    return this.#byId.get(id);
   }
 }
 
@@ -634,6 +655,8 @@ export interface AppOptions {
   readonly subagents?: FakeSubagents | false;
   /** 假 workflowEngine；`false` 表示缺面。 */
   readonly workflow?: FakeWorkflow | false;
+  /** 假宿主 `agents` 面（取父 agent 的回退入口）；`false` 表示缺面。 */
+  readonly agents?: FakeAgents | false;
   /** 装配配置。 */
   readonly config?: FlowConfig;
   /** 根会话对象（缺省 `{ id: "s-root" }` 加 agent）。 */
@@ -656,6 +679,7 @@ export interface App {
   readonly command: FakeCommand | undefined;
   readonly subagents: FakeSubagents | undefined;
   readonly workflow: FakeWorkflow | undefined;
+  readonly agents: FakeAgents | undefined;
   readonly session: Record<string, unknown>;
   /** 会话 id（`s-root`）。 */
   readonly sessionId: string;
@@ -701,6 +725,8 @@ export function makeApp(options: AppOptions = {}): App {
     options.workflow === false
       ? undefined
       : (options.workflow ?? new FakeWorkflow());
+  const agents =
+    options.agents === false ? undefined : (options.agents ?? new FakeAgents());
 
   if (memory !== undefined) host.install("cMemory", memory);
   if (cascade !== undefined) host.install("cCascade", cascade);
@@ -716,6 +742,13 @@ export function makeApp(options: AppOptions = {}): App {
   const session: Record<string, unknown> = options.session ?? { id: "s-root" };
   if (options.agentOnSession !== false && session["agent"] === undefined) {
     session["agent"] = FAKE_AGENT;
+  }
+  if (agents !== undefined) {
+    agents.bind(
+      String(session["id"] ?? "s-root"),
+      session["agent"] ?? FAKE_AGENT,
+    );
+    host.install("agents", agents);
   }
 
   const disposePlugin = apply(host, options.config);
@@ -739,11 +772,33 @@ export function makeApp(options: AppOptions = {}): App {
     command,
     subagents,
     workflow,
+    agents,
     session,
     sessionId: String(session["id"] ?? "s-root"),
     dispose: disposePlugin,
     turnEnd,
   };
+}
+
+/**
+ * 起根: 经 `c_flow_run new` 建自由根（唯一建根入口, 建完即暂停推进）。
+ *
+ * 用例里建树一律走它, 再按需 `app.service.decompose(...)` 分解。
+ */
+export async function newRoot(
+  app: App,
+  goal = "总目标",
+  sessionId = app.sessionId,
+): Promise<void> {
+  await app.tool?.call("c_flow_run", { action: "new", goal }, sessionId);
+}
+
+/** 开推进: 经 `c_flow_run continue` 把推进状态切到自动（建根后默认暂停）。 */
+export async function continueFlow(
+  app: App,
+  sessionId = app.sessionId,
+): Promise<void> {
+  await app.tool?.call("c_flow_run", { action: "continue" }, sessionId);
 }
 
 /** 造一个子代理会话对象（`header.origin` 与 `delegationDepth` 都标上）。 */

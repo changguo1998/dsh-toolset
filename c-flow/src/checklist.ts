@@ -10,7 +10,7 @@
 
 import type { Warner } from "./log.ts";
 import type { FlowStore, FlowTree } from "./store.ts";
-import { preorder } from "./tree.ts";
+import { currentTaskOf, preorder } from "./tree.ts";
 import type { FlowNode } from "./types.ts";
 
 /** 清单标题里的模式口径: 无模式名时写 `free`（自由分解）。 */
@@ -44,8 +44,11 @@ export function statusMark(node: FlowNode): string {
 export function buildChecklist(tree: FlowTree): string {
   const { meta, nodes } = tree;
   const ordered = preorder(nodes, meta.rootId);
+  // 当前任务按树现算; 整树完成时回落到游标（保留末节点, 不清空）
   const current =
-    ordered.find((node) => node.id === meta.currentNodeId) ?? ordered[0];
+    currentTaskOf(nodes, meta.rootId) ??
+    ordered.find((node) => node.id === meta.currentNodeId) ??
+    ordered[0];
   const lines: string[] = [];
   lines.push(`当前任务（根 ${meta.rootId}，模式 ${modeLabel(tree)}）`);
   if (current === undefined) {

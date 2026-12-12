@@ -62,7 +62,7 @@
 | 2    | 底座乙     | c-memory / c-tool / c-spawn                                    | 1        | 3        | 四级记忆读写正确; 工具冻结与揭示成立; 常驻会话可拉起与退出                                                                                                                                |
 | 3    | 组合与执行 | c-channel / c-guide / c-constrain / c-push / c-run             | 1–2      | 5        | 两进程收发消息; 注入规则命中并去重; 静态拦截生效; 自动推进可开可停; 脚本执行、语法检查与 bash 直调拦截成立                                                                                |
 | 4    | 流程       | c-flow                                                         | 1–3      | 1        | 建树 → 推进 → 验收 → 回滚全链路走通; command 后端经 `cRun.exec` 且审批传 `never`                                                                                                          |
-| 5    | 固定模式   | c-flow-plan / c-flow-pipeline8                                 | 4        | 2        | 两模式可按参数起根; `switch` 后按新模式推进                                                                                                                                               |
+| 5    | 固定模式   | c-flow-plan / c-flow-pipeline8                                 | 4        | 2        | 两模式按「`c_flow_run new` 建根 → `c_flow_decompose` 带模式参数建骨架」两步建成; `switch` 后按新模式推进                                                                                  |
 | 6    | 工具面     | c-file / c-group                                               | 1–3      | 2        | 三个文件工具返回结构 / 位置 / 引用; 编组与回报结算成立                                                                                                                                    |
 | 7    | 业务级     | TUI / preference-analysis(骨架)                                | 1–4      | 1        | TUI 7a 最小闭环、7b 命令 / 面板、7c cache / 标题 / 用量依次通过; preference-analysis 骨架 check / build / test 通过（已通过 2026-12-07，见 `docs/archived/2026-12-07-new-gen-batch7.md`） |
 | 8    | 收尾       | 无新包                                                         | 1–7      | 主线     | 全量 check / build / test、`test-install.sh`、e2e、`check:docs` 通过; 旧包名无残留                                                                                                        |
@@ -344,12 +344,12 @@
     - 阶段列表: 每项含阶段名、顺序、只读 / 门禁与验收口径; 固定模式必填。
     - 构建回调: 接收任务与阶段声明, 返回根节点。
     - 返回: 注销函数。
-  - `decompose`: 展开任务节点。
-    - 父节点(可选): 挂载位置; 不传时按模式起根。
-    - 模式(可选): 指定固定模式; 起根时必填。
-    - 约束: 父节点与模式至少一个, 两者都不传时拒绝。
-    - 节点列表(可选): 每个节点含目标、执行规划、验收命令、验收标准与执行后端。
-    - 返回: 节点树。
+  - `decompose`: 展开当前任务节点(永不建根)。
+    - 父节点(可选): 挂载位置; 缺省取当前任务, 指向别的节点即拒绝。
+    - 模式(可选): 指定固定模式, 在当前任务下按阶段表建阶段骨架; 与节点列表二选一。
+    - 节点列表(可选): 每个节点含目标与验收方式(mechanical 带验收命令, semantic 带验收标准), 可选执行规划与执行后端。
+    - 约束: 没有任务树时直接报错(建根唯一入口是 `c_flow_run new`); 子节点继承父节点阶段, 显式阶段即整次拒绝; 验收方式取 `skipped` 或缺声明同样整次拒绝。
+    - 返回: 子节点树; 当前任务前移到第一个新子节点, 推进状态不变。
   - `status`: 查任务树与推进状态。
     - 根节点 id(可选): 指定任务树。
     - 返回: 根节点、当前节点、当前节点目标与循环状态、未完成的节点列表(`pending`)与是否全部完成(`allDone`, 批次 4 增补)、阶段记录、变更日志与暂停状态。回合末即以这份未完成清单判断是否全部完成。
@@ -449,13 +449,14 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
    - 返回: 入边(按文件分组); 传递闭包按固定层数上限展开。
 9. `c_flow_run`: 运行流程。
    - 动作: 必填, 取 new / continue / pause。
-   - 返回: 根节点与推进状态; new 只建自由根(`PACKAGES.md` 的“new 单独建根”即此), 固定模式用 `c_flow_decompose` 的模式参数起根。
+   - new 的目标(可选): 自由根的目标; 缺省取「当前任务」。
+   - 返回: 根节点与推进状态; new 是唯一建根入口(建自由根, 建完即暂停推进); continue 开启推进, 当前任务已 `failed` / `blocked` 时先置回 `pending`、重试清零再跑一次; pause 只暂停推进。
 10. `c_flow_decompose`: 展开任务节点。
-    - 父节点 id(可选): 挂载位置; 不传时按模式起根。
-    - 模式(可选): 指定固定模式; 起根时必填。
-    - 约束: 父节点与模式至少一个, 两者都不传时拒绝。
-    - 节点列表(可选): 子任务列表, 每项含目标、执行规划、验收命令、验收标准与执行后端。
-    - 返回: 子节点树。
+    - 父节点 id(可选): 挂载位置; 缺省取当前任务, 指向别的节点即拒绝。
+    - 模式(可选): 指定固定模式, 在当前任务下按阶段表建阶段骨架; 与节点列表不可同给。
+    - 节点列表(可选): 子任务列表, 每项必填目标与验收方式(mechanical 带验收命令, semantic 带验收标准), 可选执行规划与执行后端。
+    - 约束: 没有任务树时直接报错(先 `c_flow_run new` 建根); 子节点继承父节点阶段, 显式声明阶段即整次拒绝; 验收方式取 `skipped` 或缺声明同样整次拒绝。
+    - 返回: 子节点树; 当前任务前移到第一个新子节点, 推进状态不变。
 11. `c_flow_status`: 查任务树与推进状态。
     - 根节点 id(可选): 指定任务树。
     - 返回: 任务树、推进状态、阶段记录与变更日志。
@@ -500,7 +501,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 3. `guide`: `list`; 只读列出规则。
 4. `push`: `on` / `off`; 对应 `cPush.advance` / `cPush.pause`。
 5. `flow`: `rollback <nodeId>`; 须由用户下指令触发。
-6. `switch`: `<mode>`(`plan` / `pipeline8`); 切换到指定流程。
+6. `switch`: `<mode>`(`plan` / `pipeline8`); 切换流程, 只记「下次分解的缺省模式」。
 7. `task`: 无参数; 只读任务树与推进状态。
 8. `goal` / `loop`: 只读视图; `goal` 显示当前节点目标, `loop` 显示当前节点循环状态; 参数同 `task`, 不做循环开关。
 9. `preference`: `list`; `accept <id>`; `delete <id>`; 本分支暂缓, 不注册。
@@ -811,19 +812,19 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 宿主包装: 无
   - slash 命令: `flow` 回滚 / `switch` 切换流程 / `task` 任务树 / `goal` / `loop` 只读视图
 - 落地要点:
-  1. 任务树模型: 每个节点带目标、执行规划、验收命令、验收标准与执行后端; 执行后端分 command / subagent / workflow — command 经 `cRun.exec` 执行, 与验收命令同一条链, 审批传 `never`; subagent 用宿主 `ctx.subagents.startActivation`; workflow 用宿主 `ctx.workflowEngine.start`(`parent` 必填、须等 `result` 再 `dispose`); 本批后两类只做到「拉起并等结束」, 不做预算与模型参数(批次 4 决策 8); 缺面回明确失败并把节点标 `blocked`, 运行失败记 `failed`(决策 9)。节点另有 `container` 标记(缺省假): 为真表示「要等子节点全部 `done` 之后才进入待验收」; 推进按后序验收 —— 只有「自身待验收且子节点全部 `done`」的节点才被验收(批次 5 定稿)。分解可由模型自由给, 也可经固定模式起根。
-  2. 推进时机: 本包不登记 c-push 的判定回调, 自己经 `cCascade.subscribe("turn/end", "notify", …)` 拿时机; c-push 是心跳, 只负责不让会话停下(批次 4 决策 20、21)。每次回合末只推进一个节点, 同一会话同时只跑一个推进任务(`inFlight` 标记), 卸载与回滚时中止。
-  3. 任务清单: 由任务树机械生成, 只取当前节点的目标与执行规划条目(不下发完整任务树, 批次 5 后续小修), 不经模型; 每次推进后写 `cMemory.memorize("c-flow", 清单)` 动态保持位, 每步在场、压缩后重注。整树进度由 `cFlow.status` 的未完成清单承担; 进入节点与打回原因这类一次性提示经 `cGuide.register` 投递。
-  4. 验收循环: 回合末刷新清单后对当前节点执行验收 — 机械命令经 `cRun.exec({ approval: "never" })`, 需要语义判断的节点用一次性子代理验收; 通过则写阶段记录、当前节点前移、刷新清单; 不通过则打回(重试计数 +1、写阶段记录、经 c-guide 投递失败原因, 清单保持原样重做), 重试达上限(缺省 8)置 `failed` 并调 `cPush.pause()` 停住; 节点未声明验收命令时视为通过并记一条 `skipped`(批次 4 决策 5、23)。全部完成判定与 `status` 面同源: 未完成清单(状态非 `done` 的节点)为空即整树完成, 此时刷新一次清单并调 `cPush.pause()` 停掉推进循环。
+  1. 任务树模型: 每个节点带目标、执行规划、验收命令、验收标准与执行后端; 执行后端分 command / subagent / workflow — command 经 `cRun.exec` 执行, 与验收命令同一条链, 审批传 `never`; subagent 用宿主 `ctx.subagents.startActivation`; workflow 用宿主 `ctx.workflowEngine.start`(`parent` 必填、须等 `result` 再 `dispose`); 本批后两类只做到「拉起并等结束」, 不做预算与模型参数(批次 4 决策 8); 缺面回明确失败并把节点标 `blocked`, 运行失败记 `failed`(决策 9)。验收次序只看有无子节点: 有子节点就要等子节点全部 `done` 之后才可验收。当前任务 = 先序 DFS 的第一个「状态非 `done` 且(无子节点或子节点全部 `done`)」的节点, 即第一个未完成叶子; 子节点全部 `done` 的父节点优先于其后的兄弟; `failed` / `blocked` 仍是当前任务(用户 2026-12-13 裁定)。建根只有 `c_flow_run new` 一个入口(自由根), 固定模式的骨架由 `c_flow_decompose` 在当前任务下按阶段表建。
+  2. 推进时机: 本包不登记 c-push 的判定回调, 自己经 `cCascade.subscribe("turn/end", "notify", …)` 拿时机; c-push 是心跳, 只负责不让会话停下(批次 4 决策 20、21)。回合末先看推进门控: `cPush.status().mode === "paused"` 或 cPush 缺面时不推进(缺面按暂停处理)。每次回合末只推进一个节点, 同一会话同时只跑一个推进任务(`inFlight` 标记), 卸载与回滚时中止。
+  3. 任务清单: 由任务树机械生成, 只写当前任务一段(当前节点的目标与执行规划条目, 不下发完整任务树, 批次 5 后续小修), 不经模型; 每次推进后写 `cMemory.memorize("c-flow", 清单)` 动态保持位, 每步在场、压缩后重注。整树进度由 `cFlow.status` 的未完成清单承担; 进入节点与打回原因这类一次性提示经 `cGuide.register` 投递。
+  4. 验收循环: 回合末刷新清单后对当前节点执行验收 — 机械命令经 `cRun.exec({ approval: "never" })`, 需要语义判断的节点用一次性子代理验收; 通过则写阶段记录、当前节点前移、刷新清单; 不通过则打回(重试计数 +1、写阶段记录、经 c-guide 投递失败原因, 清单保持原样重做), 重试达上限(缺省 8)置 `failed` 并调 `cPush.pause()` 停住; 验收方式为 `skipped` 的节点视为通过并记一条 `skipped`(分解时缺声明已整次拒绝, 批次 4 决策 5、23)。全部完成判定与 `status` 面同源: 未完成清单(状态非 `done` 的节点)为空即整树完成, 此时刷新一次清单并调 `cPush.pause()` 停掉推进循环。当前任务已是 `failed` / `blocked` 时回合末不再重跑: 自动推进停下并调 `cPush.pause()`, 经 c-guide 给一次性提示(可分解它或用 `continue` 重跑一次), 不改节点状态与重试计数。
   5. 变更日志逐步记录(改了哪些节点与字段), 回滚 = 删目标节点之后的节点、把目标节点置回未验收、追加一条 `rollback` 记录, 不可逆, 只由用户下指令触发(决策 18)。
   6. 存续经 cMemory 的 S 级(会话级), 细分到每条一条: `flow-meta` / `meta`、`flow-node` / `node/<id>`、`flow-stage` / `stage/<序号>`、`flow-log` / `log/<序号>`; 重启后按会话恢复; 跨会话共享任务树不在本期(决策 1、2)。
   7. 服务面: `register`(固定模式注册) / `decompose` / `status` / `select`(多候选仲裁, 无参数时返回候选清单); 接口见 5.0.1。
-  8. 命令面: `flow`(回滚, 须用户下指令) / `switch`(切换流程, 只记下次起根用哪个模式) / `task`(只读任务树) / `goal` / `loop`(只读视图: 当前节点目标 / 循环状态); 数据取 `status`, 不做开关; 命令树见 5.0.3。
-  9. 与 c-push: 本包逻辑上包含 c-push, c-push 是节点内部的操作-检查循环; 本包经其服务面驱动, `c_flow_run` 的 continue / pause 分别调 `cPush.advance` / `cPush.pause`; 用户也可经 `push` 命令直接暂停。
+  8. 命令面: `flow`(回滚, 须用户下指令) / `switch`(切换流程, 只记「下次分解的缺省模式」) / `task`(只读任务树) / `goal` / `loop`(只读视图: 当前节点目标 / 循环状态); 数据取 `status`, 不做开关; 命令树见 5.0.3。
+  9. 与 c-push: 本包逻辑上包含 c-push, c-push 是节点内部的操作-检查循环; 本包经其服务面驱动, `c_flow_run` 的 continue / pause 分别调 `cPush.advance` / `cPush.pause`; 回合末是否推进以 `cPush.status().mode` 为准; 用户也可经 `push` 命令直接暂停。
   10. 阶段拦截: 本包直接向 cBoundary 注册「工具执行前」判别, 回调按当前阶段判定; 只读阶段拦内置写类工具名单并整体拦 `bash` 与 `c_run`(不做命令解析), 返回 `deny`; 不经过 c-constrain, 也不按阶段反复登记。
   11. 不决定执行者: 本包只定任务是什么; 多智仆的拉起、编组与投递归 c-group, 执行者由上下文或其他包安排。
   12. 宿主 goal 与 todo 在测试 profile 里停挂, 由本包承担同等能力; 在用 profile 的停挂留到切换时。
-  13. 起根与阶段骨架(批次 5 定稿): 模式声明了阶段表且未提供 `build` 时, 起根一次建成「根 + 每阶段一个子节点」—— 根记录最终任务目标(`container` 为真、按语义子代理核验最终目标), 阶段子节点为 `root/aN`(`container` 为真、按语义子代理按阶段 `accept` 文本核验, 目标取 `任务 / 阶段名`, 带阶段属性); 阶段子节点的同父顺序按阶段 `order` 升序; 起根只写一条 `create` 变更日志。模式提供了 `build` 时沿用其返回值, 不自动生成阶段节点。
+  13. 建根与阶段骨架(用户 2026-12-13 裁定): 分两步 —— 先 `c_flow_run new` 建自由根(根记录最终任务目标, 建完即暂停推进, 写一条 `create` 变更日志), 再 `c_flow_decompose({ mode })` 在当前任务(此时即根)下按模式阶段表建「每阶段一个子节点」(写一条 `expand` 变更日志)。阶段子节点目标取「父目标 / 阶段名」, 按语义验收(验收标准取该阶段 `accept` 文本, 为空取阶段名), 带阶段属性, 同父顺序按阶段 `order` 升序。`switch <mode>` 只记「下次分解的缺省模式」: 不给 `parentId` 也不给 `mode` 时按它分解。分解只针对当前任务, 不改推进状态, 建完当前任务前移到第一个新子节点。
 - 依赖: c-push、c-cascade、c-guide、c-run、c-memory、c-boundary; c-tool / c-command 的登记面; 宿主 `subagents` / `workflowEngine`(可选, 缺面 fail-closed)。
 - 参考: 现状 `task-engine`(树与推进)、`flow-track`(流程定义与回滚)、`plan-mode`(阶段与门禁)、`flow-arbiter`(流程仲裁)、`goal-contract`(完成条件)。
 - 完成判据: 建树后能推进到节点验收; 验收失败打回并重做, 达上限停住; command 后端经 `cRun.exec` 且不弹审批; 回滚可回到任一节点; 重启后按会话恢复任务树; 阶段记录与变更日志可查; 任务清单在保持位里随推进刷新; 心跳注入后回合末自动推进; `goal` / `loop` 只读且与 `status` 一致。
@@ -837,12 +838,12 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 宿主包装: 无
   - slash 命令: 无
 - 落地要点:
-  1. 模式本体写成声明(规划 / 执行 / 验收三段, 模式名 `plan`), 结构见 `cFlow.register` 的参数说明: 只给 `stages`(每段含名称、顺序、只读属性与 `accept` 验收口径)与 `description`, 不提供 `build`; 阶段节点由 c-flow 起根时生成(5.15 第 13 条)。
-  2. 经 `cFlow.register` 注册, 入口经 `c_flow_decompose` 的模式参数选定。
+  1. 模式本体写成声明(规划 / 执行 / 验收三段, 模式名 `plan`), 结构见 `cFlow.register` 的参数说明: 只给 `stages`(每段含名称、顺序、只读属性与 `accept` 验收口径)与 `description`, 不提供 `build`; 带 `mode` 分解时由 c-flow 在当前任务下生成阶段节点(5.15 第 13 条)。
+  2. 经 `cFlow.register` 注册; 入口两步: `c_flow_run new` 建根, 再 `c_flow_decompose({ mode: "plan" })` 在当前任务下建三段骨架。
   3. 不承担推进与验收; 阶段属性(只读 / 门禁 / 验收口径)由 c-flow 定义并执行。
 - 依赖: c-flow。
 - 参考: 现状 `plan-mode`(三段流程定义与只读切换)。
-- 完成判据: 指定模式后建出「根 + 三段子节点」的骨架; 不指定模式时不受影响。
+- 完成判据: 经 `new` 与带 `mode` 的分解两步建出「根 + 三段子节点」的骨架; 不指定模式时不受影响。
 
 ### 5.17 c-flow-pipeline8(八段模式)
 
@@ -853,12 +854,12 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 宿主包装: 无
   - slash 命令: 无
 - 落地要点:
-  1. 模式本体写成声明(目标 / 调研 / 决策 / 规划 / 任务 / 执行 / 验收 / 收尾八段, 模式名 `pipeline8`), 结构见 `cFlow.register` 的参数说明: 只给 `stages`(含只读属性与 `accept` 口径)与 `description`, 不提供 `build`; 阶段节点由 c-flow 起根时生成(5.15 第 13 条)。
-  2. 注册与入口同三段模式; 两模式互不干扰, 同一会话可切换。
+  1. 模式本体写成声明(目标 / 调研 / 决策 / 规划 / 任务 / 执行 / 验收 / 收尾八段, 模式名 `pipeline8`), 结构见 `cFlow.register` 的参数说明: 只给 `stages`(含只读属性与 `accept` 口径)与 `description`, 不提供 `build`; 带 `mode` 分解时由 c-flow 在当前任务下生成阶段节点(5.15 第 13 条)。
+  2. 注册与入口同三段模式(先 `new` 建根, 再带 `mode: "pipeline8"` 分解); 两模式互不干扰, 同一会话可切换。
   3. 阶段属性(只读 / 门禁 / 验收口径)由 c-flow 定义并执行; 本包只注册模式声明。
 - 依赖: c-flow。
 - 参考: 现状 `flow-track`(八阶段定义)。
-- 完成判据: 指定模式后建出「根 + 八段子节点」的骨架; `switch` 切换后按新模式推进。
+- 完成判据: 经 `new` 与带 `mode` 的分解两步建出「根 + 八段子节点」的骨架; `switch` 后再分解改用新模式建骨架。
 
 ### 5.18 c-group(编排合作)
 

@@ -61,7 +61,7 @@ export function logKey(seq: number): string {
 /** 树元数据键（分类 `flow-meta`）。 */
 export const META_KEY = "meta";
 
-/** 待用模式键（`switch` 记下的下次起根模式, 分类 `flow-meta`）。 */
+/** 待用模式键（`switch` 记下的下次分解缺省模式, 分类 `flow-meta`）。 */
 export const PENDING_MODE_KEY = "pending-mode";
 
 /** 四个存续分类。 */

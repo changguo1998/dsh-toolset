@@ -95,7 +95,7 @@ export interface FlowCommandApi {
   status(sessionId: string): Promise<FlowStatus>;
   /** 回滚到指定节点。 */
   rollback(nodeId: string, sessionId: string): Promise<FlowStatus>;
-  /** 记「下次起根用哪个模式」。 */
+  /** 记「下次分解的缺省模式」。 */
   switchMode(
     mode: string,
     sessionId: string,
@@ -253,7 +253,7 @@ export function buildCommandSpecs(
     },
     {
       name: SWITCH_COMMAND,
-      description: "切换流程（只记下次起根用哪个模式, 不动当前树）",
+      description: "切换流程（只记下次分解的缺省模式, 不动当前树）",
       params: [
         {
           name: "mode",
@@ -271,8 +271,8 @@ export function buildCommandSpecs(
           }
           const outcome = await api.switchMode(mode, sessionId);
           return {
-            text: `下次起根使用模式 ${outcome.mode}（当前树不变）`,
-            json: { mode: outcome.mode, applied: "next-root" },
+            text: `下次分解使用模式 ${outcome.mode}（当前树不变）`,
+            json: { mode: outcome.mode, applied: "next-decompose" },
           };
         }),
     },

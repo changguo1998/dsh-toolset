@@ -5,7 +5,8 @@
  *   串行标记后跑一次推进 —— 刷新清单 → 执行后端 → 验收 → 写阶段记录与变更日志 → 节点状态与
  *   当前节点 → 刷新清单; 打回按 `maxRetries` 比较, 达上限与执行后端运行失败两条终态各自
  *   `cPush.pause()` 停住; 可选面缺失标 `blocked` 且不推进。
- * 边界: 不接管 c-push 的推进状态（只调 `advance` / `pause`, `c-flow/PLAN.md` 第 7.4 节）;
+ * 边界: 不接管 c-push 的推进状态（只调 `advance` / `pause` / `status`, `c-flow/PLAN.md`
+ *   第 7.4 节）;
  *   不判活干得对不对（验收在 `c-flow/src/accept.ts`）; 不缓存任务树（每次现读）。
  * 中止: 卸载与 `flow rollback` 置中止位, 每次写节点与元数据前检查一次
  *   （`c-flow/DESIGN.md` 第 3.3 节）。
@@ -16,16 +17,14 @@ import type { AcceptDeps, AcceptOutcome } from "./accept.ts";
 import { refreshChecklist } from "./checklist.ts";
 import type { RunFace } from "./executor.ts";
 import { runBackend } from "./executor.ts";
-import type { HostFaces } from "./hosts.ts";
-import { isSubagentSession, readParent, sessionIdOf } from "./hosts.ts";
+import type { AgentsRegistryFace, HostFaces } from "./hosts.ts";
+import { isSubagentSession, resolveParent, sessionIdOf } from "./hosts.ts";
 import type { Warner } from "./log.ts";
 import type { FlowStore, FlowTree } from "./store.ts";
 import {
   advanceCurrent,
+  currentTaskOf,
   findNode,
-  isAcceptable,
-  isTreeComplete,
-  nextAcceptableAfter,
   rootNode,
   withRetries,
   withStatus,
@@ -40,12 +39,14 @@ import type {
   ResolvedFlowConfig,
 } from "./types.ts";
 
-/** `cPush` 的结构面（只取 `advance` / `pause`; 与 `CPush` 结构兼容）。 */
+/** `cPush` 的结构面（只取 `advance` / `pause` / `status`; 与 `CPush` 结构兼容）。 */
 export interface PushFace {
   /** 开启自动推进。 */
   advance(): void;
   /** 暂停自动推进。 */
   pause(): void;
+  /** 只读快照（本包只读 `mode`）。 */
+  status(): { readonly mode: "paused" | "automatic" };
 }
 
 /** `cGuide` 的结构面（只取 `register`; 与 `CGuide` 结构兼容）。 */
@@ -73,6 +74,8 @@ export interface EngineDeps {
   readonly getRun: () => RunFace | undefined;
   /** 两个宿主可选面。 */
   readonly getHosts: () => HostFaces;
+  /** 宿主 `ctx.agents` 面（`turn/end` 实参不带 `agent` 时取父 agent 的回退入口; 缺省视为缺面）。 */
+  readonly getAgents?: (() => AgentsRegistryFace | undefined) | undefined;
   /** `cPush` 面。 */
   readonly getPush: () => PushFace | undefined;
   /** `cGuide` 面。 */
@@ -118,6 +121,8 @@ export interface FlowEngine {
   setMessage(message: string): void;
   /** 置中止位（卸载与回滚）。 */
   abort(reason: string): void;
+  /** 清中止位（回滚后由 `continue` 调用, 恢复回合末推进）。 */
+  clearAbort(): void;
   /** 复位中止位与易失状态（重新 `apply` 后恒为未中止）。 */
   reset(): void;
   /** 收一次 `turn/end` 实参并按需起推进任务（不排队、不合并）。 */
@@ -382,14 +387,15 @@ export function createEngine(deps: EngineDeps): FlowEngine {
 
     if (outcome.kind === "blocked") {
       const nodeBlocked = withStatus(node, "blocked");
+      // 停住原因同时进变更日志: 状态行会被后续回合覆盖, 事后按日志回溯
       const log = changeLog(
         logSeq,
         at,
         "advance",
         node.id,
-        ["status"],
+        ["status", "blockedReason"],
         `status=${node.status}`,
-        "status=blocked",
+        `status=blocked,reason=${outcome.reason}`,
       );
       const persisted = await persist(
         store,
@@ -433,13 +439,15 @@ export function createEngine(deps: EngineDeps): FlowEngine {
       `retries=${node.retries},status=${node.status}`,
       `retries=${nextRetries},status=${nodeAfter.status}`,
     );
+    // 打回不动当前任务, 但把游标对齐到它（旧树或外部改写后游标可能落后）
+    const metaRetry: FlowMeta = { ...metaWithCursor, currentNodeId: node.id };
     const persisted = await persist(
       store,
       sessionId,
       { ...record, result: "failed" },
       log,
       [nodeAfter],
-      metaWithCursor,
+      metaRetry,
     );
     retries = nextRetries;
     if (persisted === "aborted") {
@@ -447,7 +455,7 @@ export function createEngine(deps: EngineDeps): FlowEngine {
     }
     await refreshChecklist(
       store,
-      { meta: metaWithCursor, nodes: replaceNode(tree.nodes, nodeAfter) },
+      { meta: metaRetry, nodes: replaceNode(tree.nodes, nodeAfter) },
       warner,
     );
     if (reachedLimit) {
@@ -492,29 +500,24 @@ export function createEngine(deps: EngineDeps): FlowEngine {
         message = "任务树没有节点，推进跳过";
         return { kind: "skipped", reason: "树为空" };
       }
-      let current = found;
-      if (!isAcceptable(current, tree.nodes)) {
-        // 后序验收: 不可验收的节点（非 pending, 或容器还等子节点）先跳过, 取下一个可验收节点
-        const next = nextAcceptableAfter(
-          tree.nodes,
-          tree.meta.rootId,
-          tree.meta.currentNodeId,
-        );
-        if (next === undefined) {
-          const complete = isTreeComplete(tree.nodes, tree.meta.rootId);
-          message = complete
-            ? "没有待验收的节点，整树推进完成"
-            : "没有可验收的节点（剩余节点在等子节点完成或已停住），推进暂停";
-          // 全部完成即停掉推进循环（同上一处口径）
-          pausePush();
-          return {
-            kind: "skipped",
-            reason: complete ? "整树推进完成" : "没有可验收的节点",
-          };
-        }
-        current = next;
+      // 当前任务按树现算（后序第一个未完成叶子）: 元数据里的 currentNodeId 只记上次位置
+      const current = currentTaskOf(tree.nodes, tree.meta.rootId);
+      if (current === undefined) {
+        message = "没有待验收的节点，整树推进完成";
+        // 全部完成即停掉推进循环（同上一处口径）
+        pausePush();
+        return { kind: "skipped", reason: "整树推进完成" };
       }
       retries = current.retries;
+      // 停住的当前任务不再自动推进: 等用户指令或模型先分解它（裁定第 13 条）
+      if (current.status === "failed" || current.status === "blocked") {
+        message = `当前任务 ${current.id} 已 ${current.status}，推进停住`;
+        deliverNote(
+          `当前任务 ${current.id}（${stageNameOf(current)}）状态为 ${current.status}，推进已停住。\n可以把它分解成子任务（c_flow_decompose），或用 c_flow_run continue 让它重跑一次。`,
+        );
+        pausePush();
+        return { kind: "skipped", reason: `当前任务已 ${current.status}` };
+      }
 
       // 执行后端
       const exec = await runBackend(current, {
@@ -618,6 +621,10 @@ export function createEngine(deps: EngineDeps): FlowEngine {
       aborted = true;
       abortReason = reason;
     },
+    clearAbort: (): void => {
+      aborted = false;
+      abortReason = "";
+    },
     reset: (): void => {
       aborted = false;
       abortReason = "";
@@ -657,6 +664,26 @@ export function createEngine(deps: EngineDeps): FlowEngine {
         message = "推进任务正在跑，本次回合末跳过";
         return;
       }
+      // 推进状态归 c-push: 暂停态下心跳与回合末都不推进（裁定第 12 条）;
+      // 面缺失按暂停处理（fail-closed）
+      const push = deps.getPush();
+      if (push === undefined) {
+        message = "cPush 不可用，按暂停处理，本次回合末不推进";
+        return;
+      }
+      try {
+        if (push.status().mode === "paused") {
+          message = "推进已暂停，本次回合末不推进";
+          return;
+        }
+      } catch (error) {
+        warner.warnOnce(
+          "cPush-status",
+          `cPush.status 调用失败（按暂停处理）: ${String(error)}`,
+        );
+        message = "取不到推进状态，按暂停处理，本次回合末不推进";
+        return;
+      }
       if (deps.getStore() === undefined) {
         warner.warnOnce(
           "cMemory-missing",
@@ -665,7 +692,7 @@ export function createEngine(deps: EngineDeps): FlowEngine {
         message = "cMemory 不可用，本次跳过";
         return;
       }
-      const parent = readParent(session);
+      const parent = resolveParent(session, sessionId, deps.getAgents?.());
       void runOnce(sessionId, parent).catch((error: unknown) => {
         warner.warnOnce(
           "advance-throw",

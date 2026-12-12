@@ -82,15 +82,14 @@ function sampleTree(): {
   };
 }
 
-test("只拼当前任务: 当前节点 + 执行规划编号", () => {
+test("只拼当前任务: 先序第一个未完成叶子 + 执行规划编号", () => {
   const text = buildChecklist(sampleTree());
   const lines = text.split("\n");
   assert.equal(lines[0], "当前任务（根 root，模式 free）");
-  assert.equal(lines[1], "当前节点 root（阶段 plan）: 把流程包实现完");
+  assert.equal(lines[1], "当前节点 root/a1: 实现存续层");
   assert.equal(lines[2], "执行规划:");
-  assert.equal(lines[3], "  1. 读完三份文档");
-  assert.equal(lines[4], "  2. 实现推进与验收");
-  assert.equal(lines.length, 5);
+  assert.equal(lines[3], "  1. 写 store.ts");
+  assert.equal(lines.length, 4);
   assert.ok(!text.includes("未完成节点"));
 });
 
@@ -108,11 +107,14 @@ test("记号取值: ○ 未验收 / △ 打回中 / ✗ 失败 / □ 阻塞 / �
   assert.equal(statusMark({ ...CHILD, status: "done" }), "✓");
 });
 
-test("当前节点前移后清单只换当前任务", () => {
+test("当前任务按树现算: 前一个叶子通过后清单换成下一个未完成节点", () => {
   const tree = sampleTree();
-  const moved: FlowMeta = { ...tree.meta, currentNodeId: "root/a1" };
-  const text = buildChecklist({ meta: moved, nodes: tree.nodes });
-  assert.equal(text.split("\n")[1], "当前节点 root/a1: 实现存续层");
+  const nodes = tree.nodes.map((node) =>
+    node.id === "root/a1" ? { ...node, status: "done" as const } : node,
+  );
+  // 游标还停在 root, 清单仍按树算出的当前任务写
+  const text = buildChecklist({ meta: tree.meta, nodes });
+  assert.equal(text.split("\n")[1], "当前节点 root/a2: 实现工具面");
   assert.ok(text.includes("  1. 写 store.ts"));
   assert.ok(!text.includes("把流程包实现完"));
 });

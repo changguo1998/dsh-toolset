@@ -79,7 +79,7 @@ export const RUN_PARAMETERS: Record<string, unknown> = Object.freeze({
       type: "string",
       enum: [...FLOW_RUN_ACTIONS],
       description:
-        "new 只建自由根 / continue 开启自动推进 / pause 暂停自动推进",
+        "new 建根（唯一建根入口, 建完即暂停推进）/ continue 开启自动推进（当前任务已停住时先置回 pending 重跑）/ pause 暂停自动推进",
     },
     goal: {
       type: "string",
@@ -96,20 +96,17 @@ export const DECOMPOSE_PARAMETERS: Record<string, unknown> = Object.freeze({
   properties: {
     parentId: {
       type: "string",
-      description: "父节点 id; 不给即按模式起根",
+      description: "父节点 id（可选）; 缺省即当前任务, 给别的节点会被拒绝",
     },
     mode: {
       type: "string",
-      description: "固定模式名; 起根时必填（父节点与模式至少给一个）",
-    },
-    task: {
-      type: "string",
-      description: "起根时的任务描述（传给模式构建回调）",
+      description:
+        "固定模式名; 给了即在当前任务下按阶段表建阶段骨架，不与 nodes 同给",
     },
     nodes: {
       type: "array",
       description:
-        "子任务列表; 每项含 goal / plan / acceptCommand / acceptCriteria / acceptKind / backend",
+        "子任务列表; 每项必填 goal 与 acceptKind（mechanical 带 acceptCommand, semantic 带 acceptCriteria），可选 plan / backend",
       items: { type: "object" },
     },
   },
@@ -221,9 +218,10 @@ export function buildToolSpecs(api: FlowToolApi): readonly {
     {
       name: RUN_TOOL,
       description: [
-        "运行流程：new 建自由根、continue 开启自动推进、pause 暂停自动推进。",
-        "回执直接给出根节点、当前节点与循环状态；new 只建自由根,",
-        "固定模式起根请用 c_flow_decompose 的 mode 参数。",
+        "运行流程：new 建自由根（唯一建根入口, 建完即暂停推进）、",
+        "continue 开启自动推进（当前任务已停住时先置回待验收并重跑一次）、",
+        "pause 暂停自动推进。回执给出根节点、当前节点与循环状态；",
+        "固定模式分两步: 先 new 建根, 再用 c_flow_decompose 的 mode 参数在当前节点下建阶段骨架。",
       ].join(""),
       shortDescription: "运行流程（new / continue / pause）",
       parameters: RUN_PARAMETERS,
@@ -237,10 +235,13 @@ export function buildToolSpecs(api: FlowToolApi): readonly {
     {
       name: DECOMPOSE_TOOL,
       description: [
-        "展开任务节点：给父节点 id 即在其下挂子节点，给模式即按模式起根。",
-        "父节点与模式至少给一个，两者都不给即拒绝。回执给出新建的节点与父节点 id。",
+        "分解当前任务：把它变成父节点, 在其下挂子任务或按阶段表建骨架。",
+        "parentId 可省（缺省即当前任务, 给别的节点即拒绝）;",
+        "给 mode 按模式阶段表建骨架, 给 nodes 按子任务列表建子节点, 两者不可同给。",
+        "每个子任务必须显式声明验收（mechanical 带 acceptCommand, 或 semantic 带 acceptCriteria）, " +
+          "否则整次拒绝; 子节点继承父节点的阶段。回执给出新建节点与父节点 id。",
       ].join(""),
-      shortDescription: "展开任务节点（起根或挂子节点）",
+      shortDescription: "分解当前任务（挂子任务或建阶段骨架）",
       parameters: DECOMPOSE_PARAMETERS,
       source: "c-flow",
       execute: async (input, context) =>
@@ -249,8 +250,8 @@ export function buildToolSpecs(api: FlowToolApi): readonly {
     {
       name: STATUS_TOOL,
       description: [
-        "查任务树与推进状态：返回任务树、循环状态、阶段记录与变更日志四段。",
-        "只读，不改任何存续键。",
+        "查任务树与推进状态：返回任务树（先序）、循环状态、阶段记录与变更日志四段。",
+        "当前任务以保持位清单（c-flow）为准, 这四段不含当前节点 id。只读，不改任何存续键。",
       ].join(""),
       shortDescription: "查任务树与推进状态（只读）",
       parameters: STATUS_PARAMETERS,

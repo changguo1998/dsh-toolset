@@ -1,9 +1,9 @@
 /**
  * c-flow 树操作用例: 建根、展开（同父顺序）、先序 / 后序、未完成列表、后继集合与当前节点前移。
  *
- * 覆盖: `buildNode` 的 id、缺省验收方式与容器字段, `preorder` / `postorder` / `unfinished`
- *   的遍历, `isAcceptable` 与 `nextAcceptableAfter` 的后序验收序列（含容器父节点、空树与
- *   单节点）、`successorsOf` 的回滚范围、`advanceCurrent` 与 `isTreeComplete` 的终态,
+ * 覆盖: `buildNode` 的 id、缺省验收方式与后端, `preorder` / `postorder` / `unfinished`
+ *   的遍历, `currentTaskOf` 的当前任务选择（含父节点待验收优先、停住的节点仍算当前）、
+ *   `successorsOf` 的回滚范围、`advanceCurrent` 与 `isTreeComplete` 的终态,
  *   以及节点声明校验。
  */
 
@@ -15,11 +15,10 @@ import {
   assertNodeSpec,
   buildNode,
   childrenOf,
+  currentTaskOf,
   findNode,
-  isAcceptable,
   isTreeComplete,
   maxChildOrder,
-  nextAcceptableAfter,
   postorder,
   preorder,
   resolveAcceptKind,
@@ -150,108 +149,108 @@ test("未完成列表: 状态非 done 的节点按先序", () => {
     preorder(after, meta.rootId).map((node) => node.id),
     ["root", "root/a1", "root/a1/b1", "root/a2"],
   );
-  // root/a1 已通过, 后序下一个可验收节点是它的子节点 root/a1/b1
-  const pending = nextAcceptableAfter(after, meta.rootId, "root");
-  assert.equal(pending?.id, "root/a1/b1");
+  // root/a1 已通过, 它下面的孙节点成为当前任务
+  assert.equal(currentTaskOf(after, meta.rootId)?.id, "root/a1/b1");
 });
 
-test("当前节点前移序列（后序）: 孙一 → 子一 → 子二 → 根 → 取不到即完成", () => {
+test("当前任务选择: 取第一个未完成叶子, 父节点待验收时优先于后面的兄弟", () => {
   const { nodes, meta } = sampleTree();
   // 后序是 root/a1/b1, root/a1, root/a2, root
+  assert.equal(currentTaskOf(nodes, meta.rootId)?.id, "root/a1/b1");
+  const markDone = (
+    list: readonly FlowNode[],
+    id: string,
+  ): readonly FlowNode[] =>
+    list.map((node) => (node.id === id ? withStatus(node, "done") : node));
+  // 孙一 done 后子一进入待验收（子节点全 done）, 排在子二之前
+  const grandDone = markDone(nodes, "root/a1/b1");
+  assert.equal(currentTaskOf(grandDone, meta.rootId)?.id, "root/a1");
+  // 子一 done 后轮到子二
+  const firstDone = markDone(grandDone, "root/a1");
+  assert.equal(currentTaskOf(firstDone, meta.rootId)?.id, "root/a2");
+  // 子二 done 后根进入待验收
+  const secondDone = markDone(firstDone, "root/a2");
+  assert.equal(currentTaskOf(secondDone, meta.rootId)?.id, "root");
+  // 全部 done: 没有当前任务
   assert.equal(
-    nextAcceptableAfter(nodes, meta.rootId, "root")?.id,
-    "root/a1/b1",
+    currentTaskOf(markDone(secondDone, "root"), meta.rootId),
+    undefined,
   );
-  assert.equal(
-    nextAcceptableAfter(nodes, meta.rootId, "root/a1/b1")?.id,
-    "root/a1",
-  );
-  assert.equal(
-    nextAcceptableAfter(nodes, meta.rootId, "root/a1")?.id,
-    "root/a2",
-  );
-  assert.equal(nextAcceptableAfter(nodes, meta.rootId, "root/a2")?.id, "root");
+});
 
-  let current = meta;
+test("当前节点前移: 取新的当前任务, 整树完成时保留末值", () => {
+  const { nodes, meta } = sampleTree();
   const allDone = nodes.map((node) => withStatus(node, "done"));
-  assert.equal(
-    advanceCurrent(current, allDone).currentNodeId,
-    meta.currentNodeId,
-  );
-  const firstDone = nodes.map((node) =>
-    node.id === "root" ? withStatus(node, "done") : node,
-  );
-  current = advanceCurrent(current, firstDone);
-  // 根已通过, 后序首个可验收节点是孙节点（子节点先于父节点）
-  assert.equal(current.currentNodeId, "root/a1/b1");
+  assert.equal(advanceCurrent(meta, allDone).currentNodeId, meta.currentNodeId);
   const grandDone = nodes.map((node) =>
-    node.id === "root" || node.id === "root/a1/b1"
-      ? withStatus(node, "done")
-      : node,
+    node.id === "root/a1/b1" ? withStatus(node, "done") : node,
   );
-  assert.equal(advanceCurrent(current, grandDone).currentNodeId, "root/a1");
+  // 叶子通过后当前任务前移到它的父节点（待验收父节点优先）
+  assert.equal(advanceCurrent(meta, grandDone).currentNodeId, "root/a1");
+  const firstDone = grandDone.map((node) =>
+    node.id === "root/a1" ? withStatus(node, "done") : node,
+  );
+  assert.equal(advanceCurrent(meta, firstDone).currentNodeId, "root/a2");
   assert.equal(isTreeComplete(allDone, meta.rootId), true);
   assert.equal(isTreeComplete(nodes, meta.rootId), false);
 });
 
-test("后序验收: 容器父节点要等子节点全部 done 之后才可验收", () => {
-  // 根与 root/a1 是容器, root/a1 下挂 b1 / b2, 根另有子节点 root/a2
-  const root = buildNode({ goal: "总目标", container: true }, null, 1, 1000);
-  const first = buildNode({ goal: "子一", container: true }, root.id, 1, 1000);
+test("父节点验收: 子节点全部 done 之后才轮到父节点", () => {
+  // root/a1 下挂 b1 / b2, 根另有子节点 root/a2
+  const root = buildNode({ goal: "总目标" }, null, 1, 1000);
+  const first = buildNode({ goal: "子一" }, root.id, 1, 1000);
   const second = buildNode({ goal: "子二" }, root.id, 2, 1000);
   const grandOne = buildNode({ goal: "孙一" }, first.id, 1, 1000);
   const grandTwo = buildNode({ goal: "孙二" }, first.id, 2, 1000);
   let nodes: readonly FlowNode[] = [root, first, second, grandOne, grandTwo];
   const rootId = root.id;
 
-  // 容器父节点不可验收, 叶子可验收
-  assert.equal(isAcceptable(root, nodes), false);
-  assert.equal(isAcceptable(first, nodes), false);
-  assert.equal(isAcceptable(grandOne, nodes), true);
-  assert.equal(isAcceptable(second, nodes), true);
-  assert.equal(nextAcceptableAfter(nodes, rootId, "root")?.id, "root/a1/b1");
-
+  const current = (): string | undefined => currentTaskOf(nodes, rootId)?.id;
   const markDone = (id: string): void => {
     nodes = nodes.map((node) =>
       node.id === id ? withStatus(node, "done") : node,
     );
   };
-  // 孙一 done 后仍是孙二（子一还有未完成子节点, 不可验收）
+
+  // 当前任务是先序第一个未完成叶子; 子一还有未完成子节点, 不是当前任务
+  assert.equal(current(), "root/a1/b1");
   markDone("root/a1/b1");
-  assert.equal(
-    nextAcceptableAfter(nodes, rootId, "root/a1/b1")?.id,
-    "root/a1/b2",
-  );
-  // 孙二 done 后父节点 root/a1 变为可验收, 且排在其后同级 root/a2 之前
+  assert.equal(current(), "root/a1/b2");
+  // 孙二 done 后子一进入待验收, 且排在同级 root/a2 之前
   markDone("root/a1/b2");
-  assert.equal(isAcceptable(first, nodes), true);
-  assert.equal(nextAcceptableAfter(nodes, rootId, "root/a1/b2")?.id, "root/a1");
-  // root/a1 done 后轮到 root/a2
+  assert.equal(current(), "root/a1");
+  // 子一 done 后才轮到子二
   markDone("root/a1");
-  assert.equal(nextAcceptableAfter(nodes, rootId, "root/a1")?.id, "root/a2");
-  // root/a2 done 后根容器才可验收
+  assert.equal(current(), "root/a2");
+  // 子二 done 后根进入待验收
   markDone("root/a2");
-  assert.equal(isAcceptable(root, nodes), true);
-  assert.equal(nextAcceptableAfter(nodes, rootId, "root/a2")?.id, "root");
-  // 根 done 后没有可验收节点
+  assert.equal(current(), "root");
+  // 根 done 后没有当前任务
   markDone("root");
-  assert.equal(nextAcceptableAfter(nodes, rootId, "root"), undefined);
+  assert.equal(current(), undefined);
 });
 
-test("容器字段: buildNode 带 container, 缺省不带", () => {
-  const containerNode = buildNode(
-    { goal: "容器", container: true },
-    null,
-    1,
-    1,
+test("当前任务: failed 与 blocked 的叶子仍是当前任务, 不跳过", () => {
+  const root = buildNode({ goal: "总目标" }, null, 1, 1);
+  const first = buildNode({ goal: "子一" }, root.id, 1, 1);
+  const second = buildNode({ goal: "子二" }, root.id, 2, 1);
+  const nodes = [root, first, second];
+  assert.equal(currentTaskOf(nodes, root.id)?.id, "root/a1");
+  // 子一 failed: 仍是当前任务, 推进停在这一步等指令
+  const failed = nodes.map((node) =>
+    node.id === "root/a1" ? withStatus(node, "failed") : node,
   );
-  assert.equal(containerNode.container, true);
-  assert.equal(isAcceptable(containerNode, [containerNode]), true);
-  const plain = buildNode({ goal: "普通" }, null, 1, 1);
-  assert.equal(plain.container, undefined);
-  assert.equal(isAcceptable(plain, [plain]), true);
-  // 非 pending 节点一律不可验收
-  assert.equal(isAcceptable(withStatus(plain, "done"), [plain]), false);
+  assert.equal(currentTaskOf(failed, root.id)?.id, "root/a1");
+  // 子一 blocked: 同样仍是当前任务
+  const blocked = nodes.map((node) =>
+    node.id === "root/a1" ? withStatus(node, "blocked") : node,
+  );
+  assert.equal(currentTaskOf(blocked, root.id)?.id, "root/a1");
+  // 子一 done 后才轮到子二
+  const done = nodes.map((node) =>
+    node.id === "root/a1" ? withStatus(node, "done") : node,
+  );
+  assert.equal(currentTaskOf(done, root.id)?.id, "root/a2");
 });
 
 test("单节点树: 前移取不到, 当前节点保留最后一个", () => {
@@ -264,16 +263,16 @@ test("单节点树: 前移取不到, 当前节点保留最后一个", () => {
     nextLogSeq: 1,
   };
   const done = [withStatus(built, "done")];
-  assert.equal(nextAcceptableAfter(done, "root", "root"), undefined);
+  assert.equal(currentTaskOf(done, "root"), undefined);
   assert.equal(advanceCurrent(meta, done).currentNodeId, "root");
   assert.equal(isTreeComplete(done, "root"), true);
   assert.equal(isTreeComplete([], "root"), true);
 });
 
-test("空树: 先序、后序、未完成与前移都为空", () => {
+test("空树: 先序、后序、未完成与当前任务都为空", () => {
   assert.deepEqual(preorder([], "root"), []);
   assert.deepEqual(postorder([], "root"), []);
-  assert.equal(nextAcceptableAfter([], "root", "root"), undefined);
+  assert.equal(currentTaskOf([], "root"), undefined);
   assert.deepEqual(successorsOf([], "root", "root"), []);
   assert.equal(isTreeComplete([], "root"), true);
 });
@@ -322,13 +321,5 @@ test("阶段归属与节点声明校验", () => {
     () => assertNodeSpec({ goal: "g", backend: { kind: "magic" } }, 0),
     /backend\.kind 不合法/u,
   );
-  assert.throws(
-    () => assertNodeSpec({ goal: "g", container: "yes" }, 0),
-    /container 必须是布尔值/u,
-  );
   assert.deepEqual(assertNodeSpec({ goal: "ok" }, 0), { goal: "ok" });
-  assert.deepEqual(assertNodeSpec({ goal: "ok", container: true }, 0), {
-    goal: "ok",
-    container: true,
-  });
 });

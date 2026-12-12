@@ -68,6 +68,23 @@ export function readHostFaces(ctx: unknown): HostFaces {
   };
 }
 
+/** `ctx.agents` 的最小面（只取按会话 id 取活 agent 的 `get`）。 */
+export interface AgentsRegistryFace {
+  /** 按会话 id 取活 agent; 没有该会话时回 `undefined`。 */
+  get(id: string): unknown;
+}
+
+/** 读 `ctx.agents` 面（结构守卫：`get` 可调用才算）。 */
+export function readAgentsRegistry(
+  ctx: unknown,
+): AgentsRegistryFace | undefined {
+  const agents = readService<Record<string, unknown>>(ctx, "agents");
+  if (agents === undefined || typeof agents["get"] !== "function") {
+    return undefined;
+  }
+  return agents as unknown as AgentsRegistryFace;
+}
+
 /** 只在对象形态下取字段值。 */
 function fieldOf(value: unknown, key: string): unknown {
   if (value === null || typeof value !== "object") return undefined;
@@ -109,6 +126,29 @@ export function sessionIdOf(args: readonly unknown[]): string | undefined {
 export function readParent(session: unknown): unknown {
   const agent = fieldOf(session, "agent");
   return agent === null || agent === undefined ? undefined : agent;
+}
+
+/**
+ * 解析 `parent: Agent`: 先取 `turn/end` 实参上的 `session.agent`（旧宿主形态）,
+ * 取不到再按会话 id 问 `ctx.agents.get`（rc.5 起该实参不再带 `agent`）。
+ *
+ * 两处都取不到即回 `undefined`, 由调用方按缺面标 `blocked`, 不编造父级
+ * （`c-flow/DESIGN.md` 第 5.3 节第 4 条）。
+ */
+export function resolveParent(
+  session: unknown,
+  sessionId: string,
+  agents: AgentsRegistryFace | undefined,
+): unknown {
+  const fromSession = readParent(session);
+  if (fromSession !== undefined) return fromSession;
+  if (agents === undefined) return undefined;
+  try {
+    const agent = agents.get(sessionId);
+    return agent === null || agent === undefined ? undefined : agent;
+  } catch {
+    return undefined;
+  }
 }
 
 /** 等待结束的结果。 */

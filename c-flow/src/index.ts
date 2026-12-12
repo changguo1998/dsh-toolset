@@ -24,15 +24,15 @@ import {
 import { createEngine } from "./engine.ts";
 import type { FlowEngine, GuideFace, PushFace } from "./engine.ts";
 import { registerGate } from "./gate.ts";
-import { readHostFaces, sessionIdOf } from "./hosts.ts";
+import { readAgentsRegistry, readHostFaces, sessionIdOf } from "./hosts.ts";
 import type { RunFace } from "./executor.ts";
 import { createStore, normalizeSessionId } from "./store.ts";
-import type { FlowStore } from "./store.ts";
+import type { FlowStore, FlowTree } from "./store.ts";
 import {
   assertNodeSpec,
   buildNode,
+  currentTaskOf,
   findNode,
-  isAcceptable,
   maxChildOrder,
   preorder,
   rollbackMeta,
@@ -185,45 +185,25 @@ function normalizeStages(
 }
 
 /**
- * 起根的阶段骨架: 根节点记录最终任务目标, 固定模式的每个阶段一个子节点。
+ * 阶段骨架: 固定模式的每个阶段一个子节点（挂在被分解的节点下）。
  *
- * 根与阶段子节点都是容器（要等子节点全部 `done` 之后才进入待验收）且按语义验收:
- * 根取任务原文作验收标准, 阶段取该阶段的 `accept` 文本（为空取阶段名）。
- * 阶段子节点的同父顺序按阶段 `order` 升序依次给 1..N。
+ * 阶段子节点按语义验收, 验收标准取该阶段的 `accept` 文本（为空取阶段名）; 同父顺序按阶段
+ * `order` 升序依次给 1..N; 阶段归属取阶段声明, 因此只读阶段的门禁随子节点继承。
  */
-function stageScaffold(
-  goalText: string,
+function stageChildren(
+  parent: FlowNode,
   stages: readonly FlowStageDecl[],
-  createdAt: number,
-): { readonly root: FlowNode; readonly children: readonly FlowNode[] } {
-  const root = buildNode(
-    {
-      goal: goalText,
-      acceptKind: "semantic",
-      acceptCriteria: goalText,
-      container: true,
-    },
-    null,
-    1,
-    createdAt,
-  );
+): readonly FlowNodeSpec[] {
   const ordered = [...stages].sort((left, right) => left.order - right.order);
-  const children = ordered.map((decl, index) => {
+  return ordered.map((decl) => {
     const accept = decl.accept?.trim() ?? "";
-    return buildNode(
-      {
-        goal: `${goalText} / ${decl.name}`,
-        acceptKind: "semantic",
-        acceptCriteria: accept.length === 0 ? decl.name : accept,
-        container: true,
-        stage: toNodeStage(decl),
-      },
-      root.id,
-      index + 1,
-      createdAt,
-    );
+    return {
+      goal: `${parent.goal} / ${decl.name}`,
+      acceptKind: "semantic" as const,
+      acceptCriteria: accept.length === 0 ? decl.name : accept,
+      stage: toNodeStage(decl),
+    };
   });
-  return { root, children };
 }
 
 /** 挂载：装配服务面、四段接线与卸载；返回幂等卸载函数。 */
@@ -314,6 +294,7 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
     getStore: storeOf,
     getRun: () => readService<RunFace>(ctx, "cRun"),
     getHosts: () => readHostFaces(ctx),
+    getAgents: () => readAgentsRegistry(ctx),
     getPush: () => readService<PushFace>(ctx, "cPush"),
     getGuide: () => readService<GuideFace>(ctx, "cGuide"),
     now: () => Date.now(),
@@ -342,15 +323,18 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
       store.readStages(sessionId),
       store.readLogs(sessionId),
     ]);
+    // 当前任务按树现算; 整树完成时回落到游标（保留末节点）
     const current =
-      findNode(tree.nodes, tree.meta.currentNodeId) ?? rootNode(tree.nodes);
+      currentTaskOf(tree.nodes, tree.meta.rootId) ??
+      findNode(tree.nodes, tree.meta.currentNodeId) ??
+      rootNode(tree.nodes);
     const loop = engine.loop();
     const ordered = preorder(tree.nodes, tree.meta.rootId);
     const pending = unfinished(tree.nodes, tree.meta.rootId);
     return {
       rootId: tree.meta.rootId,
       ...(tree.meta.mode === undefined ? {} : { mode: tree.meta.mode }),
-      currentNodeId: tree.meta.currentNodeId,
+      currentNodeId: current?.id ?? tree.meta.currentNodeId,
       currentGoal: current?.goal ?? "",
       currentNode: current ?? null,
       pending,
@@ -382,61 +366,25 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
     after,
   });
 
-  /** 起根: 按模式（缺省自由模式）建根节点并落盘。 */
+  /** 起根: 建自由根节点并落盘（唯一建根入口, 由 `c_flow_run new` 调）。 */
   const startRoot = async (
     sessionId: string,
-    modeName: string,
     task: string | undefined,
   ): Promise<FlowDecomposeResult> => {
     const store = requireStore();
     const existing = await store.readTree(sessionId);
     if (existing !== undefined) {
       throw new Error(
-        `c-flow: 会话 ${sessionId} 已有任务树（根 ${existing.meta.rootId}），起根会覆盖它；展开子节点请给 parentId`,
-      );
-    }
-    const entry = modes.get(modeName);
-    if (entry === undefined) {
-      throw new Error(
-        `c-flow: 模式 ${modeName} 未登记（已登记: ${[...modes.keys()].join(" / ")}）`,
+        `c-flow: 会话 ${sessionId} 已有任务树（根 ${existing.meta.rootId}），起根会覆盖它；分解任务请用 c_flow_decompose`,
       );
     }
     const taskText = task?.trim() ?? "";
     const goalText = taskText.length === 0 ? FREE_ROOT_GOAL : taskText;
-    const stages = entry.view.stages;
     const createdAt = Date.now();
-    // 模式给了 build 回调即沿用旧行为（只建它返回的那个根, 不自动生成阶段节点）
-    let rootNodeBuilt: FlowNode;
-    let stageNodes: readonly FlowNode[] = [];
-    if (entry.build === undefined && stages.length > 0) {
-      const scaffold = stageScaffold(goalText, stages, createdAt);
-      rootNodeBuilt = scaffold.root;
-      stageNodes = scaffold.children;
-    } else {
-      const spec: FlowNodeSpec =
-        entry.build === undefined
-          ? {
-              goal: goalText,
-              ...(stages[0] === undefined
-                ? {}
-                : { stage: toNodeStage(stages[0]) }),
-            }
-          : entry.build({ task: goalText, mode: modeName, stages });
-      if (spec === null || typeof spec !== "object") {
-        throw new TypeError(
-          `c-flow: 模式 ${modeName} 的构建回调没有返回根节点声明`,
-        );
-      }
-      rootNodeBuilt = buildNode(spec, null, 1, createdAt);
-    }
-    const created: readonly FlowNode[] = [rootNodeBuilt, ...stageNodes];
-    // 当前节点取首个可验收节点: 阶段骨架的根是容器, 起根后要从第一阶段子节点开始
-    const firstAcceptable =
-      created.find((node) => isAcceptable(node, created)) ?? rootNodeBuilt;
+    const root = buildNode({ goal: goalText }, null, 1, createdAt);
     const meta: FlowMeta = {
-      rootId: rootNodeBuilt.id,
-      currentNodeId: firstAcceptable.id,
-      ...(modeName === FREE_MODE ? {} : { mode: modeName }),
+      rootId: root.id,
+      currentNodeId: root.id,
       createdAt,
       nextStageSeq: 1,
       nextLogSeq: 1,
@@ -444,61 +392,66 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
     const log = makeLog(
       meta,
       "create",
-      rootNodeBuilt.id,
+      root.id,
       ["rootId", "goal", "nodes"],
       "",
-      `root=${rootNodeBuilt.id},goal=${rootNodeBuilt.goal},nodes=${created.length}`,
+      `root=${root.id},goal=${root.goal},nodes=1`,
     );
     const metaAfter: FlowMeta = { ...meta, nextLogSeq: meta.nextLogSeq + 1 };
-    // 起根一次提交: 根与阶段子节点同批写, 变更日志只一条 create
+    const created: readonly FlowNode[] = [root];
     await store.commit({ log, nodes: created, meta: metaAfter }, sessionId);
     await refreshChecklist(store, { meta: metaAfter, nodes: created }, warner);
-    return {
-      rootId: metaAfter.rootId,
-      parentId: null,
-      nodes: created,
-    };
+    // 建根后一律先停住推进: 模型选「完成」经 continue 才开推进（裁定第 12 条）
+    requirePush().pause();
+    engine.setPaused(true);
+    engine.setMessage(
+      `已建根 ${root.id}，推进已暂停（c_flow_run continue 开启）`,
+    );
+    return { rootId: root.id, parentId: null, nodes: created };
   };
 
-  /** 展开: 在父节点下按同父顺序建子节点。 */
-  const expandUnder = async (
+  /**
+   * 分解: 在当前任务节点下追加子节点, 并把当前任务前移到第一个新子节点。
+   *
+   * 子节点一律继承父节点的阶段归属（不做显式声明）; 父节点自身状态与验收声明都不动
+   * —— 它的验收仍在子节点全部 `done` 之后由推进触发。
+   */
+  const decomposeUnder = async (
     sessionId: string,
-    parentId: string,
+    tree: FlowTree,
+    parent: FlowNode,
     specs: readonly FlowNodeSpec[],
+    modeName: string | undefined,
   ): Promise<FlowDecomposeResult> => {
     const store = requireStore();
-    const tree = await store.readTree(sessionId);
-    if (tree === undefined) {
-      throw new Error(`c-flow: 会话 ${sessionId} 还没有任务树，展开前先起根`);
-    }
-    const parent = findNode(tree.nodes, parentId);
-    if (parent === undefined) {
-      throw new Error(
-        `c-flow: 父节点 ${parentId} 不在会话 ${sessionId} 的树里`,
-      );
-    }
     if (specs.length === 0) {
-      throw new TypeError("c-flow: 展开至少给一个节点（nodes 为空）");
+      throw new TypeError("c-flow: 分解至少给一个子节点（nodes 为空）");
     }
     let order = maxChildOrder(tree.nodes, parent.id);
     const createdAt = Date.now();
     const created: FlowNode[] = [];
     for (const spec of specs) {
       order += 1;
-      created.push(buildNode(spec, parent.id, order, createdAt));
+      const inherited: FlowNodeSpec =
+        parent.stage === undefined ? spec : { ...spec, stage: parent.stage };
+      created.push(buildNode(inherited, parent.id, order, createdAt));
     }
-    // 同父顺序接在该父节点已有子节点之后（一轮展开内自增已在上面完成）
+    const first = created[0];
     const meta: FlowMeta = {
       ...tree.meta,
+      ...(modeName === undefined || tree.meta.mode !== undefined
+        ? {}
+        : { mode: modeName }),
+      currentNodeId: first === undefined ? parent.id : first.id,
       nextLogSeq: tree.meta.nextLogSeq + 1,
     };
     const log = makeLog(
-      { ...tree.meta },
+      tree.meta,
       "expand",
       parent.id,
-      ["children"],
-      `children=${tree.nodes.filter((node) => node.parentId === parent.id).length}`,
-      `children=${tree.nodes.filter((node) => node.parentId === parent.id).length + created.length}`,
+      ["children", "currentNodeId"],
+      `children=${tree.nodes.filter((node) => node.parentId === parent.id).length},current=${tree.meta.currentNodeId}`,
+      `children=${tree.nodes.filter((node) => node.parentId === parent.id).length + created.length},current=${meta.currentNodeId}`,
     );
     await store.commit({ log, nodes: created, meta }, sessionId);
     const nodesAfter = [...tree.nodes, ...created];
@@ -506,7 +459,49 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
     return { rootId: meta.rootId, parentId: parent.id, nodes: created };
   };
 
-  /** 服务面 `decompose`: 给父节点即挂子节点, 不给即按模式起根。 */
+  /**
+   * 校验分解声明: 每个子任务都要显式声明验收方式, 且不接受显式阶段归属。
+   *
+   * 机械验收要带 `acceptCommand`, 语义验收要带 `acceptCriteria`; 缺声明、只给 `skipped`、
+   * 声明不完整都整次拒绝（裁定第 21 条）, 避免分解出无法验收的子任务。
+   */
+  const assertChildSpecs = (specs: readonly FlowNodeSpec[]): void => {
+    specs.forEach((spec, index) => {
+      const label = `第 ${index + 1} 项（${spec.goal.trim()}）`;
+      if (spec.stage !== undefined) {
+        throw new TypeError(
+          `c-flow: 子任务${label}不接受显式 stage（阶段归属继承当前任务）`,
+        );
+      }
+      if (spec.acceptKind === "mechanical") {
+        if ((spec.acceptCommand?.trim() ?? "").length === 0) {
+          throw new TypeError(
+            `c-flow: 子任务${label}声明 mechanical 验收但没有 acceptCommand`,
+          );
+        }
+        return;
+      }
+      if (spec.acceptKind === "semantic") {
+        if ((spec.acceptCriteria?.trim() ?? "").length === 0) {
+          throw new TypeError(
+            `c-flow: 子任务${label}声明 semantic 验收但没有 acceptCriteria`,
+          );
+        }
+        return;
+      }
+      throw new TypeError(
+        `c-flow: 子任务${label}必须显式声明 acceptKind 为 mechanical（带 acceptCommand）或 semantic（带 acceptCriteria）`,
+      );
+    });
+  };
+
+  /**
+   * 服务面 `decompose`: 在当前任务下挂子节点（阶段骨架或显式子任务）。
+   *
+   * 只能分解当前任务（裁定第 10 与 19 条）: `parentId` 缺省取当前任务, 显式指向别的节点
+   * 一律拒绝。带 `mode` 时按模式阶段表建阶段骨架, 带 `nodes` 时按声明建子任务, 两者不可
+   * 同时给。不给 `parentId` 也不给 `mode` 时, 取 `switch` 留下的待用模式。
+   */
   const decompose = async (
     input: FlowDecomposeInput,
   ): Promise<FlowDecomposeResult> => {
@@ -515,23 +510,61 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
     const specs = (input.nodes ?? []).map((spec, index) =>
       assertNodeSpec(spec, index),
     );
-    if (input.parentId !== undefined) {
-      return await expandUnder(sessionId, input.parentId, specs);
-    }
     const store = requireStore();
-    const pending = await store.readPendingMode(sessionId);
+    const tree = await store.readTree(sessionId);
+    if (tree === undefined) {
+      throw new Error(
+        `c-flow: 会话 ${sessionId} 还没有任务树，分解前先用 c_flow_run new 起根`,
+      );
+    }
+    const current =
+      currentTaskOf(tree.nodes, tree.meta.rootId) ??
+      findNode(tree.nodes, tree.meta.currentNodeId) ??
+      rootNode(tree.nodes);
+    if (current === undefined) {
+      throw new Error(`c-flow: 会话 ${sessionId} 的任务树里没有节点，无法分解`);
+    }
+    const parentId = input.parentId?.trim() ?? current.id;
+    if (parentId !== current.id) {
+      throw new Error(
+        `c-flow: 只能分解当前任务 ${current.id}（收到 ${input.parentId ?? ""}）`,
+      );
+    }
+    const pending =
+      input.parentId === undefined && input.mode === undefined
+        ? await store.readPendingMode(sessionId)
+        : undefined;
     const modeName = input.mode ?? pending;
-    if (modeName === undefined) {
-      throw new TypeError(
-        "c-flow: 父节点与模式至少给一个（都不给即拒绝; switch 之后起根可省略模式）",
+    if (modeName !== undefined) {
+      if (specs.length > 0) {
+        throw new TypeError("c-flow: 模式分解按阶段表建骨架，不能同时给 nodes");
+      }
+      const entry = modes.get(modeName);
+      if (entry === undefined) {
+        throw new Error(
+          `c-flow: 模式 ${modeName} 未登记（已登记: ${[...modes.keys()].join(" / ")}）`,
+        );
+      }
+      if (entry.view.stages.length === 0) {
+        throw new TypeError(
+          `c-flow: 模式 ${modeName} 没有阶段声明，无法建阶段骨架（自由分解请直接给 nodes）`,
+        );
+      }
+      return await decomposeUnder(
+        sessionId,
+        tree,
+        current,
+        stageChildren(current, entry.view.stages),
+        modeName,
       );
     }
-    if (specs.length > 0) {
+    if (specs.length === 0) {
       throw new TypeError(
-        "c-flow: 起根只建根节点, 子节点请先起根后再给 parentId 展开",
+        "c-flow: 分解要么给 mode（建阶段骨架）, 要么给 nodes（子任务列表）",
       );
     }
-    return await startRoot(sessionId, modeName, input.task);
+    assertChildSpecs(specs);
+    return await decomposeUnder(sessionId, tree, current, specs, undefined);
   };
 
   /** 服务面 `select`: 无任务描述回候选清单, 有描述且唯一候选才选定。 */
@@ -712,11 +745,53 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
       root: tree.meta.rootId,
       rootNode: rootNode(tree.nodes) ?? null,
       currentNode:
+        currentTaskOf(tree.nodes, tree.meta.rootId) ??
         findNode(tree.nodes, tree.meta.currentNodeId) ??
         rootNode(tree.nodes) ??
         null,
       loop: engine.loop(),
     };
+  };
+
+  /**
+   * `continue` 前把停住的当前任务置回待验收（用户指令驱动的重试, 裁定第 14 条）。
+   *
+   * 只处理 `failed` / `blocked`: 写一次节点变更（状态置回 `pending`、重试计数清零）并记一条
+   * `advance` 日志, 随后的推进即按普通 `pending` 节点跑执行后端与验收。
+   */
+  const resetStoppedCurrent = async (sessionId: string): Promise<boolean> => {
+    const store = storeOf();
+    if (store === undefined) return false;
+    const tree = await store.readTree(sessionId);
+    if (tree === undefined) return false;
+    const current = currentTaskOf(tree.nodes, tree.meta.rootId);
+    if (
+      current === undefined ||
+      (current.status !== "failed" && current.status !== "blocked")
+    ) {
+      return false;
+    }
+    const nodeAfter = withStatus(current, "pending", 0);
+    const meta: FlowMeta = {
+      ...tree.meta,
+      currentNodeId: current.id,
+      nextLogSeq: tree.meta.nextLogSeq + 1,
+    };
+    const log = makeLog(
+      tree.meta,
+      "advance",
+      current.id,
+      ["status", "retries"],
+      `status=${current.status},retries=${current.retries}`,
+      "status=pending,retries=0",
+    );
+    await store.commit({ log, nodes: [nodeAfter], meta }, sessionId);
+    const nodesAfter = tree.nodes.map((node) =>
+      node.id === current.id ? nodeAfter : node,
+    );
+    await refreshChecklist(store, { meta, nodes: nodesAfter }, warner);
+    engine.setMessage(`当前任务 ${current.id} 已置回待验收，重跑一次`);
+    return true;
   };
 
   /** `cPush` 面（`continue` / `pause` 必须）。 */
@@ -747,18 +822,19 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
       const sid = requireSessionId(sessionId);
       noteSession(sid);
       if (action === "continue") {
+        // 回滚置上的中止位在这里清掉: continue 是用户明确的「恢复推进」（裁定第 12 条）
+        engine.clearAbort();
+        // 先按「用户要求重跑」处理停住的当前任务, 再开启推进
+        const retried = await resetStoppedCurrent(sid);
         requirePush().advance();
         engine.setPaused(false);
+        if (!retried) engine.setMessage("推进已开启（c_flow_run continue）");
       } else if (action === "pause") {
         requirePush().pause();
         engine.setPaused(true);
       } else {
         const goal = input["goal"];
-        await startRoot(
-          sid,
-          FREE_MODE,
-          typeof goal === "string" ? goal : undefined,
-        );
+        await startRoot(sid, typeof goal === "string" ? goal : undefined);
       }
       return await summaryOf(sid);
     },
@@ -773,7 +849,6 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
           ? { parentId: input["parentId"] }
           : {}),
         ...(typeof input["mode"] === "string" ? { mode: input["mode"] } : {}),
-        ...(typeof input["task"] === "string" ? { task: input["task"] } : {}),
         ...(nodes === undefined ? {} : { nodes }),
         sessionId: sid,
       });
@@ -866,6 +941,7 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
           const tree = await store.readTree(sid);
           if (tree === undefined) return undefined;
           return (
+            currentTaskOf(tree.nodes, tree.meta.rootId) ??
             findNode(tree.nodes, tree.meta.currentNodeId) ??
             rootNode(tree.nodes)
           );

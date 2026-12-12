@@ -22,22 +22,17 @@ import {
   loopViewText,
 } from "../src/commands.ts";
 import type { FlowStatus } from "../src/types.ts";
-import { FakeCommand, makeApp } from "./fake-host.ts";
+import { FakeCommand, makeApp, newRoot } from "./fake-host.ts";
 import type { App } from "./fake-host.ts";
 
 /** 起一棵「根 + 两个子节点」的树并记下会话。 */
 async function seed(app: App): Promise<void> {
+  await newRoot(app, "把流程包实现完");
   await app.service.decompose({
-    mode: "free",
-    sessionId: app.sessionId,
-    task: "把流程包实现完",
-  });
-  await app.service.decompose({
-    parentId: "root",
     sessionId: app.sessionId,
     nodes: [
-      { goal: "实现存续层", acceptKind: "skipped" },
-      { goal: "实现工具面", acceptKind: "skipped" },
+      { goal: "实现存续层", acceptKind: "mechanical", acceptCommand: "true" },
+      { goal: "实现工具面", acceptKind: "mechanical", acceptCommand: "true" },
     ],
   });
 }
@@ -98,12 +93,13 @@ test("task 文本: 标题 + 缩进树 + 状态行 + 会话定位", async () => {
   const lines = receipt.text.split("\n");
   assert.match(
     lines[0] ?? "",
-    /^任务树（根 root，模式 free，当前节点 root）$/u,
+    /^任务树（根 root，模式 free，当前节点 root\/a1）$/u,
   );
-  assert.equal(lines[1], "▶ ○ root 把流程包实现完");
-  assert.equal(lines[2], "    ○ root/a1 实现存续层");
+  assert.equal(lines[1], "  ○ root 把流程包实现完");
+  assert.equal(lines[2], "  ▶ ○ root/a1 实现存续层");
   assert.equal(lines[3], "    ○ root/a2 实现工具面");
-  assert.match(receipt.text, /循环：idle，重试 0，暂停 否/u);
+  // 建根后推进处于暂停态, 状态行如实反映
+  assert.match(receipt.text, /循环：paused，重试 0，暂停 是/u);
   assert.match(receipt.text, /进度：完成 0\/3/u);
   assert.match(receipt.text, /会话：s-root/u);
 });
@@ -135,8 +131,8 @@ test("goal 文本与 status.currentGoal 逐字一致, --json 给三个字段", a
   };
   assert.deepEqual(JSON.parse(json.text), {
     rootId: "root",
-    currentNodeId: "root",
-    goal: "把流程包实现完",
+    currentNodeId: "root/a1",
+    goal: "实现存续层",
   });
 });
 
@@ -150,7 +146,7 @@ test("loop 文本与 status.loop 一致, --json 即 loop 对象", async () => {
   };
   assert.ok(receipt.text.startsWith(loopText(status.loop)));
   assert.equal(receipt.text, loopViewText(status));
-  assert.match(receipt.text, /循环：idle，重试 0，暂停 否/u);
+  assert.match(receipt.text, /循环：paused，重试 0，暂停 是/u);
   const json = (await app.command?.call(LOOP_COMMAND, { json: true })) as {
     text: string;
   };
@@ -205,7 +201,7 @@ test("flow rollback 文本与 --json 两种回执", async () => {
   assert.equal(parsed.logs.at(-1)?.action, "rollback");
 });
 
-test("switch 文本写明只影响下次起根, --json 给 mode", async () => {
+test("switch 文本写明只影响下次分解, --json 给 mode", async () => {
   const app = makeApp();
   await seed(app);
   await statusOf(app);
@@ -216,20 +212,20 @@ test("switch 文本写明只影响下次起根, --json 给 mode", async () => {
     text: string;
   };
   assert.equal(receipt.kind, "success");
-  assert.match(receipt.text, /下次起根使用模式 free（当前树不变）/u);
+  assert.match(receipt.text, /下次分解使用模式 free（当前树不变）/u);
   const json = (await app.command?.call(SWITCH_COMMAND, {
     mode: "free",
     json: true,
   })) as { text: string };
   assert.deepEqual(JSON.parse(json.text), {
     mode: "free",
-    applied: "next-root",
+    applied: "next-decompose",
   });
 });
 
 test("无会话 id 时五个命令都回错误回执, 不静默取默认树", async () => {
   const app = makeApp();
-  await app.service.decompose({ mode: "free", sessionId: "s-other" });
+  await newRoot(app, "总目标", "s-other");
   // 以上一次会话已被记下: 换一个没有树的新装配来验证「取不到会话 id」
   const fresh = makeApp();
   for (const [name, params, path] of [
@@ -280,8 +276,8 @@ test("缺 cCommand: 告警一次, ready 后重登记五个命令", () => {
 /** 命令优先用 c-command 透传的会话 id, 没有时退回最近一次认到的会话。 */
 test("命令优先用透传的会话 id", async () => {
   const app = makeApp();
-  await app.service.decompose({ mode: "free", sessionId: "s-typed" });
-  await app.service.decompose({ mode: "free", sessionId: app.sessionId });
+  await newRoot(app, "总目标", "s-typed");
+  await newRoot(app);
   const typed = (await app.command?.call(TASK_COMMAND, {}, [], "s-typed")) as {
     kind: string;
     text: string;
