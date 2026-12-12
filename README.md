@@ -6,7 +6,7 @@ An in-process plugin toolset for DSH (DeepSeek Harness): a set of TypeScript plu
 
 The current branch is the **new generation**: the previous 41 packages were removed and 21 packages were rebuilt batch by batch from the empty tree. The plan of record lives in `docs/new-generation/` (`PACKAGES.md` = requirements, `IMPLEMENTATION.md` = interfaces and batches); this README describes the new generation as built.
 
-Progress: batches 0–7 are done, so all 21 packages exist today (seven layers below); batch 8 is the wrap-up (full acceptance and documentation write-back). Passed batches are listed in `docs/BACKLOG.md` §1.
+Progress: batches 0–7 are done, so all 21 packages exist today (seven layers below); batch 8 is the wrap-up (full acceptance and documentation write-back). Passed batches are listed in `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`.
 
 For agent-facing collaboration rules, see `AGENTS.md` in the repository root. For DSH contract notes shared across plugins, see `docs/host/DSH-CTX-API.md` (read-only reference; the latest comparison is `docs/host/HOST-UPGRADE-0.2.2-rc.5.md`).
 

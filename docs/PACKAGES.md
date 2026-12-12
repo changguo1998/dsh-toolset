@@ -8,7 +8,7 @@
 
 新代按层构建（`docs/new-generation/IMPLEMENTATION.md` 第 3 节）：L1 底座甲（`c-parse` / `c-command` / `c-path` / `c-cascade` / `c-boundary` / `c-sync`）→ L2 底座乙（`c-tool` / `c-memory` / `c-spawn`）→ L3 组合与执行（`c-constrain` / `c-run` / `c-channel` / `c-guide` / `c-push`）→ L4 流程（`c-flow`）→ L5 固定模式（`c-flow-plan` / `c-flow-pipeline8`）→ L6 工具面（`c-file` / `c-group`）→ L7 业务级（`preference-analysis` / `TUI`）。层内允许互相引用，依赖只向下或同层。
 
-构建进度：21 个包目录已全部落地（批次 0 至 7，见 `docs/BACKLOG.md` §1），批次 8 做收尾。
+构建进度：21 个包目录已全部落地（批次 0 至 7 的登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`），批次 8 做收尾。
 
 ## TUI
 
