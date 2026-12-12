@@ -10,7 +10,13 @@ import { test } from "node:test";
 import { frameGeometry } from "../src/app/layout.ts";
 import { titleBarSegments } from "../src/app/layout/title-bar.ts";
 import { initialState, setSystemStatus } from "../src/app/state.ts";
+import { createTestApp } from "./helpers/appHarness.ts";
 import { rowText } from "./helpers/rowText.ts";
+
+/** 标题栏首行的纯文本（取渲染器最后一帧第 0 行）。 */
+function frameTitle(rows: { segments: { text: string }[] }[]): string {
+  return (rows[0]?.segments ?? []).map((segment) => segment.text).join("");
+}
 
 /** 造一个带典型状态字段的 state（可选带别名）。 */
 function stateWith(alias?: string) {
@@ -68,4 +74,29 @@ test("窄宽度：别名让位，标题仍在", () => {
   const row = titleLine("a-very-long-alias", 20);
   assert.ok(!row.includes("@"), `窄宽应让掉别名：${row}`);
   assert.ok(row.includes("会话标题"), `标题应保留：${row}`);
+});
+
+test("切换会话：新会话无别名时清掉上一个会话的别名（回归）", async () => {
+  let list: { sessionId: string; alias: string }[] = [
+    { sessionId: "session-1", alias: "otter" },
+  ];
+  const { renderer } = createTestApp({
+    tickerIntervalMs: 5,
+    cSync: () => ({
+      aliasList: async (): Promise<unknown> => list,
+      report: async (): Promise<string> => "otter",
+    }),
+  });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.ok(
+    frameTitle(renderer.frames.at(-1)?.rows ?? []).includes("@otter"),
+    "首个会话应显示别名",
+  );
+  // 模拟切到没有别名的会话：aliasList 不再含本会话
+  list = [];
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.ok(
+    !frameTitle(renderer.frames.at(-1)?.rows ?? []).includes("@otter"),
+    "无别名会话不应继续显示上一个会话的别名",
+  );
 });

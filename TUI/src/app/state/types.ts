@@ -185,8 +185,9 @@ export interface SystemStatus {
   modelThinking?: string | undefined;
   contextLen: string;
   cacheHit: string;
-  /** 会话别名（session-channel 插件的 `alias`；缺省不显示。TUI#48） */
-  alias?: string;
+  /** 会话别名（`cSync.aliasList` 里本会话的别名；缺省不显示。TUI#48）。
+   *  显式 `undefined` = 切换到无别名会话时清空显示（2026-12-12 修：原来 dispatch `{}` 是空合并，清不掉）。 */
+  alias?: string | undefined;
 }
 
 /** turn 分隔线（横线占位；实际宽度由会话区换行决定） */

@@ -46,6 +46,14 @@
 别名从状态行环境组末段改为**标题栏首行：状态符号组与标题之间**（`@<别名>`，青色）。
 让位顺序为 ① preset → ② 别名段 → ③ 整组状态符号 → ④ 标题截断。
 
+## 3.3 切换会话后别名残留（2026-12-12 真机发现）
+
+真机现象：加载旧会话后，标题栏显示的仍是启动会话的别名。根因：`#refreshSessionAlias` 在
+「本会话没有别名」时 dispatch `{ type: "status", status: {} }`，而 `setSystemStatus` 是浅合并
+（`TUI/src/app/state/updates.ts:218`），空对象等于不改——上一个会话的别名留在 `systemStatus.alias`
+里。修法：`SystemStatus.alias` 类型放成 `string | undefined`，刷新时显式写 `{ alias }`（无别名即
+写入 `undefined`，标题栏据此不出段）。
+
 ## 4. 实现记录
 
 | 编号 | 任务       | 落地位置                                                                                          | 结论                    |
@@ -53,6 +61,7 @@
 | 1    | 上报面     | `adapter/host-alias.ts`：结构守卫 + 上报（缺面 / 抛错回 `false`）                                  | ✓ 用例 4 条通过          |
 | 2    | 触发点     | `index.ts`：`#start()` 报启动会话、`adopt` 报切换 / 新建后的会话；同会话只报一次（`#aliasReported`） | ✓ 类型检查通过           |
 | 3    | 显示链路   | 未改动：`#refreshSessionAlias` 读 `aliasList`，状态行按 `status.alias` 出段                        | ✓ 上报后即可显示         |
+| 6    | 别名残留   | `TUI/src/app/state/types.ts`（`alias?: string \| undefined`）、`TUI/src/app/index.ts`（刷新时显式写 `{ alias }`，无别名写 `undefined`） | ✓ `TUI/tests/session-alias-status.test.ts` 回归用例通过 |
 | 5    | 显示位置   | `TUI/src/app/layout/title-bar.ts`（符号组与标题之间插别名段、让位链加一级）、`TUI/src/app/layout/status-line.ts`（删别名段与其宽度预算） | ✓ `TUI/tests/session-alias-status.test.ts` 4 条通过 |
 | 4    | 命名规则   | `c-sync/src/alias-words.ts`（词表 + 取词 + 后缀）、`c-sync/src/alias.ts`（`report` 走新命名、`normalAliasPrefix`）、`TUI/src/app/adapter/host-alias.ts`（`aliasPrefixOfAgent`） | ✓ c-sync 6 条 + TUI 6 条用例通过 |
 

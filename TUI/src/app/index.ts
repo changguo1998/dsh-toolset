@@ -1147,10 +1147,8 @@ export class App {
       )?.alias as string | undefined;
       if (alias === this.#aliasCache) return;
       this.#aliasCache = alias;
-      this.dispatch({
-        type: "status",
-        status: alias === undefined ? {} : { alias },
-      });
+      // 无别名时显式写 `undefined`：dispatch `{}` 是空合并，会把上一个会话的别名留在状态里
+      this.dispatch({ type: "status", status: { alias } });
     } catch {
       // 增强项：读取异常静默跳过
     } finally {
