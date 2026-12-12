@@ -146,19 +146,17 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
 
 ## 状态列
 
-左侧状态列随状态行 1 秒节拍保鲜（三处数据面各读一次快照，值变化才落状态），共九块：
+左侧状态列随状态行 1 秒节拍保鲜（三处数据面各读一次快照，值变化才落状态），共五块：
 
-| 编号 | 块     | 数据来源                                                           |
-| ---- | ------ | ------------------------------------------------------------------ |
-| 1    | Goal   | 会话事件里的 goal 子集 + `goal/activation-changed`（自动续轮开关） |
-| 2    | Todo   | 会话事件里的 todo 快照                                             |
-| 3    | Jobs   | 宿主 `jobs.list(caller)`                                           |
-| 4    | Agents | 宿主 `subagents.listDescendants(sessionId)` + `cSync.aliasList()`  |
-| 5    | Task   | `cFlow.status({ sessionId })`：根 → 当前节点的任务栈               |
-| 6    | Flow   | 同一份 `cFlow.status({ sessionId })` 回执：模式与阶段位            |
-| 7    | Pin    | 数据面暂缺（无服务面），整块省略                                   |
-| 8    | Daemon | 数据面暂缺（无服务面），整块省略                                   |
-| 9    | Group  | 数据面暂缺（无服务面），整块省略                                   |
+| 编号 | 块     | 数据来源                                                                       |
+| ---- | ------ | ------------------------------------------------------------------------------ |
+| 1    | Goal   | 会话事件里的 goal 子集 + `goal/activation-changed`（自动续轮开关）             |
+| 2    | Todo   | `cFlow.status({ sessionId })`：当前节点 + 同父兄弟（同层并列，当前节点标 `●`） |
+| 3    | Jobs   | 宿主 `jobs.list(caller)`                                                       |
+| 4    | Agents | 宿主 `subagents.listDescendants(sessionId)` + `cSync.aliasList()`              |
+| 5    | Task   | 同一份回执的「根 → 当前节点」任务栈（纵向，末位 = 当前帧）                     |
+
+Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说明」）。Todo 标题的完成数 / 总数按这批同父兄弟算；Task 标题给未完成数 / 整树节点数，「整树完成」时保留末节点完成态、不出现空态。宿主 `todo/write` 不再进状态列（事件与状态字段仍保留）。
 
 折叠按帧高自动分级：L0 不折叠、L1 隐藏已完成条目（Goal 留最近 1 条历史）、L2 只留进行中条目
 （Goal 压成标题行）、L3 进行中条目也压 1 行。`Ctrl+S` 两态：未聚焦则聚焦该列，已聚焦则收起
@@ -180,7 +178,7 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
 - 界面：起界面（备用屏 + raw mode）、输入编辑与提交、流式上屏、工具行、审批面板、状态行、
   标题栏状态符号组（沙箱 / 审批策略 / 符号统一 / 声音 / 定时 / 团队，`•` 右侧 plan 段位与
   flow-track，预设名另起一段）、按键提示行（随状态切换，恒 1 至 2 行）、左侧状态列
-  （Goal / Todo / Jobs / Agents / Task / Flow 六块，另带 `Ctrl+S` 两态与折叠四级；Pin / Daemon /
+  （Goal / Todo / Jobs / Agents / Task 五块，另带 `Ctrl+S` 两态与折叠四级；Pin / Daemon /
   Group 三块因无服务面整块省略）、问答 / 模型选择 / 状态选项 / 历史会话 / 共享列表五类面板。
 - 列表族：`/task` `/guard` `/agents` `/memory` `/files` 打开共享列表面板，数据面缺哪一块就只提示
   不开面板；面板打开期间按 2 秒间隔保鲜重拉（面板关了定时器自行退场）；`/files` 与 `@` 提及
@@ -195,8 +193,8 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
   `feedback` / `retry-started` / `jobs-changed` / `agents-changed` 归一化（`rule-injection` 落一条
   notice，`inbox-claim` 显式忽略），以及 `agent/assistant-stream`（流式增量）、`agent/status`、
   `goal/activation-changed`、`approval/request` 与 `user-questions/request`（两条 waterfall 应答链）。
-- 服务面：标题栏 plan 段位与状态列 Task / Flow 经 `ctx.get("cFlow")` 的 `status({ sessionId })`
-  惰读（未挂载按灰）；命令目录与补全经 `ctx.get("cCommand")`；slash 行派发经
+- 服务面：标题栏 plan 段位与 flow-track、状态列 Todo / Task 经 `ctx.get("cFlow")` 的
+  `status({ sessionId })` 惰读（未挂载按灰）；命令目录与补全经 `ctx.get("cCommand")`；slash 行派发经
   `ctx.get("commands")`；`@` 提及经 `ctx.get("fileReferences")`；模型面板经 `ctx.get("llm")` 与
   `agentDefaultModel`；`/policy` 写 `ctx.get("approval")`；`/permission` 读
   `ctx.get("permissionPresets")`；列表族与状态列另读 `cBoundary` / `cConstrain` / `cGuide` /

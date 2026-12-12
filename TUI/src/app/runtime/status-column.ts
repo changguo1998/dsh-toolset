@@ -1,7 +1,8 @@
 // TUI/src/app/runtime/status-column.ts — 状态列九块的数据保鲜（随状态行 1 秒节拍）
 //
 // 三处数据面各读一次快照，**值变化才落状态**（落状态即重绘）：
-//   - Task / Flow：本仓 `cFlow.status({ sessionId })`（同一份任务树，两块各取一面）；
+//   - Task / Todo：本仓 `cFlow.status({ sessionId })`（同一份任务树：Task 取「根 → 当前」
+//     路径, Todo 取「当前节点 + 同父兄弟」）；
 //   - Jobs：宿主 `jobs.list(caller)`（`adapter/host-jobs.ts`）；
 //   - Agents：宿主 `subagents.listDescendants(sessionId)` + `cSync.aliasList()`
 //     （`adapter/host-subagents.ts`）。
@@ -79,24 +80,6 @@ function currentIdOf(
   return nodes.some((node) => node.id === id) ? id : undefined;
 }
 
-/** 循环状态（idle / running / paused）；缺省 undefined。 */
-function loopStateOf(raw: unknown): string | undefined {
-  const state = (raw as FlowStatusLike | null | undefined)?.loop?.state;
-  return typeof state === "string" && state !== "" ? state : undefined;
-}
-
-/** 模式名（plan / pipeline8 / free；自由分解的树可能没有）。 */
-function modeOf(raw: unknown): string | undefined {
-  const mode = (raw as FlowStatusLike | null | undefined)?.mode;
-  return typeof mode === "string" && mode !== "" ? mode : undefined;
-}
-
-/** 节点阶段名（模式声明的阶段表；自由分解的节点没有）。 */
-function stageNameOf(node: FlowNodeLike): string | undefined {
-  const name = node.stage?.name;
-  return typeof name === "string" && name !== "" ? name : undefined;
-}
-
 /** 沿 `parentId` 上溯得到「根 → 当前节点」的链（父链断开即停，成环靠 seen 截断）。 */
 function pathToRoot(
   current: string,
@@ -140,44 +123,47 @@ export function taskExtrasOf(raw: unknown): StatusExtras["task"] | undefined {
 }
 
 /**
- * Flow 块快照（纯函数）：标题 = `当前节点@阶段`（阶段名缺省时退模式名、循环状态），
- * 明细每节点一行（`slug@阶段 状态`，当前节点为 active、已完成为 done）。
- * `undefined` = 不建块（没有任务树）。
+ * Todo 块快照（纯函数）：当前节点 + 同父兄弟（同一层并列, 不缩进）,
+ * `done` / `total` 按这批兄弟算, `current` 标出当前节点。
+ * `undefined` = 不建块（没有任务树 / 当前节点指不出）。
  */
-export function flowExtrasOf(raw: unknown): StatusExtras["flow"] | undefined {
+export function siblingsExtrasOf(
+  raw: unknown,
+): StatusExtras["todo"] | undefined {
   const nodes = nodesOf(raw);
   if (nodes.length === 0) return undefined;
   const currentId = currentIdOf(raw, nodes);
-  const loop = loopStateOf(raw);
-  const mode = modeOf(raw);
-  // 自由分解的节点没有阶段名：退模式名（plan / pipeline8 / free），再退循环状态
-  const fallback = mode ?? loop;
-  const stageOf = (node: FlowNodeLike): string =>
-    stageNameOf(node) ??
-    fallback ??
-    (typeof node.status === "string" ? node.status : "");
+  if (currentId === undefined) return undefined;
   const current = nodes.find((node) => node.id === currentId);
-  const head =
-    current === undefined
-      ? (fallback ?? "idle")
-      : `${current.id as string}@${stageOf(current)}`;
+  if (current === undefined) return undefined;
+  // 同父 = parentId 相同（根层节点 parentId 为 null）
+  const parentId =
+    typeof current.parentId === "string" ? current.parentId : null;
+  const siblings = nodes.filter((node) =>
+    typeof node.parentId === "string"
+      ? node.parentId === parentId
+      : parentId === null,
+  );
+  if (siblings.length === 0) return undefined;
+  const titleOf = (node: FlowNodeLike): string => {
+    const goal = node.goal;
+    const text = typeof goal === "string" ? firstLine(goal) : "";
+    return text === "" ? (node.id as string) : text;
+  };
   return {
-    stage: head,
-    items: nodes.map((node) => {
-      const status = typeof node.status === "string" ? node.status : "pending";
-      return {
-        slug: node.id as string,
-        stage: stageOf(node),
-        status,
-        active: node.id === currentId,
-      };
-    }),
+    done: siblings.filter((node) => node.status === "done").length,
+    total: siblings.length,
+    items: siblings.map((node) => ({
+      title: titleOf(node),
+      status: typeof node.status === "string" ? node.status : "pending",
+      current: node.id === currentId,
+    })),
   };
 }
 
 /** 状态列数据保鲜依赖。 */
 export interface StatusColumnProbeOptions {
-  /** `cFlow` 服务惰读（Task / Flow 两块） */
+  /** `cFlow` 服务惰读（Task / Todo 两块） */
   readCFlow?: (() => unknown) | undefined;
   /** 宿主 `jobs` 服务惰读（Jobs 块） */
   readJobs?: (() => unknown) | undefined;
@@ -197,6 +183,11 @@ export interface StatusColumnProbeOptions {
   applyAgents: (sessionId: string, agents: AgentRowInfo[]) => void;
   /** 标题栏 flow-track 符号：同一份 `cFlow.status` 快照里的模式名 → 是否在 pipeline8 流程中 */
   applyFlowTrack?: ((enabled: boolean) => void) | undefined;
+  /** `cPush` 服务惰读（标题栏靶子符号的推进态） */
+  readPush?: (() => unknown) | undefined;
+  /** 标题栏靶子符号：有任务树时按推进模式落态（`none` = 无任务树或读不到推进状态） */
+  applyTaskTarget?:
+    ((state: "none" | "automatic" | "paused") => void) | undefined;
 }
 
 /** 状态列数据保鲜句柄。 */
@@ -223,7 +214,25 @@ export function createStatusColumnProbe(
     options.applyJobs(jobs);
   };
 
-  /** Task / Flow 两块（同一份 `cFlow.status` 快照）。 */
+  /** c-push 的推进模式（`automatic` / `paused`）；缺面或形状不符回 `undefined`。 */
+  const pushModeOf = (): "automatic" | "paused" | undefined => {
+    const service = options.readPush?.();
+    if (service === null || typeof service !== "object") return undefined;
+    const status = (service as { status?: unknown }).status;
+    if (typeof status !== "function") return undefined;
+    try {
+      const raw: unknown = (status as () => unknown).call(service);
+      const mode =
+        raw !== null && typeof raw === "object"
+          ? (raw as { mode?: unknown }).mode
+          : undefined;
+      return mode === "automatic" || mode === "paused" ? mode : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  /** Task / Todo 两块（同一份 `cFlow.status` 快照）+ 标题栏靶子态。 */
   const readExtrasOnce = async (sessionId: string): Promise<void> => {
     const face = asCFlow(options.readCFlow?.());
     if (face?.status === undefined) return;
@@ -231,8 +240,14 @@ export function createStatusColumnProbe(
     try {
       raw = await Promise.resolve(face.status({ sessionId }));
     } catch {
+      // 没有任务树（服务面按抛错表达）: 靶子符号回落为「无目标」
+      options.applyTaskTarget?.("none");
       return; // 读失败：保持既有快照，下个节拍再试
     }
+    if (disposed) return;
+    // 靶子符号: 有树 + 自动推进 → 绿, 有树 + 暂停 → 黄, 读不到推进状态 → 灰
+    const mode = pushModeOf();
+    options.applyTaskTarget?.(mode === undefined ? "none" : mode);
     if (disposed) return;
     // 标题栏 flow-track 符号：模式名命中 `pipeline8`（c-flow-pipeline8 注册的八段固定模式）→ 绿
     if (options.applyFlowTrack !== undefined) {
@@ -245,8 +260,8 @@ export function createStatusColumnProbe(
     const extras: StatusExtras = {};
     const task = taskExtrasOf(raw);
     if (task !== undefined) extras.task = task;
-    const flow = flowExtrasOf(raw);
-    if (flow !== undefined) extras.flow = flow;
+    const todo = siblingsExtrasOf(raw);
+    if (todo !== undefined) extras.todo = todo;
     const next = Object.keys(extras).length === 0 ? undefined : extras;
     if (same(next, options.currentExtras())) return;
     options.applyExtras(next);

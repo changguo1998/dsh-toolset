@@ -11,7 +11,6 @@ import type {
 } from "../state.ts";
 import type {
   JobInfo,
-  TodoItemLike,
   GoalActivation,
   AgentRowInfo,
 } from "../adapter/types.ts";
@@ -45,6 +44,10 @@ export interface StatusSwitches {
   notifyEnabled: boolean;
   /** flow-track 注入开关（服务面 `flowTrack.enabled(activeSessionId)` 懒读）；undefined = 未读到 → 不渲染 */
   flowTrack?: boolean | undefined;
+  /** 任务目标态（靶子符号）：`none` 灰（没有任务树或取不到推进状态）/
+   *  `automatic` 绿（自动推进, 含回合末触发）/ `paused` 黄（推进暂停）；
+   *  undefined = 还没读到 → 按灰。**始终渲染**。 */
+  taskTarget?: "none" | "automatic" | "paused" | undefined;
   /** c-push 定时状态（服务面 `cPush.status().scheduled` 懒读）；**始终渲染**,
    *  true = 已设置定时（绿）/ false 或 undefined（服务未挂载）按关（灰）。
    *  2026-11-08 裁定「该符号始终显示」；2026-12-12 起语义改为 c-push 定时（新代无
@@ -64,7 +67,7 @@ function statusStartFor(len: number, offset: number, rows: number): number {
  *  - 开关：`fa-route` U+EDA6（plan 段位）/
  *    `md-spellcheck` U+F04C6（符号统一）/ `md-bell_ring_outline` U+F009F（声音提醒）/
  *    `fa-tasks` U+F0AE（flow-track 注入开关）/ `fa-clock_o` U+F017（c-push 定时）/
- *    `fa-users` U+F0C0（Agent Teams 生效开关）
+ *    `fa-bullseye` U+F140（任务目标与推进态）/ `fa-users` U+F0C0（Agent Teams 生效开关）
  *  - 预设：`md-puzzle_outline` U+F0A66（后接预设名） */
 export const TITLE_ICON = {
   boxClosed: "\u{F03D7}",
@@ -74,6 +77,7 @@ export const TITLE_ICON = {
   plan: "\u{EDA6}",
   symbolUnify: "\u{F04C6}",
   bell: "\u{F009F}",
+  target: "\u{F140}",
   flowTrack: "\u{F0AE}",
   daemon: "\u{F017}",
   team: "\u{F0C0}",
@@ -160,6 +164,15 @@ export function titleBarSegments(
   // flow-track 注入开关：未读到服务（undefined）时整项省略，避免在没装插件的 profile 里常灰
   if (switches.flowTrack !== undefined)
     pushTo(flowSegs, TITLE_ICON.flowTrack, switches.flowTrack ? on : off);
+  // 任务目标：**始终显示**（靶子）。绿 = 已设任务目标且自动推进（心跳与回合末都推）/
+  // 黄 = 已设目标但推进暂停 / 灰 = 没设目标或取不到推进状态
+  const targetFg: ColorName =
+    switches.taskTarget === "automatic"
+      ? "green"
+      : switches.taskTarget === "paused"
+        ? "yellow"
+        : "gray";
+  pushTo(mainSegs, TITLE_ICON.target, targetFg);
   // c-push 定时：**始终显示**（未挂载 / 未设置定时按关灰），已设置定时绿
   pushTo(mainSegs, TITLE_ICON.daemon, switches.daemon === true ? on : off);
   // Agent Teams 生效开关：**始终显示**（未读到服务 undefined 时按关灰），只读不切换
@@ -216,7 +229,6 @@ function fillStatusColumnBox(box: Box, width: number): ContentRow[] {
  *  `scroll == 0` = 折叠视图（默认视图）；`scroll > 0` = 在 L0 完整行集上开窗（见函数内注释）。 */
 export function renderStatusColumn(
   goals: GoalHistory | undefined,
-  todos: TodoItemLike[] | undefined,
   jobs: JobInfo[] | undefined,
   scroll: number,
   height: number,
@@ -230,14 +242,13 @@ export function renderStatusColumn(
   /** 条目 30：goal 进度（当前轮 / 上限） */
   goalRounds?:
     { started?: number | undefined; max?: number | undefined } | undefined,
-  /** 新增五块的快照（task / flow / pin / daemon / group）。 */
+  /** 扩展块的快照（task / todo / pin / daemon / group）。 */
   extras?: StatusExtras | undefined,
 ): ContentRow[] {
   const h = Math.max(1, height);
   const w = Math.max(1, width);
   const data: StatusColumnData = {
     goals,
-    todos,
     jobs,
     agents,
     activation,

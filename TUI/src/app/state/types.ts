@@ -430,18 +430,14 @@ export type CompletionState =
 
 /** 状态列五块的数据快照（task / flow / pin / daemon / group；缺省字段 = 该块无内容 → 不渲染）。 */
 export interface StatusExtras {
-  /** 任务引擎：活跃帧 / 总帧 + 当前任务栈（自底向顶）。 */
+  /** 任务引擎：未完成数 / 总节点数 + 「根 → 当前节点」路径（纵向，末位 = 当前节点）。 */
   task?: { active: number; total: number; stack: string[] } | undefined;
-  /** flow-track：标题用的最新 `slug@阶段` + 每 slug 明细。 */
-  flow?:
+  /** 当前任务与同父兄弟（横向）：完成数 / 总数 + 条目（`current` 标出当前节点）。 */
+  todo?:
     | {
-        stage: string;
-        items: Array<{
-          slug: string;
-          stage: string;
-          status: string;
-          active: boolean;
-        }>;
+        done: number;
+        total: number;
+        items: Array<{ title: string; status: string; current: boolean }>;
       }
     | undefined;
   /** pin-note：条数 / 合计字数 / 标题。 */
@@ -463,6 +459,9 @@ export interface StatusExtras {
       }
     | undefined;
 }
+
+/** 标题栏靶子符号态：有任务目标且自动推进（含回合末触发）/ 暂停 / 无目标。 */
+export type TaskTargetState = "none" | "automatic" | "paused";
 
 /** 缓存命中率判定快照（A5：懒读 `cacheHitMonitor` 服务面 `summary(sessionId)`）。
  *  `state` 缺省 = 没有判定（无快照 / 无 usage）→ 渲染层保持 `—` 占位、不着色。 */
@@ -678,6 +677,10 @@ export interface AppState {
    *  值 = 配置 enabled 且活跃会话经 flow-arbiter 选中了流程）。undefined =
    *  还没读到服务（标题栏不渲染该符号）/ true = 打开（绿）/ false = 关闭（灰） */
   flowTrackEnabled: boolean | undefined;
+  /** 任务目标态（标题栏靶子符号）：`none` = 没有任务树或取不到推进状态（灰）/
+   *  `automatic` = 自动推进含回合末触发（绿）/ `paused` = 推进暂停（黄）；
+   *  undefined = 还没读到（按灰）。数据源 `cFlow.status` + `cPush.status().mode`。 */
+  taskTarget: TaskTargetState | undefined;
   /** c-push 定时状态（`cPush.status().scheduled` 懒读，随状态行 ticker 同步）。
    *  true = 已设置定时（标题栏符号绿）/ false = 未设置（灰）/ undefined = 还没读到服务（仍渲染，按灰） */
   daemonEnabled: boolean | undefined;

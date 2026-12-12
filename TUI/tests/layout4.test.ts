@@ -3212,7 +3212,8 @@ test("状态列：正文宽口径 = statusColWidth − 2（外缘框格 + 分隔
   // 回归：buildTopRegion 曾把 statusColWidth 满宽传给 renderStatusColumn，而实际可见
   // 正文只有 statusColWidth − 2 列（col0 状态列外缘框格、末列分隔竖线）——拼行/折行
   // 多算一列后，恰好拼满的行丢掉最后一个字符（原症状：verbose 的 on 显示成 o）。
-  // P7 起 Mode 块已从状态列移除，改用 Todo 条目做同口径的满宽拼行验证。
+  // P7 起 Mode 块已从状态列移除；2026-12-13 起 Todo 块改吃 c-flow 的兄弟快照，
+  // 这里直接用 `statusExtras.todo` 造一条满宽条目做同口径的拼行验证。
   for (const cols of [92, 120, 126]) {
     const size = { rows: 24, cols };
     let s = initialState();
@@ -3220,11 +3221,16 @@ test("状态列：正文宽口径 = statusColWidth − 2（外缘框格 + 分隔
     const bodyW = frameGeometry(s, size).statusColWidth - 2; // 可见正文宽
     // todo 首行 = 标记 2 列 + 正文（折行宽 = 状态列正文宽 − 2）→ 正文取 bodyW − 2 恰好拼满
     const content = "x".repeat(Math.max(1, bodyW - 2));
-    s = reduceState(s, {
-      type: "todo-write",
-      sessionId: "s1",
-      todos: [{ content, status: "pending" }],
-    });
+    s = {
+      ...s,
+      statusExtras: {
+        todo: {
+          done: 0,
+          total: 1,
+          items: [{ title: content, status: "pending", current: true }],
+        },
+      },
+    };
     const g = frameGeometry(s, size);
     const rows = buildFrame(s, size).map((r) =>
       rowAnsi(r).replace(/\x1b\[[0-9;]*m/g, ""),
@@ -3237,7 +3243,7 @@ test("状态列：正文宽口径 = statusColWidth − 2（外缘框格 + 分隔
       `cols=${cols}: Todo 标题完整: ` + JSON.stringify(joined),
     );
     assert.ok(
-      joined.includes(`○ ${content}`),
+      joined.includes(`● ${content}`),
       `cols=${cols}: 满宽 todo 行末字符不被截断: ` + JSON.stringify(joined),
     );
     for (const l of top)

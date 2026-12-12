@@ -92,7 +92,9 @@
 
 ### 5.3 状态列（左列，`components/StatusColumn.ts` + `runtime/status-column.ts`）
 
-- 六块：Goal / Todo / Jobs / Agents / Task / Flow；Pin / Daemon / Group 因本仓无服务面整块省略。
+- 五块：Goal / Todo / Jobs / Agents / Task；Pin / Daemon / Group 因本仓无服务面整块省略。
+- Todo：数据源是 c-flow 的「当前节点 + 同父兄弟」——同一层并列，当前节点标 `●` 且 active，其余兄弟按节点状态取 `○` / `✓` / `✗` / `□`，标题 `Todo 完成数/总数` 按这批兄弟算；宿主 `todo/write` 不再进状态列（事件与状态字段保留）。
+- Task：取 `cFlow.status({ sessionId })` 回执的「根 → 当前节点」路径，纵向排列、末位为当前帧，标题给未完成数 / 整树节点数；「整树完成」时保留末节点完成态，不出现空态。
 - 保鲜：随状态行 1 秒节拍各读一次快照，值变化才落状态（不误清空既有快照、不阻塞出帧）。
 - 折叠四级：L0 不折叠 → L1 隐藏已完成 → L2 只留进行中 → L3 进行中压 1 行；按帧高自动选级。
 - 交互：`Ctrl+S` 聚焦 / 收起两态；聚焦时 `↑/↓` 与 `PgUp/PgDn` 滚该列。
@@ -170,7 +172,7 @@
 | ---- | ---------- | ---------------------------------- | ----------------------------------------------------------------------------------- |
 | 1    | 本地命令   | 21 条                              | 36 条（含 5 个别名），且不登记进 `cCommand`                                         |
 | 2    | 标题栏     | 含详略符号                         | 无详略符号；定时符号改指 c-push，flow 符号接 pipeline8                              |
-| 3    | 状态列     | 九块                               | 六块（Pin / Daemon / Group 无服务面，整块省略）                                     |
+| 3    | 状态列     | 九块                               | 五块（Pin / Daemon / Group 无服务面，整块省略；Todo 与 Task 改取 c-flow 任务树）    |
 | 4    | 模型面工具 | `tui_local_log` / `notice_history` | 单工具 `c_log`（来源 shell / notice）                                               |
 | 5    | 宽度实测   | 单一开关                           | `TUI_WIDTH_PROBE` 管实测与落盘、`TUI_WIDTH_DUMP` 管诊断落盘                         |
 | 6    | 列表 Enter | 详情 / 策略 / 中断三动作按面板     | 主操作按命令分派（`/jobs` 取消任务、`/skills` `/tools` 取详情、`/search` 展示链接） |

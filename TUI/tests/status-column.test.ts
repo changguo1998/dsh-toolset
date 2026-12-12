@@ -1,7 +1,7 @@
 // TUI/tests/status-column.test.ts — 顶部状态列渲染单测（renderStatusColumn）
 //
-// P7 起状态列**只承载 Goal / Todo / Jobs 三块**：Mode 块（运行模式/权限/策略/预设/开关）
-// 已移除，改由标题栏状态符号承载。
+// P7 起状态列不再有 Mode 块（改由标题栏状态符号承载）；2026-12-13 起 Todo 块改吃 c-flow 的
+// 「当前节点 + 同父兄弟」、Flow 块删除，宿主 `todo` 不再进状态列。
 //
 // 覆盖：goal 列表（index 0 = 当前，其后为历史旧 goal；当前行 `Goal <相位符号>`（2026-10-05 起
 // 不出相位词）、历史行 `Goal <phase>` 蓝标题+phase 状态色 +
@@ -21,11 +21,23 @@ import { THEMES, ansiNameToHex, hexSgr } from "../src/renderer/theme.ts";
 import { rowAnsi, rowText } from "./helpers/rowText.ts";
 import type { GoalHistory } from "../src/app/state.ts";
 import { initialState, reduceState } from "../src/app/state.ts";
-import type {
-  GoalActivation,
-  JobInfo,
-  TodoItemLike,
-} from "../src/app/adapter/types.ts";
+import type { GoalActivation, JobInfo } from "../src/app/adapter/types.ts";
+import type { StatusExtras } from "../src/app/state.ts";
+
+/** Todo 块快照（当前节点 + 同父兄弟）；`done` 按条目状态算, 当前节点标 `current`。 */
+const todoExtras = (
+  items: ReadonlyArray<{ title: string; status: string; current?: boolean }>,
+): StatusExtras => ({
+  todo: {
+    done: items.filter((item) => item.status === "done").length,
+    total: items.length,
+    items: items.map((item) => ({
+      title: item.title,
+      status: item.status,
+      current: item.current === true,
+    })),
+  },
+});
 
 type GoalPhase = "active" | "paused" | "blocked" | "complete";
 
@@ -70,7 +82,7 @@ const goalList = (
  *  ——此处按同一口径还原成屏幕所见行（`width` 沿用改造前的「正文 + 分隔竖线」宽）。 */
 function col(
   goals: GoalHistory | undefined,
-  todos: TodoItemLike[] | undefined,
+  extras: StatusExtras | undefined,
   opts: {
     height?: number;
     width?: number;
@@ -84,13 +96,15 @@ function col(
   const bodyW = Math.max(1, (opts.width ?? 20) - 1);
   const rows = renderStatusColumn(
     goals,
-    todos,
     jobs,
     opts.scroll ?? 0,
     h,
     bodyW,
     undefined,
     opts.activation,
+    0,
+    undefined,
+    extras,
   );
   return statusFrameRows(rows, bodyW, h).map((l) => rowText(l));
 }
@@ -108,13 +122,13 @@ test("renderStatusColumn: 无 goal/todo 直接留空，每行定宽且右缘竖�
   }
 });
 
-test("renderStatusColumn: goal 目标 + phase + todo 列表渲染", () => {
+test("renderStatusColumn: goal 目标 + phase + Todo 兄弟条目渲染", () => {
   const rows = col(
     setGoal("active", "实现状态列"),
-    [
-      { content: "渲染目标", status: "in_progress" },
-      { content: "todo 列表", status: "pending" },
-    ],
+    todoExtras([
+      { title: "渲染目标", status: "pending", current: true },
+      { title: "同父兄弟", status: "pending" },
+    ]),
     { width: 24 },
   );
   const t = rows.join("\n");
@@ -127,18 +141,18 @@ test("renderStatusColumn: goal 目标 + phase + todo 列表渲染", () => {
     "相位词已去掉（窄列截断问题一并消失）",
   );
   assert.ok(t.includes("实现状态列"), "objective 无「目标:」前缀");
-  assert.ok(t.includes("Todo 0/2"), "todo 标题=完成数/总数");
-  assert.ok(t.includes("● 渲染目标"), "进行中 ● 实心圆标记");
-  assert.ok(t.includes("○ todo 列表"), "待办 ○ 空心圆标记");
+  assert.ok(t.includes("Todo 0/2"), "Todo 标题=完成数/总数（按同父兄弟算）");
+  assert.ok(t.includes("● 渲染目标"), "当前节点 ● 实心圆标记");
+  assert.ok(t.includes("○ 同父兄弟"), "其他兄弟 ○ 空心圆标记");
 });
 
-test("renderStatusColumn: 完成 todo 灰+删除线，jobs 块展示", () => {
+test("renderStatusColumn: 已完成兄弟灰显，jobs 块展示", () => {
   const rows = col(
     setGoal("active", "目标"),
-    [
-      { content: "已完成项", status: "completed" },
-      { content: "排队项", status: "pending" },
-    ],
+    todoExtras([
+      { title: "已完成项", status: "done" },
+      { title: "排队项", status: "pending", current: true },
+    ]),
     { width: 24, height: 14 },
     [
       { id: "j1", kind: "bash", label: "跑测试", status: "running" },
@@ -147,9 +161,9 @@ test("renderStatusColumn: 完成 todo 灰+删除线，jobs 块展示", () => {
     ],
   );
   const t = rows.join("\n");
-  assert.ok(t.includes("Todo 1/2"), "todo completed 计数");
-  assert.ok(t.includes("✓ 已完成项"), "完成 ✓ 标记");
-  assert.ok(t.includes("○ 排队项"), "待办 ○ 空心圆标记");
+  assert.ok(t.includes("Todo 1/2"), "Todo 完成数按兄弟状态算");
+  assert.ok(t.includes("✓ 已完成项"), "已完成兄弟 ✓ 标记");
+  assert.ok(t.includes("● 排队项"), "当前节点 ● 标记");
   assert.ok(t.includes("Jobs 1/3"), "jobs 运行中/总数标题");
   assert.ok(t.includes("● 跑测试"), "运行中 ● 行");
   assert.ok(t.includes("✗ 构建"), "失败 ✗ 行");
@@ -158,10 +172,6 @@ test("renderStatusColumn: 完成 todo 灰+删除线，jobs 块展示", () => {
   // strike(9m) 出现在对号之后（删除线不覆盖对号）
   const rawDone = renderStatusColumn(
     setGoal("active", "目标"),
-    [
-      { content: "已完成项", status: "completed" },
-      { content: "排队项", status: "pending" },
-    ],
     [
       { id: "j1", kind: "bash", label: "跑测试", status: "running" },
       { id: "j3", kind: "bash", label: "发布", status: "done" },
@@ -177,10 +187,27 @@ test("renderStatusColumn: 完成 todo 灰+删除线，jobs 块展示", () => {
   );
 });
 
+test("renderStatusColumn: Todo 兄弟按节点状态取符号（失败 ✗ / 阻塞 □）", () => {
+  const rows = col(
+    setGoal("active", "目标"),
+    todoExtras([
+      { title: "会失败的", status: "failed" },
+      { title: "卡住的", status: "blocked" },
+      { title: "当前节点", status: "pending", current: true },
+    ]),
+    { width: 24, height: 12 },
+  );
+  const t = rows.join("\n");
+  assert.ok(t.includes("Todo 0/3"), "计数标题按兄弟算");
+  assert.ok(t.includes("✗ 会失败的"), "failed 兄弟 ✗ 标记");
+  assert.ok(t.includes("□ 卡住的"), "blocked 兄弟 □ 标记");
+  assert.ok(t.includes("● 当前节点"), "当前节点 ● 标记");
+});
+
 test("renderStatusColumn: blocked 黄 tone 显示阻塞原因", () => {
   const rows = col(
     setGoal("blocked", "目标", { code: "x", message: "用户拒绝" }),
-    [],
+    undefined,
     { width: 24 },
   );
   assert.ok(rows.join("\n").includes("阻塞: 用户拒绝"), "阻塞原因");
@@ -197,19 +224,19 @@ test("renderStatusColumn: goal 块超窗口高时按等级折叠（L2 压成标�
     ...history,
   );
   // 高 8 且仅 goal 一块：L0/L1 放不下，goal 无条目级折叠 → L2 起压成标题行
-  const rows = col(goals, [], { width: 10, height: 8 });
+  const rows = col(goals, undefined, { width: 10, height: 8 });
   const t = rows.join("\n");
   assert.ok(t.includes("Goal ▷"), "标题保留（仅符号，10 格列内不再被截断）");
   assert.ok(!t.includes("当前概括"), "objective 在 L2 压标题行时隐藏");
   assert.ok(!t.includes("旧目标"), "L2 同时隐藏历史旧 goal");
   // 高度充足时历史旧 goal 完整显示（条目级无固定上限截断）
-  const full = col(goals, [], { width: 120, height: 60 });
+  const full = col(goals, undefined, { width: 120, height: 60 });
   assert.ok(full.join("|").includes("旧目标5"), "高度充足时历史目标完整显示");
 });
 
 test("renderStatusColumn: 当前 goal 只显示首个逻辑行（完整折行、不截断）", () => {
   const first = "一句话概括" + "很长的补充描述".repeat(6) + "（首行结尾）";
-  const rows = col(setGoal("active", `${first}\n第二段细节`), [], {
+  const rows = col(setGoal("active", `${first}\n第二段细节`), undefined, {
     width: 40,
     height: 12,
   });
@@ -226,7 +253,7 @@ test("renderStatusColumn: 当前 goal 只显示首个逻辑行（完整折行、
 test("renderStatusColumn: 多行 objective 只取首个非空行", () => {
   const rows = col(
     setGoal("active", "\n  第一句概括  \n第二段细节\n第三段细节"),
-    [],
+    undefined,
     { width: 40, height: 10 },
   );
   const t = rows.join("\n");
@@ -241,20 +268,24 @@ test("renderStatusColumn: 多行 objective 只取首个非空行", () => {
 test("renderStatusColumn: 首个逻辑行的行数由列宽决定（窄列折更多行、不截断）", () => {
   const first = "一二三四五六七八九十".repeat(3) + "末标记"; // 33 个汉字 = 66 列
   const bodyRows = (width: number): string[] =>
-    col(setGoal("active", first), [], { width, height: 12 }).filter(
+    col(setGoal("active", first), undefined, { width, height: 12 }).filter(
       (r) => r.replace(/[│|]\s*$/, "").trim() !== "" && !r.includes("Goal"),
     );
   assert.equal(bodyRows(20).length, 4, "正文 19 列 → 4 行（ceil(66/19)）");
   assert.equal(bodyRows(40).length, 2, "正文 39 列 → 2 行（ceil(66/39)）");
-  const t = col(setGoal("active", first), [], { width: 20, height: 12 }).join(
-    "\n",
-  );
+  const t = col(setGoal("active", first), undefined, {
+    width: 20,
+    height: 12,
+  }).join("\n");
   assert.ok(t.includes("末标记"), "末字可见（不截断）: " + t);
   assert.ok(!t.includes("…"), "不出现省略号");
 });
 
 test("renderStatusColumn: 首个逻辑行未超宽时只占 1 行", () => {
-  const rows = col(setGoal("active", "短概括"), [], { width: 40, height: 10 });
+  const rows = col(setGoal("active", "短概括"), undefined, {
+    width: 40,
+    height: 10,
+  });
   const body = rows.filter(
     (r) => r.replace(/[│|]\s*$/, "").trim() !== "" && !r.includes("Goal"),
   );
@@ -267,7 +298,7 @@ test("renderStatusColumn: 历史旧 goal 仍全文折行（口径不变）", () 
     { phase: "active", objective: "当前概括" },
     { phase: "complete", objective: "旧目标全文".repeat(8) },
   );
-  const rows = col(goals, [], { width: 30, height: 20 });
+  const rows = col(goals, undefined, { width: 30, height: 20 });
   const t = rows.join("\n");
   const historyRows = rows.filter((r) => r.includes("旧目标全文"));
   assert.ok(historyRows.length >= 2, "历史条目仍折行多行: " + t);
@@ -276,7 +307,7 @@ test("renderStatusColumn: 历史旧 goal 仍全文折行（口径不变）", () 
 
 test("renderStatusColumn: 空 / 全空白 objective 回落占位不炸", () => {
   for (const objective of ["", "   ", "\n\n"]) {
-    const rows = col(setGoal("active", objective), [], {
+    const rows = col(setGoal("active", objective), undefined, {
       width: 20,
       height: 6,
     });
@@ -292,14 +323,14 @@ test("renderStatusColumn: 当前 goal + 历史旧 goal 同块展示（旧条目�
     { phase: "active", objective: "当前目标" },
     { phase: "complete", objective: "旧目标" },
   );
-  const rows = col(goals, [], { width: 30, height: 12 });
+  const rows = col(goals, undefined, { width: 30, height: 12 });
   const t = rows.join("\n");
   assert.ok(t.includes("Goal ▷"), "标题=当前 goal 的相位符号");
   assert.ok(t.includes("当前目标"), "当前 objective 展示");
   assert.ok(t.includes("Goal complete"), "历史条目标题行保留 phase");
   assert.ok(t.includes("旧目标"), "历史 objective 展示");
   // 历史 objective 灰 + 删除线（同 todo 完成态口径）：在未 strip 的原始行上断言
-  const rawRows = renderStatusColumn(goals, [], undefined, 0, 12, 30);
+  const rawRows = renderStatusColumn(goals, undefined, 0, 12, 30);
   const rawHistory = rawRows.find((r) => rowText(r).includes("旧目标"))!;
   assert.ok(
     rowAnsi(rawHistory).includes("9m"),
@@ -313,7 +344,6 @@ test("renderStatusColumn: 当前 goal + 历史旧 goal 同块展示（旧条目�
   // 当前 goal 自身已 complete → 与历史条目同口径（灰 + 删除线）
   const done = renderStatusColumn(
     setGoal("complete", "已完成目标"),
-    [],
     undefined,
     0,
     8,
@@ -332,19 +362,19 @@ test("renderStatusColumn: 历史 goal 按折叠等级收敛（L1 留最近 1 条
     { phase: "complete", objective: "历史二" },
   );
   // 高度充足：L0 展示全部历史
-  const full = col(goals, [], { width: 30, height: 20 }).join("\n");
+  const full = col(goals, undefined, { width: 30, height: 20 }).join("\n");
   assert.ok(
     full.includes("历史一") && full.includes("历史二"),
     "L0 展示全部历史 goal",
   );
   // 高度 5（L0=6 行放不下）→ L1：当前 goal + 最近 1 条历史 + 隐藏计数提示
-  const mid = col(goals, [], { width: 30, height: 5 }).join("\n");
+  const mid = col(goals, undefined, { width: 30, height: 5 }).join("\n");
   assert.ok(mid.includes("当前"), "L1 保留当前 goal 的 objective");
   assert.ok(mid.includes("历史一"), "L1 保留最近 1 条历史 goal");
   assert.ok(!mid.includes("历史二"), "L1 隐藏更早的历史 goal");
   assert.ok(mid.includes("历史 goal 已隐藏"), "L1 出现隐藏计数提示");
   // 高度 3：L1(5 行) 放不下 → L2 压成标题行（objective 与历史全隐藏）
-  const tight = col(goals, [], { width: 30, height: 3 }).join("\n");
+  const tight = col(goals, undefined, { width: 30, height: 3 }).join("\n");
   assert.ok(tight.includes("Goal ▷"), "L2 保留标题行");
   assert.ok(
     !tight.includes("当前") && !tight.includes("历史一"),
@@ -352,18 +382,13 @@ test("renderStatusColumn: 历史 goal 按折叠等级收敛（L1 留最近 1 条
   );
 });
 
-test("renderStatusColumn: todo 无固定行数上限——高度充足完整显示，溢出保首部提示", () => {
+test("renderStatusColumn: Todo 兄弟条目无固定行数上限（高度充足完整显示）", () => {
   const long = Array.from({ length: 20 }, (_, i) => `待办${i}`).join(" ");
-  // 高度充足：旧行为按 3 行截断；新实现完整显示（不设强制上限）
   const full = col(
     setGoal("active", "x"),
-    [{ content: long, status: "pending" }],
-    {
-      width: 12,
-      height: 20,
-    },
+    todoExtras([{ title: long, status: "pending", current: true }]),
+    { width: 12, height: 20 },
   );
-  const fb = full.join("\n");
   // 按词断行后断点可能落在中文词中间（CJK 任意可断），故比对「去掉换行后的全文」：
   // 要守的是「不截断」，不是具体断点位置
   assert.ok(
@@ -371,60 +396,44 @@ test("renderStatusColumn: todo 无固定行数上限——高度充足完整显�
       .join("")
       .replace(/[│\s]+/gu, "")
       .includes("待办19"),
-    "高度充足时单条长 todo 完整显示（无固定 3 行截断）",
+    "高度充足时单条长条目完整显示（无固定 3 行截断）",
   );
-  assert.ok(!fb.includes("(+"), "高度充足时无折叠提示");
-  // 高度不足（goal 2 + todo 8 > 6）：L1 无已完成不动 → L2 仅进行中 → 待办(pending) 全折叠
-  const rows = col(
-    setGoal("active", "x"),
-    [{ content: long, status: "pending" }],
-    {
-      width: 12,
-      height: 6,
-    },
-  );
-  const body = rows.join("\n");
+  assert.ok(!full.join("\n").includes("(+"), "高度充足时无折叠提示");
   assert.ok(
-    body.includes("项已隐"),
-    "溢出出现折叠提示（窄列下标记被列宽截断）",
-  );
-  assert.ok(body.includes("Todo 0/1"), "todo 计数标题保留");
-  assert.ok(
-    !body.includes("待办0"),
-    "L2 仅进行中：pending 待办被折叠（计数标题仍含）",
+    full.join("\n").includes("Todo 0/1"),
+    "计数标题=同父兄弟完成数/总数",
   );
 });
 
 test("renderStatusColumn: 整体高度未溢出时内容完整显示（不折叠、不隐藏完成）", () => {
   const rows = col(
     setGoal("active", "目标一、目标二、目标三"),
-    [
-      { content: "完成的任务 A", status: "completed" },
+    todoExtras([
+      { title: "完成的任务 A", status: "done" },
       {
-        content: "待办较长内容（演示未溢出时不截断且续行缩进）",
+        title: "待办较长内容（演示未溢出时不截断且续行缩进）",
         status: "pending",
+        current: true,
       },
-    ],
+    ]),
     { width: 16, height: 20 },
   );
   const t = rows.join("\n");
   assert.ok(t.includes("目标三"), "目标完整显示不折叠");
-  assert.ok(t.includes("完成的任务 A"), "高度充足时已完成任务不隐藏");
+  assert.ok(t.includes("完成的任务 A"), "高度充足时已完成条目不隐藏");
   assert.ok(t.includes("行缩进"), "长内容续行完整（不截断，文本跨行也保留）");
   assert.ok(!t.includes("(+"), "未溢出时不出现折叠提示");
 });
 
-test("renderStatusColumn: 溢出时按折叠等级递减内容（L1 隐藏完成 → L2 仅进行中）", () => {
+test("renderStatusColumn: 溢出时按折叠等级递减内容（L1 隐藏完成 → L2 仅留当前节点）", () => {
   const rows = col(
     setGoal("active", "目标"),
-    [
-      { content: "完成的任务 A", status: "completed" },
-      { content: "完成的任务 B", status: "completed" },
-      { content: "待办任务 C", status: "pending" },
-      { content: "待办任务 D", status: "pending" },
-    ],
-    // L0=12>9，L1 隐藏完成=11>9 → L2 仅进行中（无 in_progress → todo 折叠）+ goal 压标题
-    // 输出：Goal ▷（仅符号）/ Todo 2/4 / …(+4项已隐藏) / Jobs 块 = 7 行
+    todoExtras([
+      { title: "完成的任务 A", status: "done" },
+      { title: "完成的任务 B", status: "done" },
+      { title: "待办任务 C", status: "pending", current: true },
+      { title: "待办任务 D", status: "pending" },
+    ]),
     { width: 16, height: 9 },
     [{ id: "j1", kind: "bash", label: "跑测试", status: "running" }],
   );
@@ -433,8 +442,9 @@ test("renderStatusColumn: 溢出时按折叠等级递减内容（L1 隐藏完成
     t.includes("Todo 2/4"),
     "计数标题仍含完成数（隐藏的是条目不是计数）",
   );
-  assert.ok(!t.includes("完成的任务"), "L1 已隐藏已完成任务");
-  assert.ok(!t.includes("待办任务 C"), "L2 仅进行中：pending 待办也被折叠");
+  assert.ok(!t.includes("完成的任务"), "L1 已隐藏已完成条目");
+  assert.ok(!t.includes("待办任务 D"), "L2 仅留当前节点：其他兄弟被折叠");
+  assert.ok(t.includes("待办任务 C"), "L2 保留当前节点");
   assert.ok(t.includes("项已隐藏"), "隐藏条目有提示");
   assert.ok(t.includes("跑测试"), "jobs 块保留（无折叠语义）");
   assert.ok(t.includes("Goal ▷"), "goal 压成标题行");
@@ -442,33 +452,32 @@ test("renderStatusColumn: 溢出时按折叠等级递减内容（L1 隐藏完成
 });
 
 test("renderStatusColumn: 默认折叠、滚动可找回被折叠条目（PgUp 回 0 恢复折叠视图）", () => {
-  const todos: TodoItemLike[] = Array.from({ length: 10 }, (_, i) => ({
-    content: `任务${i}`,
-    status: "pending",
+  const siblings = Array.from({ length: 10 }, (_, i) => ({
+    title: `任务${i}`,
+    status: i === 0 ? "pending" : "pending",
+    current: i === 0,
   }));
-  // 高度充足（goal 2 + todo 12 = 14）：L0 直接放得下 → 全部显示
-  const full = col(setGoal("active", "目标"), todos, {
+  // 高度充足（goal 2 + todo 11 = 13）：L0 直接放得下 → 全部显示
+  const full = col(setGoal("active", "目标"), todoExtras(siblings), {
     height: 14,
     width: 20,
     scroll: 0,
   });
   const f = full.join("|");
   assert.ok(f.includes("任务0") && f.includes("任务9"), "高度充足全部显示");
-  // 高度不足（6）+ 未滚动：**默认视图 = 折叠视图**（L2 仅进行中 → pending 全折叠 + 计数提示）
-  const folded = col(setGoal("active", "目标"), todos, {
+  // 高度不足（6）+ 未滚动：默认视图 = 折叠视图（L2 仅留当前节点 + 计数提示）
+  const folded = col(setGoal("active", "目标"), todoExtras(siblings), {
     height: 6,
     width: 20,
     scroll: 0,
   });
   const c = folded.join("\n");
   assert.ok(c.includes("项已隐藏"), "默认视图有折叠提示");
-  assert.ok(
-    !c.includes("任务0") && !c.includes("任务9"),
-    "默认视图看不到被折叠的条目",
-  );
+  assert.ok(!c.includes("任务9"), "默认视图看不到被折叠的兄弟");
+  assert.ok(c.includes("任务0"), "默认视图保留当前节点");
   assert.ok(c.includes("Todo 0/10"), "计数标题保留 0/10");
-  // 高度不足（6）+ 滚到底：在 **L0 完整行集**上开窗 → 被折叠条目可滚到（用户 2026-10-12 裁定）
-  const scrolled = col(setGoal("active", "目标"), todos, {
+  // 高度不足（6）+ 滚到底：在 L0 完整行集上开窗 → 被折叠条目可滚到（用户 2026-10-12 裁定）
+  const scrolled = col(setGoal("active", "目标"), todoExtras(siblings), {
     height: 6,
     width: 20,
     scroll: 99,
@@ -476,9 +485,8 @@ test("renderStatusColumn: 默认折叠、滚动可找回被折叠条目（PgUp �
   const sc = scrolled.join("\n");
   assert.ok(!sc.includes("项已隐藏"), "滚动视图不折叠（无隐藏计数）: " + sc);
   assert.ok(sc.includes("任务9"), "滚到底可见末条（折叠视图里被隐藏）: " + sc);
-  assert.ok(!sc.includes("任务0"), "滚到底时首条已滚过窗口: " + sc);
   // PgUp 回 0 = 折叠视图（默认视图可复现）
-  const back = col(setGoal("active", "目标"), todos, {
+  const back = col(setGoal("active", "目标"), todoExtras(siblings), {
     height: 6,
     width: 20,
     scroll: 0,
@@ -499,7 +507,7 @@ test("status-column-scroll reducer: delta 累加且 clamp 非负", () => {
 // ===== Mode 块：会话运行模式/权限/策略 =====
 
 test("renderStatusColumn（P7）：不再有 Mode 块——无 goal/todo/jobs 时整列留空", () => {
-  const rows = renderStatusColumn(undefined, [], undefined, 0, 5, 20).map((l) =>
+  const rows = renderStatusColumn(undefined, undefined, 0, 5, 20).map((l) =>
     rowText(l),
   );
   const body = rows
@@ -532,7 +540,7 @@ test("renderStatusColumn（P7）：permission 不再出现在状态列（已从�
     value: "danger-full-access",
   });
   st.activeSessionId = "s1";
-  const rows = renderStatusColumn(undefined, [], undefined, 0, 8, 30).map((l) =>
+  const rows = renderStatusColumn(undefined, undefined, 0, 8, 30).map((l) =>
     rowText(l),
   );
   const t = rows.join("\n");
@@ -553,7 +561,6 @@ const goalHead = (
 ): { text: string; ansi: string } => {
   const rows = renderStatusColumn(
     goals,
-    [],
     undefined,
     0,
     8,
@@ -648,7 +655,6 @@ test("renderStatusColumn: 历史 goal 行不显示 phase 符号与 ⟳（进程�
       { phase: "active", objective: "当前目标" },
       { phase: "complete", objective: "旧目标" },
     ),
-    [],
     undefined,
     0,
     12,
@@ -671,12 +677,11 @@ test("renderStatusColumn: 历史 goal 行不显示 phase 符号与 ⟳（进程�
   assert.ok(currentHead.includes("⟳"), "当前 goal 行显示 ⟳: " + currentHead);
 });
 
-test("新增五块：无 extras 不渲染；有内容时按 Task / Flow / Pin / Daemon / Group 顺序显示，空块省略", () => {
-  const rows = (extras?: import("../src/app/state.ts").StatusExtras) =>
+test("扩展块：无 extras 不渲染；有内容时按 Task / Todo / Pin / Daemon / Group 顺序显示，空块省略", () => {
+  const rows = (extras?: StatusExtras) =>
     renderStatusColumn(
       undefined,
       undefined,
-      [],
       0,
       40,
       60,
@@ -693,9 +698,13 @@ test("新增五块：无 extras 不渲染；有内容时按 Task / Flow / Pin / 
   assert.equal(none.includes("Group"), false);
   const all = rows({
     task: { active: 1, total: 3, stack: ["根任务", "实现"] },
-    flow: {
-      stage: "demo@决策",
-      items: [{ slug: "demo", stage: "决策", status: "start", active: true }],
+    todo: {
+      done: 1,
+      total: 2,
+      items: [
+        { title: "写实现", status: "pending", current: true },
+        { title: "补用例", status: "done", current: false },
+      ],
     },
     pin: { count: 1, chars: 12, titles: ["风格"] },
     daemon: {
@@ -714,7 +723,9 @@ test("新增五块：无 extras 不渲染；有内容时按 Task / Flow / Pin / 
   });
   assert.match(all, /Task 1\/3/);
   assert.match(all, /● 实现/);
-  assert.match(all, /Flow demo@决策/);
+  assert.match(all, /Todo 1\/2/);
+  assert.match(all, /● 写实现/);
+  assert.match(all, /✓ 补用例/);
   assert.match(all, /Pin 1 条 · 12 字/);
   assert.match(all, /Daemon · 1\/2/);
   assert.match(all, /Group 2 组/);

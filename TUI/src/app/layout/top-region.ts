@@ -192,7 +192,7 @@ export function buildTopRegion(
   const useLeftFrame = geom.leftFrame;
   const useRightFrame = geom.rightFrame;
   // 当前活跃会话字段（goal 历史/todo/模式/策略/预设）：状态列与状态行共用口径
-  const { goals, todos, mode, policy, preset } = activeSessionFields(state);
+  const { goals, mode, policy, preset } = activeSessionFields(state);
   // 区域顶部为独立标题栏（会话标题行 + 实线下划线）。
   // 排列方式与两 pane 宽高在 frameGeometry 内一次算定（纵向：标题栏行数由会话区
   // 承担；横向：两 pane 等高，中间 1 列内部分隔竖线）。
@@ -307,7 +307,6 @@ export function buildTopRegion(
     ? []
     : renderStatusColumn(
         goals,
-        todos,
         state.jobs,
         state.statusColumnScroll,
         contentTopH,
@@ -483,6 +482,7 @@ export function buildTopRegion(
               symbolUnify: state.symbolUnify,
               notifyEnabled: state.notifyEnabled,
               flowTrack: state.flowTrackEnabled,
+              taskTarget: state.taskTarget,
               daemon: state.daemonEnabled,
             },
             contentW,

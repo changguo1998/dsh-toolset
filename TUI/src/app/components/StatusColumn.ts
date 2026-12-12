@@ -23,7 +23,6 @@ import type {
   GoalActivation,
   GoalSnapshotLike,
   JobInfo,
-  TodoItemLike,
 } from "../adapter/types.ts";
 import type { Box, Node, StyledText } from "../layout/box.ts";
 import { h, styled, v } from "../layout/box.ts";
@@ -64,12 +63,6 @@ const GOAL_ACTIVATION_COLOR: Record<GoalActivation, "green" | "gray"> = {
 };
 
 /** todo 状态标记（占 2 列：符号 + 1 空格；续行缩进与之等宽） */
-const TODO_MARKER: Record<TodoItemLike["status"], string> = {
-  pending: "○ ", // 待办：空心圆
-  in_progress: "● ", // 进行中：实心圆（黄）
-  completed: "✓ ",
-};
-
 /** 状态列折叠等级（全局统一递增尝试）：
  *  L0 不折叠；L1 隐藏已完成条目（goal 保留最近 1 条历史）；L2 仅保留进行中条目
  *  （goal 压成标题行）；L3 进行中条目也压为 1 行。 */
@@ -126,7 +119,6 @@ interface FoldedBlock {
 /** 状态列数据（内容层入参；宽度不进内容层——折行归排版库） */
 export interface StatusColumnData {
   goals?: GoalHistory | undefined;
-  todos?: TodoItemLike[] | undefined;
   jobs?: JobInfo[] | undefined;
   /** 子代理目录快照（Agents 块；缺省 / 空数组 = 整块省略） */
   agents?: AgentRowInfo[] | undefined;
@@ -291,12 +283,29 @@ function flexItem(
   };
 }
 
-/** 新增五块（Task / Flow / Pin / Daemon / Group）；无内容不建块（与 Jobs / Agents 同口径） */
+/** c-flow 节点状态的符号与颜色（pending ○ / done ✓ / failed ✗ / blocked □）。 */
+function nodeMark(status: string): {
+  symbol: string;
+  color: "yellow" | "red" | "gray" | undefined;
+} {
+  switch (status) {
+    case "done":
+      return { symbol: "✓", color: "gray" };
+    case "failed":
+      return { symbol: "✗", color: "red" };
+    case "blocked":
+      return { symbol: "□", color: "red" };
+    default:
+      return { symbol: "○", color: "yellow" };
+  }
+}
+
+/** 扩展块（Task / Todo / Pin / Daemon / Group）；无内容不建块（与 Jobs / Agents 同口径） */
 function extrasBlocks(extras: StatusExtras | undefined): StatusBlock[] {
   const out: StatusBlock[] = [];
   if (extras === undefined) return out;
   const head = (text: string): FrameSegment[] => [seg(text, { fg: "blue" })];
-  // Task：当前任务栈（自底向顶；最上层 = 当前帧）
+  // Task：当前任务路径（根 → 当前节点；末位 = 当前帧）
   if (extras.task !== undefined && extras.task.stack.length > 0) {
     const stack = extras.task.stack;
     out.push({
@@ -309,46 +318,23 @@ function extrasBlocks(extras: StatusExtras | undefined): StatusBlock[] {
       ),
     });
   }
-  // Flow：标题取最新 `slug@阶段`；明细每 slug 一行
-  if (extras.flow !== undefined && extras.flow.items.length > 0) {
+  // Todo：当前节点 + 同父兄弟（同一层并列；当前节点标 ● 且 active）
+  const siblings = extras.todo;
+  if (siblings !== undefined && siblings.items.length > 0) {
     out.push({
-      id: "flow",
-      head: head(`Flow ${extras.flow.stage}`),
-      items: extras.flow.items.map((record) => {
-        const symbol =
-          record.status === "blocked"
-            ? "✗"
-            : record.status === "done"
-              ? "✓"
-              : record.status === "note"
-                ? "○"
-                : "●";
-        const fg =
-          record.status === "blocked"
-            ? ("red" as const)
-            : record.status === "done" || record.status === "note"
-              ? ("gray" as const)
-              : ("yellow" as const);
-        return {
-          segments: [],
-          row: h([
-            styled([seg(`${symbol} `, { fg })], {
-              wrap: { mode: "none", hint: "none" },
-            }),
-            styled([seg(record.slug)], {
-              // slug 含 `-` / `/`，按词断点可断
-              wrap: { mode: "word" },
-              widthStyle: "fill",
-              widthMin: 1,
-            }),
-            styled([seg(`@${record.stage} ${record.status}`)], {
-              wrap: { mode: "none", hint: "none" },
-            }),
-          ]),
-          hanging: 0,
-          done: !record.active,
-          active: record.active,
-        };
+      id: "todo",
+      head: head(`Todo ${siblings.done}/${siblings.total}`),
+      items: siblings.items.map((item) => {
+        const body = item.title === "" ? "（空目标）" : item.title;
+        // 当前节点用实心圆强调；其余兄弟按节点状态取符号
+        const mark = item.current
+          ? { symbol: "●", color: "yellow" as const }
+          : nodeMark(item.status);
+        return flexItem(mark.symbol, body, "", {
+          ...(mark.color === undefined ? {} : { fg: mark.color }),
+          done: item.status === "done",
+          active: item.current,
+        });
       }),
     });
   }
@@ -434,16 +420,6 @@ function statusColumnBlocks(data: StatusColumnData): StatusBlock[] {
       head: goalHead(current, data.activation, data.goalRounds),
       items,
       historyFrom,
-    });
-  }
-  // todo 块：标题（完成数/总数，蓝）+ 列表（每条完整折行，不设强制行数上限）
-  const list = data.todos ?? [];
-  if (list.length > 0) {
-    const done = list.filter((t) => t.status === "completed").length;
-    blocks.push({
-      id: "todo",
-      head: [seg(`Todo ${done}/${list.length}`, { fg: "blue" })],
-      items: list.map(todoItem),
     });
   }
   // jobs 块：只在有任务时显示；标题 `Jobs 运行中/总数`（蓝）+ 每任务一条
@@ -558,42 +534,6 @@ function goalHistoryItem(e: GoalEntry): StatusItem {
     hanging: 0,
     wrap: { mode: "word" },
     done: true,
-    active: false,
-  };
-}
-
-/** todo 条目：首行带标记，续行停在首行文字起点（悬挂缩进 = 标记宽）。
- *  完成态对号（灰，无线）不被删除线覆盖；正文/续行灰 + 删除线；进行中整项黄（换行后颜色不丢） */
-function todoItem(t: TodoItemLike): StatusItem {
-  const body = t.content === "" ? "（空项）" : t.content;
-  const mark = TODO_MARKER[t.status];
-  const hanging = displayWidth(mark);
-  if (t.status === "completed") {
-    return {
-      segments: [
-        seg(TODO_MARKER.completed, { fg: "gray" }),
-        seg(body, { fg: "gray", strike: true }),
-      ],
-      hanging,
-      wrap: { mode: "word" },
-      done: true,
-      active: false,
-    };
-  }
-  if (t.status === "in_progress") {
-    return {
-      segments: [seg(mark + body, { fg: "yellow" })],
-      hanging,
-      wrap: { mode: "word" },
-      done: false,
-      active: true,
-    };
-  }
-  return {
-    segments: [seg(mark + body)],
-    hanging,
-    wrap: { mode: "word" },
-    done: false,
     active: false,
   };
 }

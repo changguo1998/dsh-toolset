@@ -200,6 +200,8 @@ export type StateAction =
   | { type: "symbol-unify"; on: boolean }
   /** flow-track 注入开关态（`flowTrack.enabled(activeSessionId)` 懒读；标题栏符号用） */
   | { type: "flow-track"; enabled: boolean }
+  /** 任务目标态（标题栏靶子符号用：无目标 / 自动推进 / 暂停） */
+  | { type: "task-target"; state: "none" | "automatic" | "paused" }
   /** c-push 定时状态（`cPush.status().scheduled` 懒读；标题栏定时符号用） */
   | { type: "daemon"; enabled: boolean }
   | { type: "status-extras"; extras: StatusExtras | undefined }

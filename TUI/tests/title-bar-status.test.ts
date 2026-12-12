@@ -211,6 +211,61 @@ test("plan 段位：服务未挂载 → plan 符号灰；cFlow 有树 → 按阶
   withFlow.app.dispose({ exit: false });
 });
 
+test("任务目标靶子符号：无树灰 / 自动推进绿 / 暂停黄", async () => {
+  const mk = (
+    status: (() => Promise<unknown>) | undefined,
+    mode: "automatic" | "paused",
+  ) =>
+    createTestApp({
+      size: { cols: 120, rows: 24 },
+      tickerIntervalMs: 5,
+      cFlow: () => (status === undefined ? {} : { status }),
+      cPush: () => ({ status: () => ({ mode, scheduled: false }) }),
+    });
+
+  // 没有任务树（服务面抛错）→ 灰
+  const none = mk(() => Promise.reject(new Error("还没有任务树")), "automatic");
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await none.flush();
+  assert.equal(none.app.state.taskTarget, "none");
+  assert.equal(
+    fgOf(none.renderer.frames.at(-1)?.rows ?? [], TITLE_ICON.target),
+    "gray",
+    "无任务树 → 靶子灰",
+  );
+  none.app.dispose({ exit: false });
+
+  // 有树 + cPush 自动推进 → 绿
+  const auto = mk(
+    () => Promise.resolve({ rootId: "root", currentNodeId: "root", tree: [] }),
+    "automatic",
+  );
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await auto.flush();
+  assert.equal(auto.app.state.taskTarget, "automatic");
+  assert.equal(
+    fgOf(auto.renderer.frames.at(-1)?.rows ?? [], TITLE_ICON.target),
+    "green",
+    "自动推进 → 靶子绿",
+  );
+  auto.app.dispose({ exit: false });
+
+  // 有树 + cPush 暂停 → 黄
+  const paused = mk(
+    () => Promise.resolve({ rootId: "root", currentNodeId: "root", tree: [] }),
+    "paused",
+  );
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await paused.flush();
+  assert.equal(paused.app.state.taskTarget, "paused");
+  assert.equal(
+    fgOf(paused.renderer.frames.at(-1)?.rows ?? [], TITLE_ICON.target),
+    "yellow",
+    "暂停 → 靶子黄",
+  );
+  paused.app.dispose({ exit: false });
+});
+
 test("归一化器：approval/policy 与 agent-preset/selected 的窄化（非法值丢弃）", () => {
   const normalizer = new HostEventNormalizer({
     activeSessionId: () => "session-1",

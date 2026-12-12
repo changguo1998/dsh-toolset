@@ -85,6 +85,7 @@ export function initialState(
     notifyEnabled: opts?.notifyEnabled ?? true, // 声音提醒（配置项，只读展示）
     flowTrackEnabled: undefined, // flow-track 注入开关：未读到服务前不渲染符号
     daemonEnabled: undefined, // c-push 定时状态：未读到服务时符号按关（灰）显示
+    taskTarget: undefined, // 任务目标态：未读到服务前靶子符号按灰显示
     statusExtras: undefined, // 状态列五块：未读到来源前不渲染
     cacheJudge: undefined, // 缓存命中率判定：未读到服务前无判定（A5 懒读）
     planStage: undefined, // plan 当前段：未读到服务前 plan 符号按关灰显示

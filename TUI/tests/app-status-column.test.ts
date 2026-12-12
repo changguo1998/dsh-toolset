@@ -1,8 +1,8 @@
 // TUI/tests/app-status-column.test.ts — 状态列九块的数据接线与折叠 / 键位
 //
 // 覆盖：
-//  - 能接数据的块（Goal / Todo / Jobs / Agents / Task / Flow）按数据面上屏，缺面的块
-//    （Pin / Daemon / Group）整块省略（不出现空占位）；
+//  - 能接数据的块（Goal / Todo / Jobs / Agents / Task）按数据面上屏，缺面的块
+//    （Pin / Daemon / Group）整块省略（不出现空占位）；Todo 与 Task 两块都吃 c-flow 快照；
 //  - 四级折叠取值：L0 全出 / L1 隐藏已完成 / L2 仅进行中 / L3 每条压 1 行；
 //  - `Ctrl+S` 两态：未聚焦 → 聚焦；已聚焦 → 收起且状态列宽归 0、焦点回会话区；
 //  - 刷新节拍：单飞（上一次未回不叠加）、值变化才落状态。
@@ -17,7 +17,7 @@ import { frameGeometry } from "../src/app/layout/geometry.ts";
 import { handleKey } from "../src/app/runtime/keys.ts";
 import {
   createStatusColumnProbe,
-  flowExtrasOf,
+  siblingsExtrasOf,
   taskExtrasOf,
 } from "../src/app/runtime/status-column.ts";
 import { renderStatusColumn } from "../src/app/layout/title-bar.ts";
@@ -47,7 +47,13 @@ const FLOW = {
       status: "pending",
       stage: { name: "implement" },
     },
-    { id: "root/a2", parentId: "root", goal: "写用例", status: "pending" },
+    {
+      id: "root/a2",
+      parentId: "root",
+      order: 2,
+      goal: "写用例",
+      status: "done",
+    },
   ],
 };
 
@@ -56,7 +62,7 @@ async function settle(ms = 40): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-test("状态列（事件面）：Goal / Todo 两块上屏，缺面三块整块省略", async () => {
+test("状态列（事件面）：Goal 块上屏，宿主 todo 退出状态列，缺面三块整块省略", async () => {
   const t = createTestApp({ size: SIZE, tickerIntervalMs: 5 });
   t.app.onSessionEvent(
     { id: "session-1" },
@@ -95,14 +101,15 @@ test("状态列（事件面）：Goal / Todo 两块上屏，缺面三块整块�
   assert.ok(text.includes("Goal"), "Goal 块在");
   assert.ok(text.includes("把状态列接上数据"), "Goal 显示目标首行");
   assert.ok(text.includes("⟳"), "Goal 标题带自动续轮开关（activation armed）");
-  assert.ok(text.includes("Todo 0/1"), "Todo 块在");
+  assert.ok(!text.includes("Todo"), "宿主 todo 不再进状态列（裁定第 17 条）");
+  assert.ok(!text.includes("接数据面"), "宿主 todo 条目不渲染");
   for (const head of ["Pin", "Daemon", "Group"]) {
     assert.ok(!text.includes(head), `${head} 缺面 → 不渲染`);
   }
   t.app.dispose({ exit: false });
 });
 
-test("状态列（数据面）：Jobs / Agents / Task / Flow 四块上屏", async () => {
+test("状态列（数据面）：Jobs / Agents / Task / Todo 四块上屏", async () => {
   const t = createTestApp({
     size: SIZE,
     tickerIntervalMs: 5,
@@ -150,25 +157,23 @@ test("状态列（数据面）：Jobs / Agents / Task / Flow 四块上屏", asyn
     ["小助手"],
   );
   assert.equal(t.app.state.statusExtras?.task?.total, 3);
-  assert.equal(t.app.state.statusExtras?.flow?.stage, "root/a1@implement");
+  assert.equal(t.app.state.statusExtras?.todo?.total, 2);
 
   const text = frameTexts(t).join("\n");
   assert.ok(text.includes("Jobs 1/2"), "Jobs 块在（运行中 1 / 共 2）");
   assert.ok(text.includes("Agents 1/1"), "Agents 块在");
   assert.ok(text.includes("小助手"), "Agents 显示名取 cSync 别名");
-  assert.ok(text.includes("Task 2/3"), "Task 块在（未完成 2 / 共 3）");
+  assert.ok(text.includes("Task 1/3"), "Task 块在（未完成 1 / 共 3）");
   assert.ok(text.includes("接数据面"), "Task 栈含当前节点目标");
-  assert.ok(
-    text.includes("Flow root/a1@implement"),
-    "Flow 标题取当前节点@阶段",
-  );
+  assert.ok(text.includes("Todo 1/2"), "Todo 块按同父兄弟算完成数/总数");
+  assert.ok(!text.includes("Flow"), "Flow 块已删除");
   for (const head of ["Pin", "Daemon", "Group"]) {
     assert.ok(!text.includes(head), `${head} 缺面 → 不渲染`);
   }
   t.app.dispose({ exit: false });
 });
 
-test("状态列：服务全缺 → 只有 Goal/Todo 这类事件面块，Jobs/Agents/Task/Flow 不出现", async () => {
+test("状态列：服务全缺 → 只有 Goal 这类事件面块，Jobs/Agents/Task/Todo 不出现", async () => {
   const t = createTestApp({ size: SIZE, tickerIntervalMs: 5 });
   await settle();
   await t.flush();
@@ -177,7 +182,7 @@ test("状态列：服务全缺 → 只有 Goal/Todo 这类事件面块，Jobs/Ag
     "Jobs",
     "Agents",
     "Task",
-    "Flow",
+    "Todo",
     "Pin",
     "Daemon",
     "Group",
@@ -187,29 +192,43 @@ test("状态列：服务全缺 → 只有 Goal/Todo 这类事件面块，Jobs/Ag
   t.app.dispose({ exit: false });
 });
 
-test("Task / Flow 快照：栈沿父子链上溯、当前节点缺失则不建块", () => {
+test("Task / Todo 快照：栈沿父子链上溯，Todo 取同父兄弟", () => {
   assert.deepEqual(taskExtrasOf(FLOW), {
-    active: 2,
+    active: 1,
     total: 3,
     stack: ["做状态列", "接数据面"],
   });
-  const flow = flowExtrasOf(FLOW);
-  assert.equal(flow?.stage, "root/a1@implement");
-  assert.deepEqual(flow?.items[1], {
-    slug: "root/a1",
-    stage: "implement",
-    status: "pending",
-    active: true,
+  // 当前节点 root/a1 的同父兄弟 = root/a1、root/a2（root 是父节点, 不在兄弟里）
+  assert.deepEqual(siblingsExtrasOf(FLOW), {
+    done: 1,
+    total: 2,
+    items: [
+      { title: "接数据面", status: "pending", current: true },
+      { title: "写用例", status: "done", current: false },
+    ],
   });
-  assert.equal(flow?.items[0]?.active, false, "非当前节点不 active");
   // 没有树 / 当前节点指不出 → 两块都不建
   assert.equal(taskExtrasOf(null), undefined);
-  assert.equal(flowExtrasOf({ tree: [] }), undefined);
+  assert.equal(siblingsExtrasOf({ tree: [] }), undefined);
   assert.equal(
     taskExtrasOf({ tree: [{ id: "root", status: "pending" }] }),
     undefined,
     "currentNodeId 缺失 → 指不出当前帧 → 不建块",
   );
+  assert.equal(
+    siblingsExtrasOf({ tree: [{ id: "root", status: "pending" }] }),
+    undefined,
+  );
+  // 分组标题只取目标首行
+  const multiline = {
+    currentNodeId: "root",
+    tree: [
+      { id: "root", parentId: null, goal: "第一行\n第二行", status: "pending" },
+    ],
+  };
+  assert.deepEqual(siblingsExtrasOf(multiline)?.items, [
+    { title: "第一行", status: "pending", current: true },
+  ]);
 });
 
 test("Jobs / Agents 归一：非数组 / 抛错回 undefined，只留运行中且无诊断的直接子代", () => {
@@ -263,37 +282,61 @@ test("Jobs / Agents 归一：非数组 / 抛错回 undefined，只留运行中�
 });
 
 test("折叠四级：L0 全出 / L1 隐藏已完成 / L2 仅进行中 / L3 每条压 1 行", () => {
-  const todos = [
-    { content: "待办项", status: "pending" as const },
-    { content: "进行中项", status: "in_progress" as const },
-    { content: "已完成项甲", status: "completed" as const },
-    { content: "已完成项乙", status: "completed" as const },
-  ];
-  const rows = (height: number): string[] =>
-    renderStatusColumn(undefined, todos, undefined, 0, height, 30).map((row) =>
-      row.segments.map((seg) => seg.text).join(""),
-    );
+  // Todo 块条目 = 当前节点 + 同父兄弟（c-flow 快照）；`current` 即折叠语义里的「进行中」
+  const extras = (titles: readonly string[], current: string) => ({
+    todo: {
+      done: titles.filter((t) => t.startsWith("已完成")).length,
+      total: titles.length,
+      items: titles.map((title) => ({
+        title,
+        status: title.startsWith("已完成") ? "done" : "pending",
+        current: title === current,
+      })),
+    },
+  });
+  const rows = (height: number, titles: readonly string[], current: string) =>
+    renderStatusColumn(
+      undefined,
+      undefined,
+      0,
+      height,
+      30,
+      undefined,
+      undefined,
+      0,
+      undefined,
+      extras(titles, current),
+    ).map((row) => row.segments.map((seg) => seg.text).join(""));
+  const titles = ["待办项", "进行中项", "已完成项甲", "已完成项乙"];
   // L0：全部条目
-  const l0 = rows(30).join("\n");
+  const l0 = rows(30, titles, "进行中项").join("\n");
   assert.ok(
     l0.includes("待办项") &&
       l0.includes("进行中项") &&
       l0.includes("已完成项甲") &&
       l0.includes("已完成项乙"),
   );
-  // L1：隐藏已完成 + 隐藏计数提示（L0 = 5 行放不下，L1 = 4 行恰好放下）
-  const l1 = rows(4).join("\n");
+  // L1：隐藏已完成 + 隐藏计数提示
+  const l1 = rows(4, titles, "进行中项").join("\n");
   assert.ok(!l1.includes("已完成项"), "L1 隐藏已完成");
   assert.ok(l1.includes("…(+2项已隐藏)"), "L1 出隐藏计数提示");
-  // L2：仅进行中（L1 = 4 行放不下，L2 = 标题 + 进行中 + 隐藏计数 = 3 行）
-  const l2 = rows(3).join("\n");
+  // L2：只有进行中（当前节点）与隐藏提示
+  const l2 = rows(3, titles, "进行中项").join("\n");
   assert.ok(l2.includes("进行中项"), "L2 留进行中");
   assert.ok(!l2.includes("待办项"), "L2 隐藏未进行");
   // L3：内容层压 1 行（长文本不折行，行数不变）
-  const long = [
-    { content: "很长的进行中条目".repeat(8), status: "in_progress" as const },
-  ];
-  const l3 = renderStatusColumn(undefined, long, undefined, 0, 1, 12);
+  const l3 = renderStatusColumn(
+    undefined,
+    undefined,
+    0,
+    1,
+    12,
+    undefined,
+    undefined,
+    0,
+    undefined,
+    extras(["很长".repeat(24)], "很长".repeat(24)),
+  );
   assert.equal(l3.length, 1, "L3 每条压 1 行");
 });
 

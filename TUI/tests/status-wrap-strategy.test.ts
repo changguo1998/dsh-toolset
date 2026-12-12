@@ -2,14 +2,14 @@
 //
 // 覆盖：
 //  - E1：条目叶子透传折行属性；L3 折叠态仍「一条一行」（`{ mode: "none" }`）
-//  - E2：各块按内容选风格——Goal objective / Todo / Flow slug 用按词断点，
+//  - E2：各块按内容选风格——Goal objective / Todo 兄弟条目用按词断点，
 //        窄列下不在词中间断开；jobs / 阻塞原因保持单行
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { renderStatusColumn } from "../src/app/layout/title-bar.ts";
-import type { TodoItemLike } from "../src/app/adapter/types.ts";
+import type { StatusExtras } from "../src/app/state.ts";
 
 /** 行文本（去掉行尾空白，便于断言） */
 const lines = (
@@ -22,9 +22,13 @@ const lines = (
       .replace(/\s+$/u, ""),
   );
 
-const todo = (content: string): TodoItemLike => ({
-  content,
-  status: "in_progress",
+/** Todo 块快照（当前节点 + 同父兄弟）：一条兄弟, 当前节点标 `current`。 */
+const todoExtras = (title: string, current = true): StatusExtras => ({
+  todo: {
+    done: 0,
+    total: 1,
+    items: [{ title, status: "pending", current }],
+  },
 });
 
 test("E1：L3 折叠时条目仍一条一行（不软折行）", () => {
@@ -32,25 +36,35 @@ test("E1：L3 折叠时条目仍一条一行（不软折行）", () => {
   const folded = lines(
     renderStatusColumn(
       undefined,
-      [todo("abcdefghijklmnopqrstuvwxyz")],
       undefined,
       0,
       3,
       8,
+      undefined,
+      undefined,
+      0,
+      undefined,
+      todoExtras("abcdefghijklmnopqrstuvwxyz"),
     ),
   );
-  assert.equal(folded.length, 2, "标题 + 一条条目");
-  assert.equal(folded[1], "● abcdefghijklmnopqrstuvwxyz");
+  // 标题 + 压成 1 行的条目 + 隐藏计数提示（条目不再软折行）
+  assert.equal(folded[0], "Todo 0/1");
+  assert.ok(folded[1]?.startsWith("● abcdef"), `条目压 1 行: ${folded[1]}`);
+  assert.match(folded[2] ?? "", /^…\(\+\d+行\)$/u);
 
   // 高度充裕 → 不折叠，按列宽折成多行
   const wrapped = lines(
     renderStatusColumn(
       undefined,
-      [todo("abcdefghijklmnopqrstuvwxyz")],
       undefined,
       0,
       30,
       8,
+      undefined,
+      undefined,
+      0,
+      undefined,
+      todoExtras("abcdefghijklmnopqrstuvwxyz"),
     ),
   );
   assert.ok(wrapped.length > 2, "未折叠时应折行");
@@ -66,7 +80,7 @@ test("E1：jobs 条目保持单行（改造前「一条一行」）", () => {
       startedAt: 0,
     },
   ];
-  const rows = lines(renderStatusColumn(undefined, undefined, jobs, 0, 30, 8));
+  const rows = lines(renderStatusColumn(undefined, jobs, 0, 30, 8));
   assert.equal(rows.length, 2, "标题 + 一条任务行");
 });
 
@@ -84,29 +98,13 @@ test("E2：Goal objective 窄列下不在词中间断开", () => {
       },
     },
   ];
-  const rows = lines(
-    renderStatusColumn(goals, undefined, undefined, 0, 30, 10),
-  );
+  const rows = lines(renderStatusColumn(goals, undefined, 0, 30, 10));
   assert.deepEqual(rows.slice(1), ["alpha-", "beta-", "gamma-", "delta"]);
 });
 
-test("E2：Flow slug 窄列下按词断点折行", () => {
-  const extras = {
-    flow: {
-      stage: "实现",
-      items: [
-        {
-          slug: "wrap-strategy-core",
-          stage: "实现",
-          status: "active",
-          active: true,
-        },
-      ],
-    },
-  };
+test("E2：Todo 兄弟条目窄列下按词断点折行", () => {
   const rows = lines(
     renderStatusColumn(
-      undefined,
       undefined,
       undefined,
       0,
@@ -116,10 +114,10 @@ test("E2：Flow slug 窄列下按词断点折行", () => {
       undefined,
       0,
       undefined,
-      extras,
+      todoExtras("wrap-strategy-core"),
     ),
   );
-  // 标题行 + 条目行；slug 在 `-` 处断开（窄列下超宽单元仍回落逐字符）
+  // 标题行 + 条目行；条目在 `-` 处断开（窄列下超宽单元仍回落逐字符）
   assert.ok(rows.length >= 2, "应有标题与条目行");
   const chunks = rows
     .slice(1)

@@ -7,6 +7,9 @@
 // 逐行 diff 一致」为可执行证据（做法照旧路径 vs 新路径的先例：旧实现从改造前提交
 // `cca30c3` 取出后**冻结**在 TUI/tests/fixtures/status-column-old.ts）。
 //
+// 宿主 `todo` 已退出状态列（Todo 块改吃 c-flow 的「当前节点 + 同父兄弟」），本文件只比对
+// Goal / Jobs / Agents 与 Goal 的相位/轮次开关。
+//
 // 三部分：
 //  A. 等价矩阵：无裸 `\n` 的输入（旧实现表现正确的场景）逐行文本 + ANSI 逐行一致；
 //  B. 改造点：裸 `\n`（旧实现把一行写断的真机症状）在新实现下正常折行、且不产生控制字符；
@@ -34,13 +37,13 @@ import type {
   AgentRowInfo,
   GoalActivation,
   JobInfo,
-  TodoItemLike,
 } from "../src/app/adapter/types.ts";
 
 /** 一批 state 快照：两侧实现共用同一输入（`bodyW` = 状态列正文宽） */
 interface Snapshot {
   goals?: GoalHistory | undefined;
-  todos?: TodoItemLike[] | undefined;
+  /** 旧实现的入参（宿主 todo 已退出状态列, 恒为 undefined）。 */
+  todos?: undefined;
   jobs?: JobInfo[] | undefined;
   agents?: AgentRowInfo[] | undefined;
   activation?: GoalActivation | undefined;
@@ -119,23 +122,8 @@ const GOALS: Snapshot["goals"][] = [
   ),
 ];
 
-const TODOS: Snapshot["todos"][] = [
-  undefined,
-  [],
-  [{ content: "待办一", status: "pending" }],
-  [
-    { content: "进行中的任务内容较长需要折行显示", status: "in_progress" },
-    // completed 条目取**不折行**内容：折行时旧实现续行无缩进（历史不一致），
-    // 属已知差异，由下面「completed 续行悬挂缩进」用例单独钉住
-    { content: "完", status: "completed" },
-    { content: "待办", status: "pending" },
-  ],
-  [{ content: "", status: "pending" }],
-  Array.from({ length: 12 }, (_, i) => ({
-    content: i % 3 === 2 ? "完" : `任务${i}`,
-    status: (["pending", "in_progress", "completed"] as const)[i % 3]!,
-  })),
-];
+/** 宿主 `todo` 已退出状态列（用户 2026-12-13 裁定第 17 条）: 矩阵里只留空输入。 */
+const TODOS: Snapshot["todos"][] = [undefined];
 
 const JOBS: Snapshot["jobs"][] = [
   undefined,
@@ -214,7 +202,6 @@ for (const activation of [undefined, "armed", "disarmed"] as const)
     for (const runTokens of [0, 17, 40])
       EXTRAS.push({
         goals: goalList({ phase: "active", objective: LONG }),
-        todos: TODOS[3],
         jobs: JOBS[2],
         agents: AGENTS[4],
         activation,
@@ -236,7 +223,6 @@ function newRows(
 ): ReturnType<typeof statusFrameRows> {
   const rows = renderStatusColumn(
     s.goals,
-    s.todos,
     s.jobs,
     s.scroll ?? 0,
     height,
@@ -325,7 +311,8 @@ test("状态列等价性：新旧实现逐行文本与 ANSI 一致（全套快�
       }
     }
   }
-  assert.ok(checked > 20000, `矩阵规模 = ${checked}`);
+  // 宿主 todo 退出状态列后快照维度少一档（原 6 档 → 1 档），矩阵规模随之下调
+  assert.ok(checked > 10000, `矩阵规模 = ${checked}`);
 });
 
 test("状态列等价性：相位开关 / 轮次进度 / 闪烁节拍各档一致", () => {
@@ -357,7 +344,6 @@ test("滚动档位：scroll == 0 仍与旧实现逐行等价，scroll > 0 起为
         objective: LONG,
       },
     ),
-    todos: TODOS[5],
     jobs: JOBS[2],
     agents: AGENTS[3],
   };
@@ -391,42 +377,6 @@ test("滚动档位：scroll == 0 仍与旧实现逐行等价，scroll > 0 起为
 });
 
 // ---------- A2. 已知差异（有意变更，非等价） ----------
-
-test("已知差异：completed todo 折行时续行改为悬挂对齐（旧实现续行无缩进）", () => {
-  // 旧实现 todoItemRows 的 completed 分支只给首行挂标记、续行**不补缩进**（与
-  // in_progress / pending 两个分支不一致，续行也比正文短 2 列）；新实现按 D2.3 统一用
-  // `hanging`（= 标记宽）缩进。差异 = 续行前导 2 空格的**对齐修正**：折行边界与文本
-  // 一字不变（同一列宽下逐行去缩进/补白后完全一致），只是续行不再贴左。
-  const todos: TodoItemLike[] = [
-    { content: "已完成的任务需要折行", status: "completed" },
-  ];
-  const bodyW = 8;
-  const height = 10;
-  const o = statusFrameRows(
-    oldRenderStatusColumn(undefined, todos, undefined, 0, height, bodyW + 1),
-    bodyW,
-    height,
-  ).map((r) => rowText(r));
-  const n = newRows({ todos }, bodyW, height).map((r) => rowText(r));
-  const strip = (r: string): string => r.replace(/│$/, "").trim();
-  assert.equal(n.length, o.length, "行数一致（折行边界不变）");
-  assert.deepEqual(n.map(strip), o.map(strip), "去缩进与补白后逐行文本一致");
-  assert.equal(
-    o[2]!.length - o[2]!.trimStart().length,
-    0,
-    "旧：续行无缩进（历史不一致）",
-  );
-  assert.equal(
-    n[2]!.length - n[2]!.trimStart().length,
-    2,
-    "新：续行悬挂缩进 = 标记宽 2 列",
-  );
-  assert.equal(
-    n[1]!.length - n[1]!.trimStart().length,
-    0,
-    "首行仍以标记起头（无额外缩进）",
-  );
-});
 
 // ---------- B. 改造点：裸 `\n` 不再把一行写断 ----------
 
@@ -485,23 +435,16 @@ test("改造点：多行 objective 的当前 goal 只取首个逻辑行（口径
   assert.ok(!joined.includes("第二段细节"), "后续逻辑行不展示: " + joined);
 });
 
-test("改造点：todo / agents 条目内容含裸 `\\n` 时按物理行折行（不再写断）", () => {
+test("改造点：agents 条目内容含裸 `\\n` 时按物理行折行（不再写断）", () => {
   const state = withSession({
     goals: goalList({ phase: "active", objective: "目标" }),
-    todos: [{ content: "第一行\n第二行", status: "pending" }],
-    agents: [{ id: "a1", label: "别名\n第二行", status: "running" }],
+    agents: [{ id: "a1", label: "第一行\n第二行", status: "running" }],
   });
   const cells = statusCellTexts(state, 100, 30);
   const joined = cells.join("\n");
   assert.ok(!cells.some((c) => c.includes("\n")), "单元格不含裸换行");
-  assert.ok(joined.includes("第一行"), "todo 首物理行: " + joined);
-  assert.ok(joined.includes("第二行"), "todo 第二物理行独立成行: " + joined);
-  // 续行停在首行文字起点（悬挂缩进 2 列 = 标记宽）
-  const cont = cells.find((c) => c.includes("第二行"))!;
-  assert.ok(
-    cont.startsWith("  第二行"),
-    "续行悬挂缩进 = 标记宽（2 列）: " + JSON.stringify(cont),
-  );
+  assert.ok(joined.includes("第一行"), "首物理行: " + joined);
+  assert.ok(joined.includes("第二行"), "第二物理行独立成行: " + joined);
 });
 
 // ---------- C. 帧级断言 ----------
@@ -519,7 +462,6 @@ test("帧级：状态列每行显示宽恒为 statusColWidth、行文本不含�
           { phase: "complete", objective: "一句话概括\n细节: 换行内容" },
           { phase: "complete", objective: ASCII_LONG },
         ),
-        todos: TODOS[3],
         jobs: JOBS[2],
         agents: AGENTS[3],
       });
@@ -560,7 +502,6 @@ test("帧级：状态列滚动后（PgDn 路径）每行仍定宽、无控制字
       { phase: "active", objective: LONG },
       { phase: "complete", objective: "旧目标" },
     ),
-    todos: TODOS[5],
     jobs: JOBS[2],
     agents: AGENTS[3],
   });
@@ -591,7 +532,6 @@ test("帧级：状态列滚动后（PgDn 路径）每行仍定宽、无控制字
 test("帧级：Ctrl+S 隐藏状态列后整帧不含状态列内容（宽度归 0）", () => {
   const shown = withSession({
     goals: goalList({ phase: "active", objective: "状态列独有目标文本" }),
-    todos: TODOS[3],
   });
   const hidden = reduceState(shown, { type: "status-column", visible: false });
   const size = { cols: 100, rows: 24 };
@@ -615,7 +555,7 @@ test("帧级：Ctrl+S 隐藏状态列后整帧不含状态列内容（宽度归 
 /** 造一个带状态列内容的 AppState（活跃会话 s1） */
 function withSession(fields: {
   goals?: GoalHistory | undefined;
-  todos?: TodoItemLike[] | undefined;
+  todos?: undefined;
   jobs?: JobInfo[] | undefined;
   agents?: AgentRowInfo[] | undefined;
 }): AppState {

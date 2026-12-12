@@ -607,6 +607,12 @@ export class App {
         if (this.#state.flowTrackEnabled === enabled) return;
         this.dispatch({ type: "flow-track", enabled });
       },
+      // 标题栏靶子符号：有任务树时按 c-push 推进模式落态（自动推进绿 / 暂停黄 / 无目标灰）
+      readPush: () => this.#cPush?.(),
+      applyTaskTarget: (state) => {
+        if (this.#state.taskTarget === state) return;
+        this.dispatch({ type: "task-target", state });
+      },
     });
     this.#mention = createMentionScheduler({
       getState: () => this.#state,
