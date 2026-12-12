@@ -1,7 +1,7 @@
 # c-flow 真机两处修：父 agent 回退取法与回滚后中止位复位（2026-12-12）
 
 > 接取条目：`docs/BACKLOG.md`「c-flow：宿主 rc.5 的 `turn/end` 实参不带 `session.agent`，语义验收与 `subagent` / `workflow` 后端一律 `blocked`」；「c-flow：`flow rollback` 置上的中止位不复位，回滚后推进永久停摆」
-> 状态：进行中（等重启后真机复核）
+> 状态：关闭（2026-12-13 关闭；真机复核结论见第 8 节）
 > 层：项目级（`c-flow`）
 
 ## 1. 目标与判据
@@ -67,3 +67,8 @@
 
 1. 真机复核未做：需重启宿主（插件重载才会清掉旧的中止位），再按第 6 节第 4 行验一遍六项。
 2. 本文件的 `docs/BACKLOG.md` 条目清理与归档属收尾步骤，待提交确认后执行。
+
+## 8. 真机复核结论（2026-12-13，本会话）
+
+1. 父 agent：`c_flow_decompose({ mode: "plan" })` 后的语义验收不再报「取不到父 agent」，失败点前移到子代理 provider 未传（`SubagentError: no subagent provider registered for "undefined"`），说明回退取法生效；provider 缺口已另立条目。
+2. 中止位：用户执行回滚后 `loop.state` 变 `paused`、消息「已回滚到节点 root」；随后 `c_flow_run continue` 返回 `paused: false`、消息「推进已开启（c_flow_run continue）」，推进恢复，无永久停摆。

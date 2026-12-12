@@ -1,7 +1,7 @@
 # c-flow 任务列表改为「DFS 当前叶子 + 分解」模型（2026-12-13）
 
 > 接取条目：`docs/BACKLOG.md`「c-flow: 任务列表改为『DFS 当前叶子 + 分解』模型」
-> 状态：进行中
+> 状态：关闭（2026-12-13 关闭；机械验收与真机确认结论见第 10 节与第 11.1 节）
 > 层：项目级（跨 `c-flow` 与 `TUI`）
 
 ## 1. 目标与判据
@@ -273,3 +273,17 @@ pnpm -C c-flow exec node --experimental-transform-types --test c-flow/tests/curr
 2. `cFlow.register` 的 `build` 回调：登记签名仍保留并保存，但起根与分解都不再调用它（起根只建自由根，模式只贡献阶段表）。是否删除该字段属接口取舍，待用户裁定后另立条目。
 3. `docs/BACKLOG.md` 的关闭清理（把 §2 条目移出、在 §1 记索引行）与追踪文档移入 `docs/archived/` 属收尾步骤，待提交确认后执行。
 4. 计划外发现、未改动：`docs/BACKLOG.md` §2 首条「状态列六块审计」里的缺陷 ⑦⑧ 随 Flow 块删除而失效，需在关闭该条目时统一改写。
+
+## 11.1 真机确认结论（2026-12-13，本会话）
+
+真机在用户当前会话内用 `c_flow_run` / `c_flow_decompose` / `c_flow_status` 逐项执行：
+
+1. `c_flow_run new` → `loop.state: "paused"`、`paused: true`，消息「已建根 root，推进已暂停」✓
+2. `c_flow_decompose({ mode: "plan" })` → 在根下建 `root/a1`（规划，`readonly: true`）、`root/a2`（执行）、`root/a3`（验收），`currentNodeId` 前移到 `root/a1` ✓；已有树时 `c_flow_run new` 被拒（「起根会覆盖它」）✓
+3. 非当前任务分解（`parentId: "root/a2"`）被拒：回「只能分解当前任务 root/a1」✓
+4. 缺验收声明（`semantic` 无 `acceptCriteria`）时整次分解被拒 ✓
+5. 只读阶段门禁：`write` 与 `c_run` 均回「当前阶段 规划 只读」；回退到无阶段节点后 `bash` 恢复可用 ✓
+6. 停住与重跑：`root/a1` 语义验收两次 `blocked`，`continue` 后置回 `pending`、重试清零并重跑一次 ✓（`failed` 达上限路径未触发）
+7. 整树完成：两个机械验收子任务 `passed` → 当前任务回到父节点 `root` → `root` 验收 `skipped` → `loop.state: "paused"`、消息「节点 root 已通过，整树推进完成」✓
+
+真机暴露、已另立条目的三项：语义验收未传 provider（宿主回 `no subagent provider registered for "undefined"`）；`blocked` 当回合不 `pausePush`（晚一回合）；无阶段节点的阶段记录 `stage` 回落成节点 id。
