@@ -78,9 +78,28 @@ export class FakeCascade implements CCascade {
   }
 }
 
-/** 假 agent：记下每次 `followup` 的正文，可指定抛错。 */
+/** 从注入消息里抽正文块（用例沿用 `texts` 断言正文透传）。 */
+function messageTextOf(message: unknown): string {
+  const record =
+    message !== null && typeof message === "object"
+      ? (message as Record<string, unknown>)
+      : undefined;
+  const content = record?.["content"];
+  if (!Array.isArray(content)) return "";
+  let text = "";
+  for (const block of content) {
+    if (block === null || typeof block !== "object") continue;
+    const item = block as Record<string, unknown>;
+    if (item["type"] !== "text") continue;
+    if (typeof item["text"] === "string") text += item["text"];
+  }
+  return text;
+}
+
+/** 假 agent：记下每次 `followup` 的消息对象（`texts` 由消息内容派生），可指定抛错。 */
 export class FakeAgent {
-  readonly texts: string[] = [];
+  /** 交给 `followup` 的原始消息对象（按调用序）。 */
+  readonly messages: unknown[] = [];
   /** 非 `undefined` 时 `followup` 抛这个错。 */
   throwOnFollowup: unknown = undefined;
   /** 为真时 `followup` 返回一个被拒绝的 Promise。 */
@@ -88,11 +107,16 @@ export class FakeAgent {
 
   constructor(readonly id: string) {}
 
-  followup(text: string): Promise<void> {
+  /** 收到的正文（从结构型消息的 text 块拼出），旧断言按正文比较。 */
+  get texts(): string[] {
+    return this.messages.map((message) => messageTextOf(message));
+  }
+
+  followup(message: unknown): Promise<void> {
     if (this.throwOnFollowup !== undefined) {
       throw this.throwOnFollowup;
     }
-    this.texts.push(text);
+    this.messages.push(message);
     return this.rejectOnFollowup
       ? Promise.reject(new Error("followup 被拒绝"))
       : Promise.resolve();
@@ -232,8 +256,8 @@ export interface App {
   readonly dispose: () => void;
   /** 派发根会话的 `turn/start`。 */
   turnStart(session?: Record<string, unknown>): void;
-  /** 派发根会话的 `turn/end`。 */
-  turnEnd(session?: Record<string, unknown>): void;
+  /** 派发根会话的 `turn/end`；`data` 缺省为 `{ turn: 1 }`（无 `reason`，即正常结束）。 */
+  turnEnd(session?: Record<string, unknown>, data?: unknown): void;
 }
 
 /** 起一层装配：默认 cCascade / cSync / agents / cCommand 都在。 */
@@ -274,8 +298,9 @@ export function makeApp(options: AppOptions = {}): App {
   const emit = (
     type: "turn/start" | "turn/end",
     target: Record<string, unknown>,
+    data: unknown = { turn: 1 },
   ): void => {
-    cascade?.emit(type, target, sessionEvent(type, { turn: 1 }));
+    cascade?.emit(type, target, sessionEvent(type, data));
   };
 
   return {
@@ -288,7 +313,8 @@ export function makeApp(options: AppOptions = {}): App {
     session,
     dispose,
     turnStart: (target = session): void => emit("turn/start", target),
-    turnEnd: (target = session): void => emit("turn/end", target),
+    turnEnd: (target = session, data = { turn: 1 }): void =>
+      emit("turn/end", target, data),
   };
 }
 

@@ -2,18 +2,48 @@
  * c-push 注入通道：解析宿主 agent 并调 `followup`。
  *
  * 职责: 三级解析 agent（`session.agent` → `ctx.get("agents")` 按 id 反查 → `agents.list()` 匹配）,
- *   把判定回调给的正文原样交 `followup`; 取不到 agent 或 `followup` 失败都只告警一次并跳过。
+ *   把判定回调给的正文包成宿主认的结构型用户消息后交 `followup`; 取不到 agent 或 `followup`
+ *   失败都只告警一次并跳过。
  * 边界: 不经 c-guide、不写保持位、不加工正文（`c-push/PLAN.md` 第 2 节「注入实现」）。
+ *
+ * 载荷形状: 宿主 `followup(message: UserMessage)` 收的是对象而不是字符串（`dsh-agent` 的
+ *   `runtime-types.d.ts`）；纯字符串在回合首步读 `message.source.kind` 时抛
+ *   `Cannot read properties of undefined (reading 'kind')`，并会把 `agent/inbox/spliced`
+ *   写成不合 v4 格式的记录（整份会话日志因此不可加载，2026-12-12 真机事故）。
  */
+
+import { randomUUID } from "node:crypto";
 
 import type { Warner } from "./log.ts";
 import { readService } from "./ctx.ts";
 import { isSubagentSession } from "./session.ts";
 
-/** 宿主 agent 最小契约。 */
+/** 注入消息的 `source.kind`：写进消息里标来源，便于宿主日志与界面区分。 */
+export const PUSH_SOURCE_KIND = "c-push";
+
+/** 宿主 `UserMessage` 的结构子集（与 `c-guide/src/deliver.ts` 的 `buildMessage` 同形）。 */
+export interface OutgoingMessage {
+  /** 唯一消息 id：宿主持久化按 id 判「identified」，缺了会被拒。 */
+  readonly id: string;
+  readonly role: "user";
+  readonly content: readonly [{ readonly type: "text"; readonly text: string }];
+  readonly source: { readonly kind: string };
+}
+
+/** 宿主 agent 最小契约：`followup` 收结构型消息，不收纯文本。 */
 export interface AgentLike {
   readonly id?: unknown;
-  followup(text: string): unknown;
+  followup(message: OutgoingMessage): unknown;
+}
+
+/** 把注入正文包成宿主认的结构型用户消息。 */
+export function buildPushMessage(text: string): OutgoingMessage {
+  return {
+    id: randomUUID(),
+    role: "user",
+    content: [{ type: "text", text }],
+    source: { kind: PUSH_SOURCE_KIND },
+  };
 }
 
 /** 注入通道依赖。 */
@@ -156,7 +186,7 @@ export function findRootSession(
 }
 
 /**
- * 注入一条正文：正文原样交 `followup`, 不排队、不合并、不加工。
+ * 注入一条正文：正文包成结构型用户消息交 `followup`, 不排队、不合并、不加工。
  *
  * 返回是否真的交出去了；取不到 agent 或调用抛错都回 `false` 并告警一次。
  */
@@ -175,7 +205,7 @@ export function injectText(
     return false;
   }
   try {
-    const returned = agent.followup(text);
+    const returned = agent.followup(buildPushMessage(text));
     if (
       returned !== null &&
       typeof returned === "object" &&

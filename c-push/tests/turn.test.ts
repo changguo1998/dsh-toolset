@@ -1,11 +1,37 @@
 /**
- * 回合末触发与活跃标志用例（TASKS 任务 5）：根会话才推进、子代理会话忽略、暂停态不推进、缺 id 与别的根会话告警。
+ * 回合末触发与活跃标志用例（TASKS 任务 5）：根会话才推进、错误回合计不推进、子代理会话忽略、
+ * 暂停态不推进、缺 id 与别的根会话告警。
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import { makeApp, settle, subagentSession } from "./fake-host.ts";
 import type { PushTrigger } from "../src/types.ts";
+
+test("回合以错误结束时不推进：告警一次、不调判定回调、下次正常回合照常推进", async () => {
+  const app = makeApp();
+  let calls = 0;
+  app.service.register(() => {
+    calls += 1;
+    return { inject: true, text: "正常回合的推进" };
+  });
+  app.service.advance();
+  app.turnEnd(app.session, {
+    turn: 1,
+    reason: { kind: "error", error: { message: "boom", code: "UNKNOWN" } },
+  });
+  await settle();
+  assert.equal(calls, 0);
+  assert.deepEqual(app.agent.texts, []);
+  const lines = app.host.warnings.filter((line) =>
+    line.includes("回合以错误结束"),
+  );
+  assert.equal(lines.length, 1);
+  app.turnEnd(app.session, { turn: 2, reason: { kind: "completed" } });
+  await settle();
+  assert.equal(calls, 1);
+  assert.deepEqual(app.agent.texts, ["正常回合的推进"]);
+});
 
 test("开启后回合结束即触发：判定回调收到 turn-end 与根会话 id，注入正文原样", async () => {
   const app = makeApp();

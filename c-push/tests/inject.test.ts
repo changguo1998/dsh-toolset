@@ -1,10 +1,47 @@
 /**
- * 注入通道用例（TASKS 任务 7）：正文逐字透传、三级 agent 解析、无 agent 与 followup 失败的告警。
+ * 注入通道用例（TASKS 任务 7）：结构型消息载荷、正文逐字透传、三级 agent 解析、无 agent 与
+ * followup 失败的告警。
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import { FakeAgent, FakeAgents, makeApp, settle } from "./fake-host.ts";
+
+test("注入载荷是结构型用户消息：唯一 id、user 角色、text 块、source.kind 为 c-push", async () => {
+  const app = makeApp();
+  const text = "结构型消息：正文与回调返回值逐字相同";
+  app.service.register(() => ({ inject: true, text }));
+  app.service.advance();
+  app.turnEnd();
+  await settle();
+  assert.equal(app.agent.messages.length, 1);
+  const message = app.agent.messages[0] as {
+    id?: unknown;
+    role?: unknown;
+    content?: unknown;
+    source?: unknown;
+  };
+  assert.equal(typeof message.id, "string");
+  assert.match(message.id as string, /^[0-9a-f]{8}-[0-9a-f]{4}-/);
+  assert.equal(message.role, "user");
+  assert.deepEqual(message.content, [{ type: "text", text }]);
+  assert.deepEqual(message.source, { kind: "c-push" });
+});
+
+test("每条注入的消息 id 互不相同", async () => {
+  const app = makeApp();
+  app.service.register(() => ({ inject: true, text: "同文两次" }));
+  app.service.advance();
+  app.turnEnd();
+  await settle();
+  app.turnEnd();
+  await settle();
+  assert.equal(app.agent.messages.length, 2);
+  const ids = app.agent.messages.map(
+    (message) => (message as { id?: unknown }).id,
+  );
+  assert.notEqual(ids[0], ids[1]);
+});
 
 test("注入正文与回调返回值逐字相同，不加工标点与空白", async () => {
   const app = makeApp();

@@ -45,7 +45,7 @@
 
 两个触发时机：
 
-1. 回合末：经 `cCascade.subscribe("turn/end", "notify", callback)` 订阅（`IMPLEMENTATION.md` 5.5 表第 3 行，notify 类，实参 `(session, event)`）；只对根会话生效，直接交推进周期。
+1. 回合末：经 `cCascade.subscribe("turn/end", "notify", callback)` 订阅（`IMPLEMENTATION.md` 5.5 表第 3 行，notify 类，实参 `(session, event)`）；只对根会话生效，直接交推进周期。回合以错误结束（`event.data.reason.kind === "error"`）时不推进，告警一次并跳过——错误回合没跑完，再推进只会立刻起一轮同样的错误（2026-12-12 真机事故后补，见第 8 节偏差 10）。
 2. 定时：经 `cSync.schedule(delayMs, callback)` 与 `cSync.interval(intervalMs, callback)` 排期（5.1）。c-sync 只把撤销挂在自己的 ctx effect 上，不挂调用方，故本包必须自己保存返回的注销函数并在 `pause` 与卸载时调用。
 3. 两个时机落到同一个入口：先查当前模式，再查活跃标志（只对定时）与重入标记，都通过才跑判定链；模式为暂停、会话活跃（定时）、或正在判定时直接跳过并给出原因。
 
@@ -59,7 +59,7 @@
 
 注入实现：
 
-1. 注入只经宿主 agent 的 `followup(text)`，一次调用注入一条，不排队、不合并正文、不加工标点与前后缀。
+1. 注入只经宿主 agent 的 `followup(message)`，一次调用注入一条，不排队、不合并正文、不加工标点与前后缀。`message` 是宿主 `UserMessage` 的结构子集：唯一 `id`、`role: "user"`、`content: [{ type: "text", text }]`、`source: { kind: "c-push" }`（宿主契约是收对象而不是字符串，纯字符串会让回合首步抛 `reading 'kind'` 并把 `agent/inbox/spliced` 写成不合 v4 格式的记录，见第 8 节偏差 10）。
 2. agent 解析顺序：`turn/end` 实参上 `session.agent` → `ctx.get("agents")` 按会话 id 反查 → `agents.list()` 里按会话 id 匹配；三级都取不到时告警一次并跳过本次注入（记为「无可用 agent」，不计失败、不重试）。
 3. 不经 c-guide：本包与 c-guide 的边界是「时机与条件固定」（`PACKAGES.md` 第 13 节「与 c-guide 分工」），一次性注入直接用宿主 `followup`，不写保持位、不做内容匹配与去重。
 4. `followup` 抛错或返回的 Promise 拒绝：只告警一次，不重试、不回滚状态。
@@ -112,17 +112,18 @@
 
 逐条对应 5.13「完成判据」与批次表第 3 行「自动推进可开可停」：
 
-1. 开启后回合结束即注入：`advance` 后派发一次根会话的 `turn/end`，判定回调被调一次（`trigger` 为 `turn-end`、`sessionId` 与实参一致），假 agent 的 `followup` 收到回调返回的正文且只一次。
+1. 开启后回合结束即注入：`advance` 后派发一次根会话的 `turn/end`，判定回调被调一次（`trigger` 为 `turn-end`、`sessionId` 与实参一致），假 agent 的 `followup` 收到一条消息对象（唯一 `id`、`role: "user"`、`content` 里正文与回调返回值逐字相同、`source.kind` 为 `c-push`）且只一次。
 2. 定时到点注入：`advance` 加 `schedule({ delayMs })` 或 `schedule({ intervalMs })` 后把手控时钟拨过该时长，判定回调被调一次（`trigger` 为 `timer`），`followup` 一次。
 3. 会话活跃时定时不额外注入：派发 `turn/start` 后拨钟不调判定回调；随后的 `turn/end` 仍照常调一次（只由回合结束触发）。
 4. `pause` 后不再注入：`pause` 后派发 `turn/end` 与拨钟均不再调判定回调、不再 `followup`，且手控时钟的待触发条目为 0（句柄已撤销）。
-5. 注入内容取上层回调返回值：`followup` 收到的文本与回调返回值逐字相同（含标点与空白），本包不加工、不包装、不追加前后缀。
-6. 判定链：Promise 回调按注册序 `await` 保序；单次超时被跳过并告警一次；抛错后继续问下一个；同一会话正在判定时后到的触发直接跳过；空正文跳过并告警一次。
-7. `schedule` 入参：延时与间隔都不给即抛明示例外；只给延时只触发一次；给间隔重复触发。
-8. `push` 命令：`on` / `off` 分别等价 `advance` / `pause`，作用于根会话；子代理会话的 `turn/end` 不触发推进。
-9. 登记与注销：`register` 返回的注销函数调用后不再调该回调，二次注销不抛错；`ctx.effect` 卸载后订阅、定时句柄、命令登记与状态全部撤销，重复卸载不抛错。
-10. 降级路径：`cCascade` / `cSync` / agent 三类缺面各有一条用例，断言只告警一次且 `apply` 不抛错；回调抛错与空正文各有一条用例，按第 5 节第 4、5 条处理。
-11. 整包：`check` / `build` / `test` 三条命令退出码 0 且用例输出 `fail 0`；文档改动后 `pnpm run check:docs` 0 错误 0 警告。
+5. 注入内容取上层回调返回值：注入消息里 `content` 的正文与回调返回值逐字相同（含标点与空白），本包不加工、不包装、不追加前后缀。
+6. 错误回合不推进：`turn/end` 的 `reason.kind` 为 `error` 时不调判定回调、不注入，告警一次；随后的正常回合仍照常推进。
+7. 判定链：Promise 回调按注册序 `await` 保序；单次超时被跳过并告警一次；抛错后继续问下一个；同一会话正在判定时后到的触发直接跳过；空正文跳过并告警一次。
+8. `schedule` 入参：延时与间隔都不给即抛明示例外；只给延时只触发一次；给间隔重复触发。
+9. `push` 命令：`on` / `off` 分别等价 `advance` / `pause`，作用于根会话；子代理会话的 `turn/end` 不触发推进。
+10. 登记与注销：`register` 返回的注销函数调用后不再调该回调，二次注销不抛错；`ctx.effect` 卸载后订阅、定时句柄、命令登记与状态全部撤销，重复卸载不抛错。
+11. 降级路径：`cCascade` / `cSync` / agent 三类缺面各有一条用例，断言只告警一次且 `apply` 不抛错；回调抛错与空正文各有一条用例，按第 5 节第 4、5 条处理。
+12. 整包：`check` / `build` / `test` 三条命令退出码 0 且用例输出 `fail 0`；文档改动后 `pnpm run check:docs` 0 错误 0 警告。
 
 本文件在实现期记录偏差；接口增补同步 `IMPLEMENTATION.md` 5.0.1 与本节。
 
@@ -176,3 +177,4 @@
 7. 用例共 63 例，全部用假 ctx、假 cCascade、假 agent 加 `ManualClock` 拨钟，不连 Redis；真实 Redis 到点信号属 c-sync 的验收范围，本包不重复验。
 8. `push` 命令的 `ready` 重试沿用 c-sync 的既有写法（`ctx.on("ready", retry)`），登记失败只告警一次，不二次重试。
 9. 保留骨架期的 `c-push/tests/skeleton.test.ts`（条目名、`provide` 与畸形 ctx 三条断言），其余用例按第 3 节第 11 步分七个文件。
+10. 2026-12-12 真机事故后的载荷与触发口径修正（本条取代第 2 节注入实现初稿的「`followup(text)` 交纯字符串」）：宿主契约是 `followup(message: UserMessage)`，纯字符串会让回合首步读 `message.source.kind` 时抛 `Cannot read properties of undefined (reading 'kind')`，并把 `agent/inbox/spliced` 写成 `inserted: ["…"]`——v4 格式校验要求 `inserted` 是消息对象，整份会话日志因此判损坏、无法再加载（真机会话 `tui-mxkgc1lj-bbtwyzri`）。修法：`c-push/src/inject.ts` 内构造结构型消息（唯一 `id`、`role: "user"`、`text` 块、`source.kind = "c-push"`）；另在 `c-push/src/turn.ts` 的 `turn/end` 订阅处加一条：`reason.kind === "error"` 时告警一次并跳过本轮推进。用例 69 → 72。
