@@ -66,7 +66,7 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 
 ## 7. 已知边界
 
-1. 控制器 `src/app/index.ts` 约 1918 行：面板层、生命周期与退出链、会话恢复三块已搬到 `src/app/controller/`，剩下的装配面（起停、按键与提交入口、会话切换与新建、命令动作组）仍在 `index.ts`（见 `docs/BACKLOG.md` §2 的控制器拆分条目）。
+1. 控制器 `src/app/index.ts` 约 1723 行：面板层、生命周期与退出链、会话恢复三块与命令动作组（`controller/command-actions.ts`）已搬出，剩下的装配面（起停、按键与提交入口、会话切换与新建）仍在 `index.ts`。
 2. 旧代适配层已于 2026-12-13 删除（`dsh.ts` 旧工厂与 10 个分面文件、4 份旧用例；`adapter/types.ts` 保留为纯类型桶）；`adapter/session-ui-state.ts` 是活代码，读写 `tui-state.json`。
 3. 状态列只接 Goal、Todo、Jobs、Agents、Task 五块；Pin、Daemon、Group 三块因新代无对应服务面整块省略。Todo 与 Task 同取 `cFlow.status({ sessionId })`：Todo 列「当前节点 + 同父兄弟」，Task 列「根 → 当前节点」路径。
 4. `c_log` 的两个来源按需读取：shell 依赖会话目录已落盘（会话尚未持久化时回明确失败），notice 依赖宿主读取面可用（缺失时回明确失败）。
