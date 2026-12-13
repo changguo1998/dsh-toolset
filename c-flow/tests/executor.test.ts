@@ -309,6 +309,22 @@ test("回执文本归一: 字符串、对象、块数组与嵌套 Promise", asyn
   );
   assert.equal(readResultText({ message: "结论" }), "结论");
   assert.equal(readResultText({ blocks: [{ text: "一" }, "二"] }), "一\n二");
+  // 宿主 SubagentResult 的正文在 output（ContentBlock[]）里：数组与嵌套对象都要展开
+  assert.equal(
+    readResultText({ output: [{ type: "text", text: "通过" }] }),
+    "通过",
+  );
+  assert.equal(
+    readResultText({
+      stopReason: "end-turn",
+      output: [{ type: "text", text: "不通过：缺回滚日志" }],
+    }),
+    "不通过：缺回滚日志",
+  );
+  assert.equal(
+    readResultText({ lastAssistantMessage: [{ type: "text", text: "结论" }] }),
+    "结论",
+  );
   assert.equal(readResultText(42), "");
   assert.deepEqual(await awaitActivation("直接文本"), { text: "直接文本" });
   assert.deepEqual(

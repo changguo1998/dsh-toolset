@@ -62,8 +62,16 @@
 | 3    | 全仓        | `pnpm run check` / `pnpm run build` / `pnpm run test` / `pnpm run check:docs` | 见交付说明                                                   |
 | 4    | 真机        | `c_flow_run new` → `c_flow_decompose({ mode: "plan" })` → `continue`          | 待重启宿主后复核（需先把新 `dist` 装进 profile）             |
 
+## 6.1 真机复核（2026-12-13 第二轮，重启后）
+
+1. provider 透传生效：`c_flow_run continue` 后回合末 `root/a1` 的语义验收不再报 `no subagent provider registered`，错误变成「语义验收结论解析不出（回执里既无「通过」也无「不通过」）」，说明子代理已按 `spawn` provider 起成功。
+2. 新发现的第二个缺陷：宿主 `SubagentActivation.result` 解出的是 `SubagentResult`，正文在 `output: ContentBlock[]`；`readResultText` 只认字符串字段，数组被跳过 → 读到空串。修法：`readResultText` 对 `output` / `content` / `lastAssistantMessage` / `blocks` 递归展开（字符串、数组、嵌套对象都处理），并补三条用例。
+3. 附带确认：`blocked` 当回合 `loop.state: "paused"`、`paused: true` 已生效（新增 `pausePush()` 起作用）。
+4. 附带观察（未改）：`blocked` 写入的 `loop.message` 随后被子代理会话的回合末覆盖成「子代理会话的回合末不推进」，属文案优先级问题。
+
 ## 7. 遗留
 
 1. 真机复核未做：profile 里的 `c-flow` 需按 `docs/DEVELOPMENT.md` 的构建部署步骤更新后重启，才能验证语义验收真的通过。
 2. 本会话任务树已是终态（`root` 及其子节点全 `done`），真机复核需要先 `/flow rollback` 或另开会话新建树。
 3. `workflow` 后端仍不传 provider：本组合未启用 `workflowEngine`，暂无真机路径可验；口径上与 subagent 对齐留待启用时补。
+4. `blocked` 的 `loop.message` 会被子代理会话的回合末覆盖（见 6.1 第 4 条），需要时另立条目。

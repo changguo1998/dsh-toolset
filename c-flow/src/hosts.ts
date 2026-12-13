@@ -203,18 +203,36 @@ async function awaitResultOf(holder: unknown): Promise<unknown> {
   return holder;
 }
 
-/** 从回执对象里取结论文本（字符串 / `text` / `message` / `content` / 文本块数组）。 */
+/**
+ * 从回执对象里取结论文本（字符串 / `text` / `message` / `content` / `output` / `summary` /
+ * 文本块数组）。
+ *
+ * 宿主 `SubagentActivation.result` 解出的是 `SubagentResult`，其正文在 `output: ContentBlock[]`
+ * （数组）或 `lastAssistantMessage`（数组）里——数组与嵌套对象都要递归展开，否则只认字符串会
+ * 读到空串（真机表现为「回执里既无「通过」也无「不通过」」）。
+ */
 export function readResultText(value: unknown): string {
   if (typeof value === "string") return value;
   if (value === null || typeof value !== "object") return "";
   if (Array.isArray(value)) return value.map(readResultText).join("\n");
   const record = value as Record<string, unknown>;
-  for (const key of ["text", "message", "content", "output", "summary"]) {
+  for (const key of [
+    "text",
+    "message",
+    "content",
+    "output",
+    "summary",
+    "lastAssistantMessage",
+    "blocks",
+  ]) {
     const field = record[key];
+    if (field === undefined) continue;
     if (typeof field === "string" && field.length > 0) return field;
+    if (typeof field === "object" && field !== null) {
+      const text = readResultText(field);
+      if (text !== "") return text;
+    }
   }
-  const blocks = record["blocks"];
-  if (Array.isArray(blocks)) return blocks.map(readResultText).join("\n");
   return "";
 }
 
