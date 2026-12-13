@@ -51,6 +51,7 @@
 | 38 | c-flow 语义验收与 subagent 后端按宿主契约传 provider | `ede4a98f` / `a8732506`（追踪文档 `docs/archived/2026-12-13-c-flow-normal-flow-fix.md`） | `hosts.ts` 增 `subagentSpec()`（provider / label / ContentBlock 正文 / 一次性 AbortSignal / delivery caller），provider 取配置 `subagentProvider`（缺省 `spawn`）；等待链递归解包（Promise → 激活对象 → result）；`ActivationOutcome` 补 `stopReason` / `diagnostic` / `outputLength` 并写进阶段记录。真机：语义验收子代理真起来、回执正文读到、判词分流生效（「不通过」记 failed 并 `retries` +1，「通过」记 passed） |
 | 39 | c-flow 节点 `blocked` 当回合即 `cPush.pause()` | `ede4a98f`（追踪文档同上） | `engine.ts` 的 blocked 分支补 `pausePush()`，与 failed 对齐；真机上一轮 blocked 后当回合 `loop.state` 即 `paused` |
 | 40 | c-flow 无阶段节点的阶段记录写「（无阶段）」 | `ede4a98f`（追踪文档同上） | `accept.ts` 增 `EMPTY_STAGE_NAME`，`stageRecord` 用它；真机阶段记录 seq 9–11 均为「（无阶段）」，不再出现节点 id |
+| 41 | c-guide 一次性投递：通道回落 + 延后一拍避开 append 重入 | `3f8be13b` / `258eb41a`（追踪文档 `docs/archived/2026-12-13-c-guide-delivery-fallback.md`） | 失败不再丢弃：按声明通道 → 另一通道 → 保持位清单回落，兜底文本带失败原因；根因是命中回调在宿主发布 append 期间执行、再 append 被重入守卫拒绝，改为 `queueMicrotask` 延后一拍（`setDeliveryDefer` 供用例注入同步执行器）。真机确认：c-flow 推进提示以用户消息送达，保持位不再出现 c-guide 兜底条目 |
 
 批次验收标准与验收口径以 `docs/new-generation/IMPLEMENTATION.md` 第 4 节批次表与第 9 节为准，各批次通过后在此登记。批次 0 至 8 的追踪文档都已归档到 `docs/archived/`（`2026-12-05-new-gen-batch0.md` 至 `batch3.md`、`2026-12-06-new-gen-batch4.md`、`2026-12-07-new-gen-batch5.md`、`2026-12-07-new-gen-batch6.md`、`2026-12-07-new-gen-batch7.md`、`2026-12-08-new-gen-batch8.md`）；进行中的追踪文档在 `docs/implementation/`（TUI 对齐与对照审计）。
 
