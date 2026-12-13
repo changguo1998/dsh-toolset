@@ -72,12 +72,12 @@ test("两处都取不到父 agent 时仍按缺面标 blocked 并停住", async (
   const status = await app.service.status({ sessionId: app.sessionId });
   assert.match(status.loop.message, /取不到父 agent/u);
 
-  // 下一回合末走「当前任务已 blocked」的停住路径: 停顿并 pause
+  // blocked 当回合即 pause（裁定 13）：下一回合末走暂停分支，不再重复验收
   app.turnEnd();
   await settle();
   const stopped = await app.service.status({ sessionId: app.sessionId });
-  assert.match(stopped.loop.message, /已 blocked/u);
   assert.equal(stopped.loop.paused, true);
+  assert.match(stopped.loop.message, /推进已暂停|已 blocked/u);
 });
 
 test("回滚置中止位后回合末跳过, continue 清中止位并恢复推进", async () => {

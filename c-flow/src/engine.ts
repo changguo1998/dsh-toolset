@@ -418,6 +418,8 @@ export function createEngine(deps: EngineDeps): FlowEngine {
         warner,
       );
       message = `节点 ${node.id} 阻塞：${outcome.reason}`;
+      // 停住口径（裁定 13）：blocked 与 failed 一样当回合即 pause，不等下一回合末的检查
+      pausePush();
       deliverNote(
         `节点 ${node.id}（${stageNameOf(node)}）阻塞，推进已停住：${outcome.reason}`,
       );

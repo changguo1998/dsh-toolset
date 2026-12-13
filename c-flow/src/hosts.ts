@@ -11,14 +11,43 @@
 
 import { readService } from "./ctx.ts";
 
-/** 子代理拉起面的入参（`startActivation(spec)` 的选项平铺形态）。 */
+/** 子代理拉起面的入参（宿主 `SubagentActivationSpec` 的字段子集）。 */
 export interface SubagentStartInput {
-  /** 子代理任务说明。 */
-  readonly prompt: string;
+  /** 已注册的 provider 名（宿主按名字解析, 缺省 `spawn`）。 */
+  readonly provider: string;
+  /** 子代理的短任务标签（宿主写进子级目录）。 */
+  readonly label: string;
+  /** 子代理的任务正文（宿主 ContentBlock 形态）。 */
+  readonly prompt: ReadonlyArray<{
+    readonly type: "text";
+    readonly text: string;
+  }>;
   /** 父 agent（宿主要求, 取不到即按缺面处理）。 */
   readonly parent: unknown;
-  /** provider 名（本批不指定, 留给宿主缺省）。 */
-  readonly provider?: string | undefined;
+  /** 取消信号（本包不设超时, 只在装配销毁时用一次性控制器）。 */
+  readonly signal: AbortSignal;
+  /** 结果交付方式: 本包自己等回执, 故取 `caller`。 */
+  readonly delivery: "parent" | "caller";
+}
+
+/**
+ * 组装 `startActivation` 的完整入参: 宿主新契约要求 provider / label / ContentBlock 正文 /
+ * signal / delivery 全给, 缺任一项会在 provider 解析处抛 `NO_PROVIDER` 或形状错。
+ */
+export function subagentSpec(input: {
+  readonly provider: string;
+  readonly label: string;
+  readonly prompt: string;
+  readonly parent: unknown;
+}): SubagentStartInput {
+  return {
+    provider: input.provider,
+    label: input.label,
+    prompt: [{ type: "text", text: input.prompt }],
+    parent: input.parent,
+    signal: new AbortController().signal,
+    delivery: "caller",
+  };
 }
 
 /** `ctx.subagents` 的结构面（只取 `startActivation`）。 */

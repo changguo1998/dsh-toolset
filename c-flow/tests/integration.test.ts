@@ -231,11 +231,12 @@ test("语义验收全链路: 子代理回执判通过后前移", async () => {
   assert.equal(current.stages.length, 1);
   assert.equal(current.stages.at(-1)?.result, "passed");
   assert.equal(current.currentNodeId, "root");
-  const prompt = (
-    app.subagents?.activations[0]?.input as { prompt?: string } | undefined
-  )?.prompt;
-  assert.match(prompt ?? "", /代码结构是否合理/u);
-  assert.match(prompt ?? "", /没有跨包 import 源码/u);
+  const spec = app.subagents?.activations[0]?.input as
+    { prompt?: ReadonlyArray<{ text: string }>; provider?: string } | undefined;
+  const prompt = spec?.prompt?.map((block) => block.text).join("\n") ?? "";
+  assert.match(prompt, /代码结构是否合理/u);
+  assert.match(prompt, /没有跨包 import 源码/u);
+  assert.equal(spec?.provider, "spawn", "语义验收须显式带 provider");
 });
 
 test("阶段门禁在只读阶段拦写面（装配后的判别链）", async () => {

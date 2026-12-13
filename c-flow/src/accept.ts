@@ -10,13 +10,16 @@
 
 import type { RunFace } from "./executor.ts";
 import type { HostFaces } from "./hosts.ts";
-import { awaitActivation } from "./hosts.ts";
+import { awaitActivation, subagentSpec } from "./hosts.ts";
 import type {
   FlowNode,
   FlowStageRecord,
   FlowStageResult,
   ResolvedFlowConfig,
 } from "./types.ts";
+
+/** 无阶段归属的节点在阶段记录里的占位名（不写节点 id, 免得与阶段名混淆）。 */
+export const EMPTY_STAGE_NAME = "（无阶段）";
 
 /** 语义验收的固定判词（PLAN 第 5 节第 10 条）。 */
 export const PASS_WORD = "通过";
@@ -92,7 +95,7 @@ export function stageRecord(
   return {
     seq: deps.seq,
     nodeId: node.id,
-    stage: stageNameOf(node),
+    stage: node.stage?.name ?? EMPTY_STAGE_NAME,
     result,
     ...(command === undefined || command.length === 0 ? {} : { command }),
     ...(code === undefined ? {} : { code }),
@@ -138,7 +141,14 @@ async function acceptSemantic(
   let text = "";
   try {
     const outcome = await awaitActivation(
-      face.startActivation({ prompt, parent: deps.parent }),
+      face.startActivation(
+        subagentSpec({
+          provider: deps.config.subagentProvider,
+          label: `c-flow 验收 ${node.id}`,
+          prompt,
+          parent: deps.parent,
+        }),
+      ),
     );
     text = outcome.text;
   } catch (error) {

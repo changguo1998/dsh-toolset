@@ -150,10 +150,22 @@ test("subagent 后端: 经 startActivation 拉起并等结束", async () => {
     kind: "done",
     summary: "读完了，没有写面调用",
   });
-  assert.deepEqual(subagents.activations[0]?.input, {
-    prompt: "读 src 目录并给结论",
-    parent: PARENT,
-  });
+  const spec = subagents.activations[0]?.input as {
+    provider?: string;
+    label?: string;
+    prompt?: ReadonlyArray<{ type: string; text: string }>;
+    parent?: unknown;
+    signal?: unknown;
+    delivery?: string;
+  };
+  assert.equal(spec.provider, "spawn", "provider 取配置缺省");
+  assert.equal(spec.label, "c-flow 执行 root/a1");
+  assert.deepEqual(spec.prompt, [
+    { type: "text", text: "读 src 目录并给结论" },
+  ]);
+  assert.equal(spec.parent, PARENT);
+  assert.equal(spec.delivery, "caller");
+  assert.ok(spec.signal instanceof AbortSignal, "signal 必须是 AbortSignal");
 });
 
 test("subagent 后端: 缺面与取不到 parent 都回 blocked", async () => {

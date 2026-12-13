@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  EMPTY_STAGE_NAME,
   FAIL_WORD,
   PASS_WORD,
   acceptNode,
@@ -128,10 +129,29 @@ test("语义验收: 回执含「通过」判 passed, 指令含目标与验收标
   assert.equal(outcome.kind, "passed");
   assert.equal(outcome.record.result, "passed");
   assert.match(outcome.record.stdoutSummary, /结构清晰/u);
-  const prompt = (subagents.activations[0]?.input as { prompt?: string })
-    .prompt;
-  assert.match(prompt ?? "", /把存续层写完/u);
-  assert.match(prompt ?? "", /存续键与写顺序都对/u);
+  const spec = subagents.activations[0]?.input as {
+    prompt?: ReadonlyArray<{ type: string; text: string }>;
+    provider?: string;
+    delivery?: string;
+  };
+  const prompt = spec.prompt?.map((block) => block.text).join("\n") ?? "";
+  assert.match(prompt, /把存续层写完/u);
+  assert.match(prompt, /存续键与写顺序都对/u);
+  // 宿主契约要求 provider / delivery 显式给（缺 provider 时宿主按 undefined 解析会抛 NO_PROVIDER）
+  assert.equal(spec.provider, "spawn");
+  assert.equal(spec.delivery, "caller");
+});
+
+test("阶段记录: 无阶段归属的节点写占位名而不是节点 id", () => {
+  const record = stageRecord(
+    node({ acceptKind: "skipped", stage: undefined }),
+    // 只用 at / seq 两个字段，其余面给缺省
+    deps({ hosts: { subagents: undefined, workflowEngine: undefined } }),
+    "skipped",
+    {},
+  );
+  assert.equal(record.stage, EMPTY_STAGE_NAME);
+  assert.notEqual(record.stage, "root/a1");
 });
 
 test("语义验收: 含「不通过」判打回（先判否定词）", async () => {

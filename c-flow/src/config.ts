@@ -9,6 +9,9 @@
 import type { FlowConfig, ResolvedFlowConfig } from "./types.ts";
 import type { Warner } from "./log.ts";
 
+/** 子代理 provider 缺省名（宿主 `dsh-subagent-spawn-in-process` 的注册名）。 */
+export const DEFAULT_SUBAGENT_PROVIDER = "spawn";
+
 /** 打回上限缺省（对齐旧代 `maxRetries`, PLAN 第 7.6 节）。 */
 export const DEFAULT_MAX_RETRIES = 8;
 
@@ -74,5 +77,22 @@ export function resolveConfig(
       );
     }
   }
-  return { maxRetries, commandTimeoutMs, pushMessage };
+  const rawProvider = config?.subagentProvider;
+  let subagentProvider = DEFAULT_SUBAGENT_PROVIDER;
+  if (rawProvider !== undefined) {
+    if (typeof rawProvider === "string" && rawProvider.trim().length > 0) {
+      subagentProvider = rawProvider.trim();
+    } else {
+      sink.warnOnce(
+        "bad-subagentProvider",
+        `subagentProvider 配置不合法（收到 ${String(rawProvider)}），已按缺省 ${DEFAULT_SUBAGENT_PROVIDER} 处理`,
+      );
+    }
+  }
+  return {
+    maxRetries,
+    commandTimeoutMs,
+    pushMessage,
+    subagentProvider,
+  };
 }

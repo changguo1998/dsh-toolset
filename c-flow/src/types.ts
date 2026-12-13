@@ -316,6 +316,8 @@ export interface CFlow {
 export interface FlowConfig {
   /** 打回上限, 缺省 8（PLAN 第 7.14 节）。 */
   readonly maxRetries?: number | undefined;
+  /** 语义验收与 subagent 后端用的宿主 provider 名, 缺省 `spawn`。 */
+  readonly subagentProvider?: string | undefined;
   /** 验收命令与 command 后端的超时（毫秒）, 缺省 60000, 上限 600000。 */
   readonly commandTimeoutMs?: number | undefined;
   /** 一次性提示规则的匹配文本, 缺省与 c-push 的固定推进消息同文。 */
@@ -326,6 +328,8 @@ export interface FlowConfig {
 export interface ResolvedFlowConfig {
   /** 打回上限。 */
   readonly maxRetries: number;
+  /** 语义验收与 subagent 后端用的宿主 provider 名。 */
+  readonly subagentProvider: string;
   /** 验收命令超时（毫秒）。 */
   readonly commandTimeoutMs: number;
   /** 一次性提示匹配文本。 */

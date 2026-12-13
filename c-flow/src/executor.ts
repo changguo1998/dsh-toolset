@@ -9,7 +9,7 @@
  */
 
 import type { HostFaces } from "./hosts.ts";
-import { awaitActivation } from "./hosts.ts";
+import { awaitActivation, subagentSpec } from "./hosts.ts";
 import type { ResolvedFlowConfig } from "./types.ts";
 import type { FlowNode } from "./types.ts";
 
@@ -115,7 +115,14 @@ async function runSubagent(
   }
   const prompt = node.backend.prompt ?? node.goal;
   try {
-    const activation = face.startActivation({ prompt, parent: deps.parent });
+    const activation = face.startActivation(
+      subagentSpec({
+        provider: deps.config.subagentProvider,
+        label: `c-flow 执行 ${node.id}`,
+        prompt,
+        parent: deps.parent,
+      }),
+    );
     const outcome = await awaitActivation(activation);
     return { kind: "done", summary: oneLine(outcome.text) };
   } catch (error) {
