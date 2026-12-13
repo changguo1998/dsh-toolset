@@ -17,6 +17,7 @@ import type {
 } from "./types/core.ts";
 import type { StreamChunk } from "./types/session-events.ts";
 import type { TurnEndReason } from "../state/types.ts";
+import { ruleInjectionTextOf } from "./normalize.ts";
 
 /** 宿主 `session/event` 的事件信封（结构面：只读本包用到的字段）。 */
 export interface HostSessionEventLike {
@@ -480,7 +481,20 @@ export class HostEventNormalizer {
         return events;
       }
       case "user/message": {
-        // 用户输入由本地回显覆盖，不重复上屏；事件本身仍推进 seq 游标
+        // 人工输入由本地回显覆盖，不重复上屏；但**插件注入**（c-guide 的推进提示等）必须上屏，
+        // 否则「模型收到了什么」在界面上完全不可见（真机表现：提示只进模型、界面一片空白）。
+        const injected = ruleInjectionTextOf(data);
+        if (injected !== undefined) {
+          const rawId = data["id"];
+          return [
+            {
+              type: "rule-injection",
+              id: typeof rawId === "string" ? rawId : `${sessionId}:${time}`,
+              text: injected,
+            },
+          ];
+        }
+        // 事件本身仍推进 seq 游标
         return EMPTY;
       }
       case "session/title": {

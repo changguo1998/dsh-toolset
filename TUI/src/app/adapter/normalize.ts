@@ -75,11 +75,22 @@ export function noticeSummaryOf(message: unknown): string | undefined {
     : line;
 }
 
-/** 按「用户输入块」显示的插件注入来源（各自在正文前加前缀以示区分：`[RULE] ` / `[CHANNEL] `）。 */
+/**
+ * 按注入提示显示的来源：精确名，或以 `:` 结尾的前缀（c-guide 的 `source.kind` 是
+ * `c-guide:<规则 id>`，两侧都要认）。
+ */
 const USER_BLOCK_INJECTION_KINDS: readonly string[] = [
   "rule-engine",
   "session-channel",
+  "c-guide",
 ];
+
+/** 来源 kind 是否属于注入类（精确匹配，或 `前缀:` 形式）。 */
+export function isInjectionKind(kind: string): boolean {
+  return USER_BLOCK_INJECTION_KINDS.some(
+    (candidate) => kind === candidate || kind.startsWith(`${candidate}:`),
+  );
+}
 
 /**
  * 插件注入消息判定（BACKLOG TUI#49；session-channel 见 #30）：来源 kind 属于
@@ -92,7 +103,7 @@ export function ruleInjectionTextOf(message: unknown): string | undefined {
   const msg = message as Record<string, unknown>;
   const source = msg["source"] as Record<string, unknown> | undefined;
   const kind = source?.["kind"];
-  if (typeof kind !== "string" || !USER_BLOCK_INJECTION_KINDS.includes(kind)) {
+  if (typeof kind !== "string" || !isInjectionKind(kind)) {
     return undefined;
   }
   const text = extractTextBlocks(msg["content"]).trim();
