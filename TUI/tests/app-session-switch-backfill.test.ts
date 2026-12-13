@@ -41,6 +41,82 @@ test("切换会话：立刻按新会话日志末条回填模型段", async () =>
   app.dispose({ exit: false });
 });
 
+test("切换会话：按新会话日志原序回放全部 goal/change（旧 goal 与 roundsStarted 不丢）", async () => {
+  const sessionQuery = bootQuery({
+    "session-2": [
+      {
+        type: "goal/change",
+        data: {
+          operation: "create",
+          goal: { id: "g1", objective: "旧目标", phase: "complete" },
+          roundsStarted: 2,
+        },
+      },
+      {
+        type: "goal/change",
+        data: {
+          operation: "create",
+          goal: {
+            id: "g2",
+            objective: "当前目标",
+            phase: "active",
+            maxGoalRounds: 999,
+          },
+          roundsStarted: 4,
+        },
+      },
+    ],
+  });
+  const { app, flush } = createTestApp({ sessionQuery });
+  await flush();
+  app.dispatch({ type: "session-switch", id: "session-2", title: "" });
+  await settle();
+  const history = app.state.goalBySession["session-2"] ?? [];
+  assert.deepEqual(
+    history.map((entry) => entry.goal.id),
+    ["g2", "g1"],
+    "两个 goal 都在历史里（index 0 = 当前）",
+  );
+  assert.equal(history[0]?.roundsStarted, 4);
+  assert.equal(history[1]?.roundsStarted, 2);
+  assert.equal(history[0]?.goal.maxGoalRounds, 999);
+  app.dispose({ exit: false });
+});
+
+test("切换会话：日志里的 goal/change clear 走 clear 分支（被清 goal 不残留）", async () => {
+  const sessionQuery = bootQuery({
+    "session-2": [
+      {
+        type: "goal/change",
+        data: {
+          operation: "create",
+          goal: { id: "g1", objective: "已清目标", phase: "active" },
+        },
+      },
+      {
+        type: "goal/change",
+        data: { operation: "clear", cleared: { id: "g1" } },
+      },
+      {
+        type: "goal/change",
+        data: {
+          operation: "create",
+          goal: { id: "g2", objective: "当前目标", phase: "active" },
+        },
+      },
+    ],
+  });
+  const { app, flush } = createTestApp({ sessionQuery });
+  await flush();
+  app.dispatch({ type: "session-switch", id: "session-2", title: "" });
+  await settle();
+  assert.deepEqual(
+    (app.state.goalBySession["session-2"] ?? []).map((entry) => entry.goal.id),
+    ["g2"],
+  );
+  app.dispose({ exit: false });
+});
+
 test("退出确认「退出」：清理进度进回合区，随后退出", async () => {
   const exits: number[] = [];
   const records = [

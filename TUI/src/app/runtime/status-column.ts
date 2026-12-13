@@ -194,6 +194,10 @@ export interface StatusColumnProbeOptions {
 export interface StatusColumnProbe {
   /** 节拍入口（同步返回；回执到达后异步落状态） */
   tick(): void;
+  /** 记一条工具调用（会话级样本，供 Agents 行的 `work` 段） */
+  noteToolCall(sessionId: string, summary: string): void;
+  /** 记一次输出用量（会话级样本，供 Agents 行的 `tps` 闪烁分档） */
+  noteUsage(sessionId: string, tokens: number, at: number): void;
   dispose(): void;
 }
 
@@ -202,6 +206,14 @@ export function createStatusColumnProbe(
 ): StatusColumnProbe {
   let inFlight = false;
   let disposed = false;
+  /** 最近一次探测的会话（会话切换时清掉跨会话的 Task / Todo 快照） */
+  let lastSessionId: string | null = null;
+  /** 会话级样本：最近一次工具调用摘要（Agents 行的 `work`） */
+  const lastTool = new Map<string, string>();
+  /** 会话级样本：输出速率 tokens/s（Agents 行的 `tps` 闪烁分档） */
+  const rate = new Map<string, number>();
+  /** 上一次用量样本的时刻（会话 id → 毫秒） */
+  const usageAt = new Map<string, number>();
 
   /** 快照判等：JSON 形态一致即视为没变（字段少、稳定序列化）。 */
   const same = (left: unknown, right: unknown): boolean =>
@@ -234,6 +246,12 @@ export function createStatusColumnProbe(
 
   /** Task / Todo 两块（同一份 `cFlow.status` 快照）+ 标题栏靶子态。 */
   const readExtrasOnce = async (sessionId: string): Promise<void> => {
+    // 会话切换：上一会话的 Task / Todo 快照不属于新会话，先清空；同会话读失败仍保留旧快照。
+    // 首拍（`lastSessionId` 还是 null）没有上一会话，不算切换。
+    if (lastSessionId !== null && lastSessionId !== sessionId) {
+      if (options.currentExtras() !== undefined) options.applyExtras(undefined);
+    }
+    lastSessionId = sessionId;
     const face = asCFlow(options.readCFlow?.());
     if (face?.status === undefined) return;
     let raw: unknown;
@@ -287,12 +305,31 @@ export function createStatusColumnProbe(
       return;
     }
     if (disposed) return;
-    const rows = agentRowsOf(entries, aliasById);
+    const rows = agentRowsOf(entries, aliasById, { lastTool, rate });
     if (same(rows, options.currentAgents(sessionId))) return;
     options.applyAgents(sessionId, rows);
   };
 
   return {
+    noteToolCall(sessionId: string, summary: string): void {
+      if (sessionId === "" || summary === "") return;
+      lastTool.set(sessionId, summary);
+    },
+    noteUsage(sessionId: string, tokens: number, at: number): void {
+      if (sessionId === "" || tokens <= 0) return;
+      const prevAt = usageAt.get(sessionId);
+      usageAt.set(sessionId, at);
+      if (prevAt === undefined) return;
+      const deltaMs = at - prevAt;
+      if (deltaMs <= 0) return;
+      // 相邻两次用量样本换算速率（tokens/s），再与上一次估计取均值做平滑
+      const sample = tokens / (deltaMs / 1000);
+      const smoothed = rate.get(sessionId);
+      rate.set(
+        sessionId,
+        smoothed === undefined ? sample : (smoothed + sample) / 2,
+      );
+    },
     tick(): void {
       if (disposed || inFlight) return;
       const sessionId = options.sessionId();

@@ -16,6 +16,7 @@ import {
   readHistoryTitle,
   readSessionBootState,
 } from "../adapter/host-history.ts";
+import type { SessionBootGoalChange } from "../adapter/host-history.ts";
 import { modelLabel } from "../layout/status-line.ts";
 import {
   restoreOfSnapshot,
@@ -154,7 +155,8 @@ export function resetSessionDisplayFacts(deps: RestoreDeps): void {
 
 /**
  * 启动时会话状态回填（旧代 `restoreSessionState` 同口径）：**一次日志读取**折叠出
- * model / 模式（plan / sandbox / permission）/ goal / todo / 审批策略的末条值。
+ * model / 模式（plan / sandbox / permission）/ todo / 审批策略的末条值，并**按 seq 全量**
+ * 回放 goal 变更（状态列按会话累积历史，只回填末条会丢旧 goal 与 `roundsStarted`）。
  * 读不到日志 → 模型回落宿主 `Agent.model.current()`，其余保持配置默认值。
  */
 export function restoreSessionModel(deps: RestoreDeps): void {
@@ -204,33 +206,48 @@ export function restoreSessionModel(deps: RestoreDeps): void {
           todos: [...boot.todos] as never,
         });
       }
-      if (boot.goal !== undefined) {
-        restoreGoal(deps, boot.goal);
+      if (boot.goals !== undefined) {
+        for (const change of boot.goals) restoreGoal(deps, change);
       }
     },
     () => applySessionModel(deps),
   );
 }
 
-/** 启动回填 goal 快照（`replace` 走常规 goal-change；`clear` 走 clear 变体）。 */
+/**
+ * 回填一条日志里的 goal 变更（按 seq 顺序逐条调用）：非 clear 走常规 `goal-change`
+ * （透传 `roundsStarted` / `createdAt` / `updatedAt`——状态列 `n/999` 进度靠它），
+ * `clear` 走 clear 变体（出栈，历史 goal 不残留）。
+ */
 export function restoreGoal(
   deps: RestoreDeps,
-  goal: {
-    operation: "replace" | "clear";
-    raw: Record<string, unknown>;
-  },
+  change: SessionBootGoalChange,
 ): void {
-  if (goal.operation === "clear") return;
-  const snapshot = goal.raw["goal"] ?? goal.raw["snapshot"];
-  if (snapshot === null || typeof snapshot !== "object") return;
   const sessionId = deps.getState().activeSessionId;
   if (sessionId === null) return;
+  if (change.operation === "clear") {
+    deps.applyEvent({
+      type: "goal-change",
+      sessionId,
+      operation: "clear",
+      cleared: change.cleared,
+      ...(change.clearedAt === undefined
+        ? {}
+        : { clearedAt: change.clearedAt }),
+    });
+    return;
+  }
   deps.applyEvent({
     type: "goal-change",
     sessionId,
-    operation: "replace",
-    goal: snapshot as Record<string, unknown>,
-  } as never);
+    operation: change.operation,
+    goal: change.goal,
+    ...(change.roundsStarted === undefined
+      ? {}
+      : { roundsStarted: change.roundsStarted }),
+    ...(change.createdAt === undefined ? {} : { createdAt: change.createdAt }),
+    ...(change.updatedAt === undefined ? {} : { updatedAt: change.updatedAt }),
+  });
 }
 
 /**

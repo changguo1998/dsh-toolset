@@ -9,6 +9,9 @@
 import { normalizeHistoryMessages } from "./history-normalize.ts";
 import { deleteSessionDir, listSessionRecords } from "./session-records.ts";
 import type {
+  GoalOperation,
+  GoalRefLike,
+  GoalSnapshotLike,
   HistoryMessage,
   SessionDeleteResult,
   SessionInfo,
@@ -147,8 +150,79 @@ export async function readSessionModelSelection(
 }
 
 /**
+ * 会话日志里的一条 `goal/change`（恢复时按 seq 原序回放；判别联合与状态 action
+ * `goal-change` 对齐：非 clear 为全量快照 + 轮次元数据，clear 为墓碑）。
+ */
+export type SessionBootGoalChange =
+  | {
+      operation: Exclude<GoalOperation, "clear">;
+      goal: GoalSnapshotLike;
+      roundsStarted?: number;
+      createdAt?: number;
+      updatedAt?: number;
+    }
+  | {
+      operation: "clear";
+      cleared: GoalRefLike;
+      clearedAt?: number;
+    };
+
+/** goal/change 的非 clear 操作动词（日志里出现别的值按未知事件丢弃，不猜）。 */
+const GOAL_SET_OPERATIONS = [
+  "create",
+  "edit",
+  "pause",
+  "resume",
+  "complete",
+  "block",
+] as const;
+
+function asGoalSetOperation(
+  value: unknown,
+): Exclude<GoalOperation, "clear"> | undefined {
+  return (GOAL_SET_OPERATIONS as readonly unknown[]).includes(value)
+    ? (value as Exclude<GoalOperation, "clear">)
+    : undefined;
+}
+
+/**
+ * 宽松折叠一条 `goal/change` 载荷（结构面见 `GoalChangeLike`）：非 clear 需 goal 快照对象，
+ * clear 需 cleared 墓碑；字段按宿主可选面原样透传（`roundsStarted` / `createdAt` / `updatedAt`）。
+ */
+function bootGoalChangeOf(
+  data: Record<string, unknown>,
+): SessionBootGoalChange | undefined {
+  const operation = data["operation"];
+  if (operation === "clear") {
+    const cleared = data["cleared"];
+    if (cleared === null || typeof cleared !== "object") return undefined;
+    const clearedAt = data["clearedAt"];
+    return {
+      operation: "clear",
+      cleared: cleared as unknown as GoalRefLike,
+      ...(typeof clearedAt === "number" ? { clearedAt } : {}),
+    };
+  }
+  const setOperation = asGoalSetOperation(operation);
+  if (setOperation === undefined) return undefined;
+  const goal = data["goal"] ?? data["snapshot"];
+  if (goal === null || typeof goal !== "object") return undefined;
+  const roundsStarted = data["roundsStarted"];
+  const createdAt = data["createdAt"];
+  const updatedAt = data["updatedAt"];
+  return {
+    operation: setOperation,
+    goal: goal as unknown as GoalSnapshotLike,
+    ...(typeof roundsStarted === "number" ? { roundsStarted } : {}),
+    ...(typeof createdAt === "number" ? { createdAt } : {}),
+    ...(typeof updatedAt === "number" ? { updatedAt } : {}),
+  };
+}
+
+/**
  * 恢复会话时的一次性状态回填（旧代 `restoreSessionState` 同口径）：从**同一次**日志读取里
- * 折叠出 model / 模式（plan / sandbox / permission）/ goal / todo / 审批策略的末条值。
+ * 折叠出 model / 模式（plan / sandbox / permission）/ todo / 审批策略的末条值，以及
+ * **按 seq 全量**的 goal 变更序列（状态列按会话累积 goal 历史，只取末条会丢旧 goal 与轮次进度）。
  *
  * 读口顺序与 `readSessionModelSelection` 一致（`readSession` → `readSurface`）；
  * 读不到日志 → 返回 `undefined`（调用方保持配置默认值）。
@@ -156,7 +230,8 @@ export async function readSessionModelSelection(
 export interface SessionBootState {
   model?: { provider: string; model: string; reasoningEffort?: string };
   modes?: { plan?: string; sandbox?: string; permission?: string };
-  goal?: { operation: "replace" | "clear"; raw: Record<string, unknown> };
+  /** 日志里全部 `goal/change`（原序；`clear` 走墓碑分支） */
+  goals?: readonly SessionBootGoalChange[];
   todos?: readonly unknown[];
   policy?: "ask" | "never";
 }
@@ -185,10 +260,10 @@ export async function readSessionBootState(
   const out: {
     model?: SessionBootState["model"];
     modes: { plan?: string; sandbox?: string; permission?: string };
-    goal?: SessionBootState["goal"];
+    goals: SessionBootGoalChange[];
     todos?: readonly unknown[];
     policy?: "ask" | "never";
-  } = { modes: {} };
+  } = { modes: {}, goals: [] };
   for (const event of events) {
     const type = event["type"];
     const data = (event["data"] ?? {}) as Record<string, unknown>;
@@ -233,11 +308,8 @@ export async function readSessionBootState(
       continue;
     }
     if (type === "goal/change") {
-      const operation = data["operation"];
-      out.goal = {
-        operation: operation === "clear" ? "clear" : "replace",
-        raw: data,
-      };
+      const change = bootGoalChangeOf(data);
+      if (change !== undefined) out.goals.push(change);
       continue;
     }
     if (type === "todo/write") {
@@ -252,7 +324,7 @@ export async function readSessionBootState(
     out.modes.permission !== undefined;
   if (out.model !== undefined) result.model = out.model;
   if (hasModes) result.modes = out.modes;
-  if (out.goal !== undefined) result.goal = out.goal;
+  if (out.goals.length > 0) result.goals = out.goals;
   if (out.todos !== undefined) result.todos = out.todos;
   if (out.policy !== undefined) result.policy = out.policy;
   return result;

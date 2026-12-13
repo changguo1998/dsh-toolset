@@ -54,13 +54,23 @@ export function aliasMapOf(reply: unknown): Map<string, string> {
   return out;
 }
 
+/** 会话级活动样本（adapter 按事件记录，供 Agents 行填 `work` / `tps`）。 */
+export interface AgentActivityLike {
+  /** 会话 id → 最近一次工具调用摘要 */
+  lastTool?: ReadonlyMap<string, string>;
+  /** 会话 id → 输出速率（tokens/s，adapter 侧估计） */
+  rate?: ReadonlyMap<string, number>;
+}
+
 /**
  * 目录条目 → 状态列 Agents 块的行（纯函数）：只留 `activity === "running"` 且非诊断条目。
  * 状态语义取 `activity`（投影目录形态无该字段时退用 `mode`）；`label` 缺失给占位。
+ * `activity` 给了才填 `work` / `tps`（无样本时省略，渲染侧走缺省分支）。
  */
 export function agentRowsOf(
   entries: unknown,
   aliasById: ReadonlyMap<string, string>,
+  activity?: AgentActivityLike,
 ): AgentRowInfo[] {
   if (!Array.isArray(entries)) return [];
   const out: AgentRowInfo[] = [];
@@ -72,11 +82,15 @@ export function agentRowsOf(
     if (entry.activity !== "running") continue;
     const id = entry.id ?? "-";
     const alias = aliasById.get(id);
+    const work = activity?.lastTool?.get(id);
+    const tps = activity?.rate?.get(id);
     out.push({
       id,
       label: entry.label ?? "(未命名)",
       status: entry.activity ?? entry.mode ?? "",
       ...(alias === undefined ? {} : { alias }),
+      ...(work === undefined ? {} : { work }),
+      ...(tps === undefined ? {} : { tps }),
     });
   }
   return out;

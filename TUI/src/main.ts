@@ -339,6 +339,15 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
       app.onAgentStatus(payload);
     }),
   );
+  // 子代理生命周期（`subagent/start` / `subagent/end` 是 cordis 总线事件，不在 session/event 里）：
+  // 立刻补一拍状态列 Agents 块与 /agents 面板，1 秒节拍只作兜底
+  for (const name of ["subagent/start", "subagent/end"] as const) {
+    unbinds.push(
+      onHostEvent(ctx, name, () => {
+        app.onSubagentActivity();
+      }),
+    );
+  }
   // goal 自动续轮开关（`goal/activation-changed` 总线事件，进程本地）：状态列 Goal 块的 ⟳
   unbinds.push(
     onHostEvent(ctx, "goal/activation-changed", (payload) => {

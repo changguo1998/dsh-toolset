@@ -746,6 +746,13 @@ export class App {
    * `usage` 到达时顺手解析上下文窗口（分母迟到不影响本轮显示：先显绝对量，读到再补）。
    */
   applyEvent(event: DshEvent): void {
+    if (event.type === "tool-call") {
+      // 会话级活动样本：Agents 行的 `work` 段（最近一次工具调用摘要）
+      this.#columnProbe.noteToolCall(event.sessionId, event.summary);
+    } else if (event.type === "usage") {
+      // 会话级活动样本：Agents 行的 `tps` 闪烁分档（输出 tokens 速率）
+      this.#columnProbe.noteUsage(event.sessionId, event.output, this.#now());
+    }
     if (event.type === "model-selection") {
       const merged = this.#mergeModelSelection(event);
       this.#bridge.onEvent(merged);
@@ -815,6 +822,11 @@ export class App {
     for (const normalized of this.#normalizer.onSessionEvent(session, event)) {
       this.applyEvent(normalized);
     }
+  }
+
+  /** 子代理生命周期变化（宿主 `subagent/start` / `subagent/end` 总线事件）：立刻补一拍状态列。 */
+  onSubagentActivity(): void {
+    this.#columnProbe.tick();
   }
 
   /** 宿主 `agent/assistant-stream`（流式增量）。 */

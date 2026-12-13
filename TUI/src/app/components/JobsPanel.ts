@@ -3,7 +3,7 @@
 // 输出恰 height 行（渲染在回合区窗口并占满可视行；底部两行（输入区 + 提示行）以空白占位）。
 // 数据源为 ctx.jobs 快照（adapter 经 events.subscribe 增量推送 + 打开时 refreshJobs 拉全量）：
 //   - 首行标题 + 任务计数；每任务一行：`>` 高亮标记 + 状态符号 + label（detail 作后缀）
-//   - 状态着色：running/stopping 黄、failed/error 红、cancelled 灰、其余默认
+//   - 状态着色：running/stopping 黄、failed/error 红、killed/cancelled/canceled 灰、其余默认
 //   - 按键提示不在面板内（统一由提示行区显示，见 TUI/src/app/layout/hints.ts 的 JOBS_HINT_LINE）
 // 高亮行恒在可见窗口内（窗口随 index 平移），列表放不下时截断显示。
 // 无 ANSI 之外的着色；显示宽度截断（与 HistoryPanel 同风格）。
@@ -89,7 +89,9 @@ export function statusMark(status: string): {
   if (status === "failed" || status === "error") {
     return { symbol: "✗", color: "red" };
   }
-  if (status === "cancelled" || status === "canceled") {
+  // 宿主 dsh-jobs 的终态枚举是 `killed`（view.d.ts）；`cancelled/canceled` 是旧代与共享面板
+  // 的写法，一并按已取消处理（灰、不加删除线）。
+  if (status === "killed" || status === "cancelled" || status === "canceled") {
     return { symbol: "○", color: "gray" };
   }
   // 共享面板（/agents）的冷条目与诊断条目：统一灰显（jobs 无此状态值，向后兼容）
