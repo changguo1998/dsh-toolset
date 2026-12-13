@@ -58,7 +58,7 @@ export class Deliverer {
     this.#options = options;
   }
 
-  /** 一次性方向: 取 agent 实例后投递; 取不到或抛错只告警一次。 */
+  /** 一次性方向: 取 agent 实例后按通道回落投递（steer ↔ followup → 保持位清单）。 */
   deliverOnce(input: DeliverInput): void {
     const { warn } = this.#options;
     const { sessionId, delivery, ruleId, text } = input;
@@ -88,31 +88,50 @@ export class Deliverer {
       );
       return;
     }
-    const method = (agent as Record<string, unknown>)[delivery];
-    if (typeof method !== "function") {
-      warn(
-        `agent-method:${delivery}`,
-        `agent 实例上没有 ${delivery} 方法, 一次性投递跳过`,
-      );
-      return;
-    }
     const message = buildMessage(ruleId, text);
-    try {
-      const result = (method as (arg: unknown) => unknown).call(agent, message);
-      if (isThenable(result)) {
-        void Promise.resolve(result).catch((error: unknown) => {
-          warn(
-            `deliver:${delivery}`,
-            `agent.${delivery} 异步异常, 已隔离: ${describeError(error)}`,
-          );
-        });
+    // 通道回落: 先按声明的 delivery 投, 失败再试另一个, 两者都不行才落到保持位清单。
+    // 一次性提示丢了模型与用户都看不到（真机表现为「没看到有新信息」只有一条告警）。
+    const order: readonly ("steer" | "followup")[] =
+      delivery === "steer" ? ["steer", "followup"] : ["followup", "steer"];
+    const failures: string[] = [];
+    for (const channel of order) {
+      const method = (agent as Record<string, unknown>)[channel];
+      if (typeof method !== "function") {
+        failures.push(`${channel}=缺失`);
+        continue;
       }
-    } catch (error) {
-      warn(
-        `deliver:${delivery}`,
-        `agent.${delivery} 投递失败, 已隔离: ${describeError(error)}`,
-      );
+      try {
+        const result = (method as (arg: unknown) => unknown).call(
+          agent,
+          message,
+        );
+        if (isThenable(result)) {
+          void Promise.resolve(result).catch((error: unknown) => {
+            // 异步失败已经错过同步回落窗口: 补写保持位清单兜底
+            warn(
+              `deliver:${channel}`,
+              `agent.${channel} 异步异常, 已回落到保持位清单: ${describeError(error)}`,
+            );
+            this.retain(`fallback:${ruleId}`, text);
+          });
+        }
+        if (failures.length > 0) {
+          warn(
+            `deliver-fallback:${channel}`,
+            `agent.${channel} 投递成功（${failures.join(", ")} 已跳过）`,
+          );
+        }
+        return;
+      } catch (error) {
+        failures.push(`${channel}=${describeError(error)}`);
+      }
     }
+    // 两个通道都不行: 落到保持位清单（用户与模型下一轮仍能看到）
+    warn(
+      `deliver:${delivery}`,
+      `agent.${delivery} 投递失败（${failures.join(", ")}），已回落到保持位清单`,
+    );
+    this.retain(`fallback:${ruleId}`, text);
   }
 
   /** 持久方向: 登记该规则的正文并整篇重写保持位。 */

@@ -394,8 +394,9 @@ test("投递抛错不影响装配与其他规则", () => {
   } finally {
     capture.restore();
   }
-  assert.equal(throwAgent.calls.length, 2);
-  assert.deepEqual(throwAgent.textsOf("followup"), ["请先读文档"]);
+  // steer 抛错后回落到 followup，因此紧跟 followup 的规则 b 也让同一条通道收到第二条
+  assert.equal(throwAgent.calls.length, 3);
+  assert.deepEqual(throwAgent.textsOf("followup").slice(0, 1), ["请先读文档"]);
   world.dispose();
 });
 
