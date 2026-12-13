@@ -529,11 +529,17 @@ export class FakeSubagents {
   text = "通过";
   /** 非 `undefined` 时 `startActivation` 抛这个错。 */
   throwOnStart: unknown = undefined;
+  /** 非 `undefined` 时用它代替 `{ text }` 作回执（模拟宿主 `SubagentResult` 形态）。 */
+  resultShape: unknown = undefined;
 
   startActivation(input: unknown): unknown {
     this.activations.push({ input });
     if (this.throwOnStart !== undefined) throw this.throwOnStart;
-    return Promise.resolve({ text: this.text });
+    return Promise.resolve(
+      this.resultShape === undefined
+        ? { text: this.text }
+        : { result: Promise.resolve(this.resultShape) },
+    );
   }
 }
 

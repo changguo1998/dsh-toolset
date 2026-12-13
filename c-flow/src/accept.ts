@@ -139,6 +139,11 @@ async function acceptSemantic(
     .filter((line) => line.length > 0)
     .join("\n");
   let text = "";
+  let outcomeMeta: {
+    stopReason?: string | undefined;
+    diagnostic?: string | undefined;
+    outputLength?: number | undefined;
+  } = {};
   try {
     const outcome = await awaitActivation(
       face.startActivation(
@@ -151,6 +156,11 @@ async function acceptSemantic(
       ),
     );
     text = outcome.text;
+    outcomeMeta = {
+      stopReason: outcome.stopReason,
+      diagnostic: outcome.diagnostic,
+      outputLength: outcome.outputLength,
+    };
   } catch (error) {
     return {
       kind: "blocked",
@@ -174,10 +184,25 @@ async function acceptSemantic(
       record: stageRecord(node, deps, "passed", output),
     };
   }
+  // 正文读不出时把宿主的终止原因与失败说明一并写进记录与原因，避免只有一句空回执
+  const metaParts: string[] = [];
+  if (outcomeMeta.stopReason !== undefined) {
+    metaParts.push(`stopReason=${outcomeMeta.stopReason}`);
+  }
+  if (outcomeMeta.outputLength !== undefined) {
+    metaParts.push(`output=${outcomeMeta.outputLength} 块`);
+  }
+  if (outcomeMeta.diagnostic !== undefined) {
+    metaParts.push(`diagnostic=${summarize(outcomeMeta.diagnostic)}`);
+  }
+  const metaText = metaParts.length === 0 ? "" : `（${metaParts.join("，")}）`;
   return {
     kind: "blocked",
-    record: stageRecord(node, deps, "blocked", output),
-    reason: `语义验收结论解析不出（回执里既无「${PASS_WORD}」也无「${FAIL_WORD}」）: ${summarize(text)}`,
+    record: stageRecord(node, deps, "blocked", {
+      ...output,
+      stderr: outcomeMeta.diagnostic ?? "",
+    }),
+    reason: `语义验收结论解析不出（回执里既无「${PASS_WORD}」也无「${FAIL_WORD}」）: ${summarize(text)}${metaText}`,
   };
 }
 

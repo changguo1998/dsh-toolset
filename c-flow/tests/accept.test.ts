@@ -154,6 +154,41 @@ test("阶段记录: 无阶段归属的节点写占位名而不是节点 id", () 
   assert.notEqual(record.stage, "root/a1");
 });
 
+test("语义验收: 空回执时把 stopReason / diagnostic 写进原因与记录", async () => {
+  const subagents = new FakeSubagents();
+  subagents.text = "";
+  subagents.resultShape = {
+    stopReason: "error",
+    diagnostic: "child failed: provider timeout",
+    output: [],
+  };
+  const outcome = await acceptNode(
+    node({ acceptKind: "semantic", acceptCommand: undefined }),
+    deps({ hosts: { subagents, workflowEngine: undefined } }),
+  );
+  assert.equal(outcome.kind, "blocked");
+  const reason = outcome.kind === "blocked" ? outcome.reason : "";
+  assert.match(reason, /stopReason=error/u);
+  assert.match(reason, /output=0 块/u);
+  assert.match(reason, /diagnostic=child failed/u);
+  assert.match(outcome.record.stderrSummary, /provider timeout/u);
+});
+
+test("语义验收: 宿主三层等待链（Promise → 激活对象 → result）能读出正文", async () => {
+  const subagents = new FakeSubagents();
+  // 假宿主返回 Promise.resolve({ result: Promise.resolve(...) })，即宿主的真实形态
+  subagents.resultShape = {
+    stopReason: "completed",
+    output: [{ type: "text", text: "通过：规划清单可执行" }],
+  };
+  const outcome = await acceptNode(
+    node({ acceptKind: "semantic", acceptCommand: undefined }),
+    deps({ hosts: { subagents, workflowEngine: undefined } }),
+  );
+  assert.equal(outcome.kind, "passed");
+  assert.match(outcome.record.stdoutSummary, /规划清单可执行/u);
+});
+
 test("语义验收: 含「不通过」判打回（先判否定词）", async () => {
   const subagents = new FakeSubagents();
   subagents.text = `${FAIL_WORD}：缺回滚日志`;

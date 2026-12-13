@@ -184,13 +184,28 @@ export function resolveParent(
 export interface ActivationOutcome {
   /** 回执文本（子代理或 workflow 的结论原文; 取不到时为空串）。 */
   readonly text: string;
+  /** 宿主的终止原因（`SubagentResult.stopReason`; 缺省视为正常完成）。 */
+  readonly stopReason?: string | undefined;
+  /** 宿主给的失败说明（`SubagentResult.diagnostic`; 只在非正常结束时出现）。 */
+  readonly diagnostic?: string | undefined;
+  /** 回执正文块数（`output.length`; 0 表示子代理没产出正文，用于定位空回执）。 */
+  readonly outputLength?: number | undefined;
+}
+
+/** 从结果对象取字段（非对象或字段缺失回 `undefined`）。 */
+function fieldOfResult(value: unknown, key: string): unknown {
+  if (value === null || typeof value !== "object") return undefined;
+  if (Array.isArray(value)) return undefined;
+  return (value as Record<string, unknown>)[key];
 }
 
 /** 结果对象可能是 Promise, 也可能带 `result` / `promise` / `done` 的等待位。 */
 async function awaitResultOf(holder: unknown): Promise<unknown> {
   if (holder === null || holder === undefined) return holder;
   if (typeof holder === "object" && "then" in holder) {
-    return (await (holder as Promise<unknown>)) as unknown;
+    // await 之后必须继续递归: 宿主 `startActivation` 是 async, 解出的仍是带 `result` 的
+    // 激活对象（Promise → SubagentActivation → result → SubagentResult 三层）
+    return awaitResultOf((await (holder as Promise<unknown>)) as unknown);
   }
   if (typeof holder === "object") {
     const result = (holder as Record<string, unknown>)["result"];
@@ -236,10 +251,27 @@ export function readResultText(value: unknown): string {
   return "";
 }
 
-/** 等一次拉起结束并取回执文本; 抛错原样上抛（由调用方按运行失败处理）。 */
+/**
+ * 等一次拉起结束并取回执文本; 抛错原样上抛（由调用方按运行失败处理）。
+ *
+ * 除正文外一并带出 `stopReason` / `diagnostic` / `output` 长度：正文为空时调用方要靠这几项
+ * 区分「子代理没产出」「跑挂了」「provider 没回正文」三种情况（真机定位用）。
+ */
 export async function awaitActivation(
   activation: unknown,
 ): Promise<ActivationOutcome> {
   const value = await awaitResultOf(activation);
-  return { text: readResultText(value) };
+  const stopReason = fieldOfResult(value, "stopReason");
+  const diagnostic = fieldOfResult(value, "diagnostic");
+  const output = fieldOfResult(value, "output");
+  return {
+    text: readResultText(value),
+    ...(typeof stopReason === "string" && stopReason !== ""
+      ? { stopReason }
+      : {}),
+    ...(typeof diagnostic === "string" && diagnostic !== ""
+      ? { diagnostic }
+      : {}),
+    ...(Array.isArray(output) ? { outputLength: output.length } : {}),
+  };
 }

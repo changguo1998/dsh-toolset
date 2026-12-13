@@ -69,6 +69,12 @@
 3. 附带确认：`blocked` 当回合 `loop.state: "paused"`、`paused: true` 已生效（新增 `pausePush()` 起作用）。
 4. 附带观察（未改）：`blocked` 写入的 `loop.message` 随后被子代理会话的回合末覆盖成「子代理会话的回合末不推进」，属文案优先级问题。
 
+## 6.2 真机复核（2026-12-13 第三轮）
+
+1. 三轮现象：`root/a1` 仍 `blocked`，阶段记录正文为空。逐层排查后定位到 `awaitResultOf` 的缺陷：await 一个 thenable 后**直接返回**、不再递归，而宿主 `startActivation` 是 async，`Promise → 激活对象 → result → SubagentResult` 有三层，只解两层。
+2. 修法：thenable 分支改为 `return awaitResultOf(await holder)`；并给 `ActivationOutcome` 补 `stopReason` / `diagnostic` / `outputLength`，`accept.ts` 在「解析不出结论」时把它们写进原因与阶段记录，避免下次只看到空回执。
+3. 用例：新增「三层等待链能读出正文」（断言 `passed`）与「空回执带回 stopReason / diagnostic」。
+
 ## 7. 遗留
 
 1. 真机复核未做：profile 里的 `c-flow` 需按 `docs/DEVELOPMENT.md` 的构建部署步骤更新后重启，才能验证语义验收真的通过。
