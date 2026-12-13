@@ -1,7 +1,7 @@
 # c-flow 正常流程修复：语义验收 provider、blocked 停住、阶段占位（2026-12-13）
 
 > 接取条目：`docs/BACKLOG.md` §1 三条——「c-flow：语义验收与 `subagent` / `workflow` 后端不传 provider…」「c-flow：节点 `blocked` 当回合不 `cPush.pause()`…」「c-flow：无阶段节点的阶段记录把 `stage` 写成节点 id」
-> 状态：进行中（代码与用例完成，待真机复核）
+> 状态：关闭（2026-12-13 关闭；真机全链路通过，见 6.3 节）
 > 层：项目级（`c-flow`）
 
 ## 1. 目标与判据
@@ -75,9 +75,16 @@
 2. 修法：thenable 分支改为 `return awaitResultOf(await holder)`；并给 `ActivationOutcome` 补 `stopReason` / `diagnostic` / `outputLength`，`accept.ts` 在「解析不出结论」时把它们写进原因与阶段记录，避免下次只看到空回执。
 3. 用例：新增「三层等待链能读出正文」（断言 `passed`）与「空回执带回 stopReason / diagnostic」。
 
+## 6.3 真机复核（2026-12-13 第四轮，全链路通过）
+
+1. 建一棵验证树：`root/a1` 机械验收（`true`）、`root/a2` 语义验收（判据写明「直接回通过」）。
+2. `c_flow_run continue` 后回合末依次执行：`a1` `passed`（阶段记录 seq 9，`stage` 为「（无阶段）」）；`a2` 起子代理、约 10 秒回执，判词「通过」→ `passed`（seq 10，`stdoutSummary` 保留子代理正文）；父节点 `root` 验收 `skipped`（seq 11）；循环 `state: "paused"`、消息「节点 root 已通过，整树推进完成」；日志 seq 23、24 记录游标前移与 `done`。
+3. 前一轮（seq 8）还验到「不通过」路径：子代理正文被判词识别为「不通过」，记 `failed` 并 `retries` +1，属正确行为而非缺陷。
+4. 由此确认：provider 透传、等待链解包、回执解析、判词分流、父节点验收、整树完成停住、阶段占位七项均已在真机成立。
+
 ## 7. 遗留
 
-1. 真机复核未做：profile 里的 `c-flow` 需按 `docs/DEVELOPMENT.md` 的构建部署步骤更新后重启，才能验证语义验收真的通过。
+1. 一次性提示投递：真机推进顺利时界面没有 c-flow 提示，只有「投递失败」告警（`c-guide/src/deliver.ts:96-113` 的 `agent.steer` 失败路径）。已登记 BACKLOG 新条目，不在本条范围。
 2. 本会话任务树已是终态（`root` 及其子节点全 `done`），真机复核需要先 `/flow rollback` 或另开会话新建树。
 3. `workflow` 后端仍不传 provider：本组合未启用 `workflowEngine`，暂无真机路径可验；口径上与 subagent 对齐留待启用时补。
 4. `blocked` 的 `loop.message` 会被子代理会话的回合末覆盖（见 6.1 第 4 条），需要时另立条目。

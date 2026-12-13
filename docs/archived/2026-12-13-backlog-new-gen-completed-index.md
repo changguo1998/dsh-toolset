@@ -48,6 +48,9 @@
 | 35 | c-flow `flow rollback` 后 `continue` 恢复推进 | `9289f27e`（追踪文档同 34） | `FlowEngine.clearAbort()` 清中止位、`continue` 先清再开推进并记「推进已开启（c_flow_run continue）」；真机回滚后 `continue` 正常开推进，无永久停摆 |
 | 36 | TUI 会话切换与新建加守门 | `7137ec50`（追踪文档 `docs/archived/2026-12-12-tui-session-switch-guard.md`） | 忙时判据只取宿主运行态（`App.#busy()`）：「正在进行任务」的会话不许切走与 `/new`；句柄改「先取新、成功后释放旧」，失败保留旧句柄；忙错出一行提示行并退回列表。用例 `TUI/tests/session-switch-guard.test.ts` 5 条；2026-12-13 用户确认无问题关闭 |
 | 37 | 会话侧补 `cSync.report`，别名显示在标题栏 | `60da794a`（追踪文档 `docs/archived/2026-12-12-tui-session-alias-report.md`） | 新增 `TUI/src/app/adapter/host-alias.ts`，会话建立（启动恢复 / 切换 / 新建）时上报自身 id；别名命名改「`<前缀><词表词>`」（用户会话 `tui-`、子代理 `sub-`，撞名接 4 位 hex，词表移植旧代 818 词到 `c-sync/src/alias-words.ts`）；显示位置移到标题栏，切换会话清残留；用例 TUI 11 条 + `c-sync` 6 条；2026-12-13 用户确认无问题关闭 |
+| 38 | c-flow 语义验收与 subagent 后端按宿主契约传 provider | `ede4a98f` / `a8732506`（追踪文档 `docs/archived/2026-12-13-c-flow-normal-flow-fix.md`） | `hosts.ts` 增 `subagentSpec()`（provider / label / ContentBlock 正文 / 一次性 AbortSignal / delivery caller），provider 取配置 `subagentProvider`（缺省 `spawn`）；等待链递归解包（Promise → 激活对象 → result）；`ActivationOutcome` 补 `stopReason` / `diagnostic` / `outputLength` 并写进阶段记录。真机：语义验收子代理真起来、回执正文读到、判词分流生效（「不通过」记 failed 并 `retries` +1，「通过」记 passed） |
+| 39 | c-flow 节点 `blocked` 当回合即 `cPush.pause()` | `ede4a98f`（追踪文档同上） | `engine.ts` 的 blocked 分支补 `pausePush()`，与 failed 对齐；真机上一轮 blocked 后当回合 `loop.state` 即 `paused` |
+| 40 | c-flow 无阶段节点的阶段记录写「（无阶段）」 | `ede4a98f`（追踪文档同上） | `accept.ts` 增 `EMPTY_STAGE_NAME`，`stageRecord` 用它；真机阶段记录 seq 9–11 均为「（无阶段）」，不再出现节点 id |
 
 批次验收标准与验收口径以 `docs/new-generation/IMPLEMENTATION.md` 第 4 节批次表与第 9 节为准，各批次通过后在此登记。批次 0 至 8 的追踪文档都已归档到 `docs/archived/`（`2026-12-05-new-gen-batch0.md` 至 `batch3.md`、`2026-12-06-new-gen-batch4.md`、`2026-12-07-new-gen-batch5.md`、`2026-12-07-new-gen-batch6.md`、`2026-12-07-new-gen-batch7.md`、`2026-12-08-new-gen-batch8.md`）；进行中的追踪文档在 `docs/implementation/`（TUI 对齐与对照审计）。
 
