@@ -130,16 +130,22 @@ async function previousNodeId(
       "flow rollback: 当前会话没有任务树，无法回退到上一个节点",
     );
   }
-  const current = currentTaskOf(status.tree, rootId);
   const order = preorder(status.tree, rootId);
-  const index =
-    current === undefined
-      ? -1
-      : order.findIndex((node) => node.id === current.id);
+  // 基准节点: 有当前任务就用它; 整树已完成（没有当前任务）时用先序末节点,
+  // 这样「回退一格」在完成态也成立（退到倒数第二个节点）
+  const current = currentTaskOf(status.tree, rootId);
+  const base =
+    current === undefined ? order.at(-1) : findNode(status.tree, current.id);
+  if (base === undefined) {
+    throw new TypeError(
+      "flow rollback: 当前会话没有任务树，无法回退到上一个节点",
+    );
+  }
+  const index = order.findIndex((node) => node.id === base.id);
   const target = index > 0 ? order[index - 1] : undefined;
   if (target === undefined || findNode(status.tree, target.id) === undefined) {
     throw new TypeError(
-      "flow rollback: 当前已是先序首节点，没有可回退的上一个节点（需要退回时请显式给目标节点 id）",
+      "flow rollback: 当前节点已是先序首节点（root），没有可回退的上一个节点（需要退回时请显式给目标节点 id）",
     );
   }
   return target.id;
