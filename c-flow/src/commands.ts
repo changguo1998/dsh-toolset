@@ -12,6 +12,7 @@
 import { asDisposer } from "./ctx.ts";
 import type { Warn } from "./log.ts";
 import type { FlowLoopState, FlowNode, FlowStatus } from "./types.ts";
+import { currentTaskOf, findNode, preorder } from "./tree.ts";
 
 /** 回滚命令的顶层名。 */
 export const FLOW_COMMAND = "flow";
@@ -111,6 +112,38 @@ const JSON_PARAM = {
   flag: true,
   hint: "输出 JSON 文本",
 } as const;
+
+/**
+ * 缺省回滚目标: 先序遍历里当前节点的上一个节点。
+ *
+ * 当前节点 = 树现算的当前任务（后序第一个未完成叶子, 与推进同口径）; 它已经是先序首节点
+ * （通常是 `root`）时没有可回退目标, 回明确错误而不是退成自己。
+ */
+async function previousNodeId(
+  api: FlowCommandApi,
+  sessionId: string,
+): Promise<string> {
+  const status = await api.status(sessionId);
+  const rootId = status.rootId;
+  if (rootId === undefined) {
+    throw new TypeError(
+      "flow rollback: 当前会话没有任务树，无法回退到上一个节点",
+    );
+  }
+  const current = currentTaskOf(status.tree, rootId);
+  const order = preorder(status.tree, rootId);
+  const index =
+    current === undefined
+      ? -1
+      : order.findIndex((node) => node.id === current.id);
+  const target = index > 0 ? order[index - 1] : undefined;
+  if (target === undefined || findNode(status.tree, target.id) === undefined) {
+    throw new TypeError(
+      "flow rollback: 当前已是先序首节点，没有可回退的上一个节点（需要退回时请显式给目标节点 id）",
+    );
+  }
+  return target.id;
+}
 
 /** 会话区失败文案。 */
 const NO_SESSION_TEXT =
@@ -226,22 +259,22 @@ export function buildCommandSpecs(
         {
           name: "rollback",
           description:
-            "回滚到指定节点: 删其后节点、置回未验收、追加 rollback 日志",
+            "回滚到指定节点（缺省退到先序上一个节点）: 删其后节点、置回未验收、追加 rollback 日志",
           params: [
             {
               name: ROLLBACK_PARAM,
               type: "string",
-              required: true,
-              hint: "目标节点 id（root / n1 / n2…）",
+              hint: "目标节点 id（可省: 缺省退到先序上一个节点）",
             },
             JSON_PARAM,
           ],
           execute: (input) =>
             runWithSession(api, input, async (sessionId) => {
-              const nodeId = input.params[ROLLBACK_PARAM];
-              if (typeof nodeId !== "string" || nodeId.length === 0) {
-                throw new TypeError(`flow rollback 需要节点 id`);
-              }
+              const explicit = input.params[ROLLBACK_PARAM];
+              const nodeId =
+                typeof explicit === "string" && explicit.length > 0
+                  ? explicit
+                  : await previousNodeId(api, sessionId);
               const status = await api.rollback(nodeId, sessionId);
               return {
                 text: `已回滚到节点 ${nodeId}\n${taskText(status)}`,

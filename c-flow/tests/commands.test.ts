@@ -65,7 +65,8 @@ test("五个命令都登记, 每个都带 --json 标志", async () => {
       const nodeParam = rollback?.params?.find(
         (param) => param.name === ROLLBACK_PARAM,
       );
-      assert.equal(nodeParam?.required, true);
+      // 参数改可选: 缺省退到先序上一个节点
+      assert.equal(nodeParam?.required, undefined);
       continue;
     }
     if (spec.name === SWITCH_COMMAND) {
@@ -199,6 +200,26 @@ test("flow rollback 文本与 --json 两种回执", async () => {
   const parsed = JSON.parse(json.text) as FlowStatus;
   assert.equal(parsed.currentNodeId, "root");
   assert.equal(parsed.logs.at(-1)?.action, "rollback");
+});
+
+test("flow rollback 缺省退到先序上一个节点，首节点时回明确错误", async () => {
+  const app = makeApp();
+  await seed(app);
+  await statusOf(app);
+  // 当前任务 root/a1 的先序上一个节点是 root
+  const first = (await app.command?.call("flow", {}, ["rollback"])) as {
+    kind: string;
+    text: string;
+  };
+  assert.equal(first.kind, "success");
+  assert.match(first.text, /已回滚到节点 root/u);
+  // 已退到先序首节点：再执行应回错误而不是退成自己
+  const second = (await app.command?.call("flow", {}, ["rollback"])) as {
+    kind: string;
+    text: string;
+  };
+  assert.equal(second.kind, "error");
+  assert.match(second.text, /先序首节点/u);
 });
 
 test("switch 文本写明只影响下次分解, --json 给 mode", async () => {
