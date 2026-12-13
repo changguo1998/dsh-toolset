@@ -5,6 +5,7 @@
  *   只按消费侧结构类型(与 `c-guide/src/faces.ts` 同口径)实现最小面。
  */
 
+import { setDeliveryDefer } from "../src/deliver.ts";
 import type {
   CascadeCallback,
   CascadeEventName,
@@ -123,6 +124,11 @@ export class FakeCommand {
 }
 
 /** 假 agent: 记两个投递方法的调用; `throwOn` 让指定方法抛错。 */
+// 用例里把投递改回同步执行: 生产默认推一拍微任务（避开宿主 append 重入守卫）
+setDeliveryDefer((task) => {
+  task();
+});
+
 export class FakeAgent {
   readonly calls: Array<{
     readonly method: "followup" | "steer";

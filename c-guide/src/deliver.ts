@@ -16,6 +16,21 @@ import type { WarnOnce } from "./faces.ts";
 import { RETAIN_OWNER } from "./types.ts";
 import type { GuideDelivery } from "./types.ts";
 
+/**
+ * 默认的「延后一拍」执行器: 微任务。
+ *
+ * 宿主在发布 append 期间禁止再 append，而命中回调就在该发布过程中执行，所以默认投递必须
+ * 推到当前发布之后；用例用 `setDeliveryDefer` 换成同步执行器以便断言。
+ */
+let defaultDefer: (run: () => void) => void = (run) => {
+  queueMicrotask(run);
+};
+
+/** 替换默认延后执行器（用例注入同步执行器用；生产不调用）。 */
+export function setDeliveryDefer(run: (task: () => void) => void): void {
+  defaultDefer = run;
+}
+
 /** 宿主 agent 实例(结构面): 一次性投递的两个方法。 */
 export interface HostAgentLike {
   followup?(message: unknown): unknown;
@@ -38,6 +53,14 @@ export interface DelivererOptions {
   readonly memory: MemoryFaceLike | undefined;
   readonly textMaxChars: number;
   readonly warn: WarnOnce;
+  /**
+   * 把投递推迟到「当前发布结束之后」的执行器。
+   *
+   * 宿主在发布 append 期间禁止再 append（`session append cannot reenter while another
+   * append is being published`），而 c-guide 的命中回调正是在一次 append 的发布过程中跑的，
+   * 所以实际投递必须延后一拍（微任务），否则 steer / followup 双双被拒。
+   */
+  readonly defer?: ((run: () => void) => void) | undefined;
 }
 
 /** 一次投递的入参。 */
@@ -89,8 +112,23 @@ export class Deliverer {
       return;
     }
     const message = buildMessage(ruleId, text);
-    // 通道回落: 先按声明的 delivery 投, 失败再试另一个, 两者都不行才落到保持位清单。
+    // 宿主禁止在 append 发布期间再 append: 命中回调就发生在发布过程中, 故投递推迟一拍。
     // 一次性提示丢了模型与用户都看不到（真机表现为「没看到有新信息」只有一条告警）。
+    const defer = this.#options.defer ?? defaultDefer;
+    defer(() => {
+      this.#deliverNow(agent, message, delivery, ruleId, text);
+    });
+  }
+
+  /** 真正执行投递: 通道回落 + 保持位兜底（在 append 发布结束之后调用）。 */
+  #deliverNow(
+    agent: unknown,
+    message: unknown,
+    delivery: GuideDelivery,
+    ruleId: string,
+    text: string,
+  ): void {
+    const { warn } = this.#options;
     const order: readonly ("steer" | "followup")[] =
       delivery === "steer" ? ["steer", "followup"] : ["followup", "steer"];
     const failures: string[] = [];

@@ -52,6 +52,14 @@
 | 3    | 全仓         | `pnpm run check` / `build` / `test` / `check:docs` | 见交付说明                          |
 | 4    | 真机         | 部署重启后跑一次 c-flow 推进                       | 待复核                              |
 
+## 6.1 真机复核（2026-12-13，第二轮）
+
+1. 现象：推进提示仍未上屏，但保持位清单里出现了「整树推进完成：最后一个节点 root/a1 已通过验收。」，说明回落机制生效、走的是兜底。
+2. 用户取到的告警原文：「agent.steer 投递失败（steer=session append cannot reenter while another append is being published, followup=同一条），已回落到保持位清单」。
+3. 根因：c-guide 的命中回调在宿主**发布 append 的过程中**执行，此时再 append 会被宿主重入守卫拒绝；`steer` 与 `followup` 撞同一守卫，故两个通道一起失败。
+4. 修法：把实际投递推到当前发布之后——`Deliverer` 默认用 `queueMicrotask` 延后一拍（`setDeliveryDefer` 供用例注入同步执行器），延后后仍走「通道回落 → 保持位兜底」。
+5. 用例：新增 `c-guide/tests/deliver-deferred.test.ts`（发布期间不投递、微任务里投递成功）；`helpers.ts` 把默认执行器换成同步以保持既有同步断言。
+
 ## 7. 遗留
 
 1. 真机复核未做：需部署新 `c-guide` 并重启，再看 c-flow 推进时提示是否上屏。
