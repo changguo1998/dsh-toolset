@@ -160,12 +160,12 @@ test("状态列（数据面）：Jobs / Agents / Task / Todo 四块上屏", asyn
   assert.equal(t.app.state.statusExtras?.todo?.total, 2);
 
   const text = frameTexts(t).join("\n");
-  assert.ok(text.includes("Jobs 1/2"), "Jobs 块在（运行中 1 / 共 2）");
+  assert.ok(text.includes("Jobs"), "Jobs 块在（标题不带计数）");
   assert.ok(text.includes("Agents 1/1"), "Agents 块在");
   assert.ok(text.includes("小助手"), "Agents 显示名取 cSync 别名");
-  assert.ok(text.includes("Task 1/3"), "Task 块在（未完成 1 / 共 3）");
+  assert.ok(text.includes("Task"), "Task 块在（标题不带计数）");
   assert.ok(text.includes("接数据面"), "Task 栈含当前节点目标");
-  assert.ok(text.includes("Todo 1/2"), "Todo 块按同父兄弟算完成数/总数");
+  assert.ok(text.includes("Todo"), "Todo 块在（标题不带计数）");
   assert.ok(!text.includes("Flow"), "Flow 块已删除");
   for (const head of ["Pin", "Daemon", "Group"]) {
     assert.ok(!text.includes(head), `${head} 缺面 → 不渲染`);
@@ -196,7 +196,10 @@ test("Task / Todo 快照：栈沿父子链上溯，Todo 取同父兄弟", () => 
   assert.deepEqual(taskExtrasOf(FLOW), {
     active: 1,
     total: 3,
-    stack: ["做状态列", "接数据面"],
+    stack: [
+      { title: "做状态列", status: "done" },
+      { title: "接数据面", status: "pending" },
+    ],
   });
   // 当前节点 root/a1 的同父兄弟 = root/a1、root/a2（root 是父节点, 不在兄弟里）
   assert.deepEqual(siblingsExtrasOf(FLOW), {

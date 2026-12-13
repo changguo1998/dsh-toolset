@@ -291,10 +291,24 @@ function statusBlocks(
     { started?: number | undefined; max?: number | undefined } | undefined,
 ): StatusBlock[] {
   const blocks: StatusBlock[] = [];
-  const sep = (): StatusRow => ({
-    // 虚线分隔与字体同色（不染边框蓝）
-    segments: [seg(STATUS_BLOCK_SEPARATOR.repeat(width))],
-  });
+  /** 标题行自带规则线（用户 2026-12-13 裁定：标题与分隔线合并成一行） */
+  const ruleHead = (title: StatusRow): StatusRow => {
+    const titleWidth = title.segments.reduce(
+      (sum, part) => sum + displayWidth(part.text),
+      0,
+    );
+    // 与实现同口径：`╌╌ ` + 标题 + 空格 + 补齐到列宽
+    const fill = Math.max(0, width - 3 - titleWidth - 1);
+    return {
+      segments: [
+        seg(`${STATUS_BLOCK_SEPARATOR}${STATUS_BLOCK_SEPARATOR} `, {
+          fg: "blue",
+        }),
+        ...title.segments,
+        seg(` ${STATUS_BLOCK_SEPARATOR.repeat(fill)}`, { fg: "blue" }),
+      ],
+    };
+  };
   // P7：Mode 块已移除（会话运行模式/权限/策略/预设/开关改由标题栏状态符号承载）
   // goal 块非必需；todo/jobs 块独立展示（不早退）
   // 条目布局：[当前 goal（objective，+blocked 原因）] + [历史（旧）goal 至少一条]
@@ -302,7 +316,6 @@ function statusBlocks(
   if (goalList.length > 0) {
     const current = goalList[0]!;
     const head: StatusRow[] = [];
-    if (blocks.length > 0) head.push(sep());
     // 条目 30：进度文本（` 53/999`；缺上限只显轮数；轮次缺失 → 整段不显）
     const roundsText =
       goalRounds?.started === undefined
@@ -376,10 +389,8 @@ function statusBlocks(
   const list = todos ?? [];
   if (list.length > 0) {
     const head: StatusRow[] = [];
-    if (blocks.length > 0) head.push(sep());
-    const done = list.filter((t) => t.status === "completed").length;
     head.push({
-      segments: [seg(`Todo ${done}/${list.length}`, { fg: "blue" })],
+      segments: [seg("Todo", { fg: "blue" })],
     });
     blocks.push({
       id: "todo",
@@ -394,12 +405,8 @@ function statusBlocks(
   // jobs 块：只在有任务时显示；标题 `Jobs 运行中/总数`（蓝）+ 每任务一行
   if (jobs && jobs.length > 0) {
     const head: StatusRow[] = [];
-    if (blocks.length > 0) head.push(sep());
-    const active = jobs.filter(
-      (j) => j.status === "running" || j.status === "stopping",
-    ).length;
     head.push({
-      segments: [seg(`Jobs ${active}/${jobs.length}`, { fg: "blue" })],
+      segments: [seg("Jobs", { fg: "blue" })],
     });
     blocks.push({
       id: "jobs",
@@ -415,7 +422,6 @@ function statusBlocks(
   // 折叠语义：运行中 = active，其余（空闲 / 异常态）= done（L1 先隐藏、L2 只留运行中）。
   if (agents && agents.length > 0) {
     const head: StatusRow[] = [];
-    if (blocks.length > 0) head.push(sep());
     const running = agents.filter((a) => a.status === "running").length;
     // BACKLOG #1（用户真机澄清）：**标题不加任何状态符号** —— 闪烁在条目行自身的符号上
     head.push({
@@ -431,7 +437,11 @@ function statusBlocks(
       })),
     });
   }
-  return blocks;
+  // 标题行合并规则线后返回（每块首行 = `╌╌ 标题 ╌╌…`）
+  return blocks.map((block) => {
+    const title = block.head.at(-1);
+    return title === undefined ? block : { ...block, head: [ruleHead(title)] };
+  });
 }
 
 /** 顶部状态列窗口起点：偏移恒在 [0, max(0, len-rows)] 内 */

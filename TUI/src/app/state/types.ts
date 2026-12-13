@@ -432,7 +432,14 @@ export type CompletionState =
 /** 状态列五块的数据快照（task / flow / pin / daemon / group；缺省字段 = 该块无内容 → 不渲染）。 */
 export interface StatusExtras {
   /** 任务引擎：未完成数 / 总节点数 + 「根 → 当前节点」路径（纵向，末位 = 当前节点）。 */
-  task?: { active: number; total: number; stack: string[] } | undefined;
+  task?:
+    | {
+        active: number;
+        total: number;
+        /** 根 → 当前节点的路径；每项带节点状态（渲染按状态取符号，末位不再特殊） */
+        stack: Array<{ title: string; status: string }>;
+      }
+    | undefined;
   /** 当前任务与同父兄弟（横向）：完成数 / 总数 + 条目（`current` 标出当前节点）。 */
   todo?:
     | {

@@ -118,7 +118,14 @@ export function taskExtrasOf(raw: unknown): StatusExtras["task"] | undefined {
   return {
     active: nodes.filter((node) => node.status !== "done").length,
     total: nodes.length,
-    stack: pathToRoot(currentId, byId).map(titleOf),
+    // 每项带状态：渲染按各自状态取符号（当前节点不再特殊化，用户 2026-12-13 裁定）
+    stack: pathToRoot(currentId, byId).map((id) => ({
+      title: titleOf(id),
+      status:
+        typeof byId.get(id)?.status === "string"
+          ? (byId.get(id)?.status as string)
+          : "pending",
+    })),
   };
 }
 

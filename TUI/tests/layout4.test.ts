@@ -3239,7 +3239,7 @@ test("状态列：正文宽口径 = statusColWidth − 2（外缘框格 + 分隔
     const top = rows.slice(0, 6).map(body);
     const joined = top.join("\n");
     assert.ok(
-      joined.includes("Todo 0/1"),
+      joined.includes("Todo"),
       `cols=${cols}: Todo 标题完整: ` + JSON.stringify(joined),
     );
     assert.ok(

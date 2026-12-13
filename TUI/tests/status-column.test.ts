@@ -141,9 +141,9 @@ test("renderStatusColumn: goal 目标 + phase + Todo 兄弟条目渲染", () => 
     "相位词已去掉（窄列截断问题一并消失）",
   );
   assert.ok(t.includes("实现状态列"), "objective 无「目标:」前缀");
-  assert.ok(t.includes("Todo 0/2"), "Todo 标题=完成数/总数（按同父兄弟算）");
-  assert.ok(t.includes("● 渲染目标"), "当前节点 ● 实心圆标记");
-  assert.ok(t.includes("○ 同父兄弟"), "其他兄弟 ○ 空心圆标记");
+  assert.ok(t.includes("Todo"), "Todo 标题不带计数");
+  assert.ok(t.includes("● 渲染目标"), "当前节点未完成时闪烁（tick 0 = ●）");
+  assert.ok(t.includes("• 同父兄弟"), "还没轮到的兄弟用实心圆点 •");
 });
 
 test("renderStatusColumn: 已完成兄弟灰显，jobs 块展示", () => {
@@ -161,10 +161,10 @@ test("renderStatusColumn: 已完成兄弟灰显，jobs 块展示", () => {
     ],
   );
   const t = rows.join("\n");
-  assert.ok(t.includes("Todo 1/2"), "Todo 完成数按兄弟状态算");
+  assert.ok(t.includes("Todo"), "Todo 标题不带计数");
   assert.ok(t.includes("✓ 已完成项"), "已完成兄弟 ✓ 标记");
-  assert.ok(t.includes("● 排队项"), "当前节点 ● 标记");
-  assert.ok(t.includes("Jobs 1/3"), "jobs 运行中/总数标题");
+  assert.ok(t.includes("● 排队项"), "当前节点未完成时闪烁（tick 0 = ●）");
+  assert.ok(t.includes("Jobs"), "jobs 标题不带计数");
   assert.ok(t.includes("● 跑测试"), "运行中 ● 行");
   assert.ok(t.includes("✗ 构建"), "失败 ✗ 行");
   assert.ok(t.includes("✓ 发布"), "完成 ✓ 行");
@@ -198,10 +198,10 @@ test("renderStatusColumn: Todo 兄弟按节点状态取符号（失败 ✗ / 阻
     { width: 24, height: 12 },
   );
   const t = rows.join("\n");
-  assert.ok(t.includes("Todo 0/3"), "计数标题按兄弟算");
+  assert.ok(t.includes("Todo"), "Todo 标题不带计数");
   assert.ok(t.includes("✗ 会失败的"), "failed 兄弟 ✗ 标记");
   assert.ok(t.includes("□ 卡住的"), "blocked 兄弟 □ 标记");
-  assert.ok(t.includes("● 当前节点"), "当前节点 ● 标记");
+  assert.ok(t.includes("● 当前节点"), "当前节点未完成时闪烁（tick 0 = ●）");
 });
 
 test("renderStatusColumn: blocked 黄 tone 显示阻塞原因", () => {
@@ -399,10 +399,7 @@ test("renderStatusColumn: Todo 兄弟条目无固定行数上限（高度充足�
     "高度充足时单条长条目完整显示（无固定 3 行截断）",
   );
   assert.ok(!full.join("\n").includes("(+"), "高度充足时无折叠提示");
-  assert.ok(
-    full.join("\n").includes("Todo 0/1"),
-    "计数标题=同父兄弟完成数/总数",
-  );
+  assert.ok(full.join("\n").includes("Todo"), "标题不带计数");
 });
 
 test("renderStatusColumn: 整体高度未溢出时内容完整显示（不折叠、不隐藏完成）", () => {
@@ -434,14 +431,11 @@ test("renderStatusColumn: 溢出时按折叠等级递减内容（L1 隐藏完成
       { title: "待办任务 C", status: "pending", current: true },
       { title: "待办任务 D", status: "pending" },
     ]),
-    { width: 16, height: 9 },
+    { width: 16, height: 7 },
     [{ id: "j1", kind: "bash", label: "跑测试", status: "running" }],
   );
   const t = rows.join("\n");
-  assert.ok(
-    t.includes("Todo 2/4"),
-    "计数标题仍含完成数（隐藏的是条目不是计数）",
-  );
+  assert.ok(t.includes("Todo"), "标题不带计数（隐藏的是条目）");
   assert.ok(!t.includes("完成的任务"), "L1 已隐藏已完成条目");
   assert.ok(!t.includes("待办任务 D"), "L2 仅留当前节点：其他兄弟被折叠");
   assert.ok(t.includes("待办任务 C"), "L2 保留当前节点");
@@ -475,7 +469,7 @@ test("renderStatusColumn: 默认折叠、滚动可找回被折叠条目（PgUp �
   assert.ok(c.includes("项已隐藏"), "默认视图有折叠提示");
   assert.ok(!c.includes("任务9"), "默认视图看不到被折叠的兄弟");
   assert.ok(c.includes("任务0"), "默认视图保留当前节点");
-  assert.ok(c.includes("Todo 0/10"), "计数标题保留 0/10");
+  assert.ok(c.includes("Todo"), "标题不带计数");
   // 高度不足（6）+ 滚到底：在 L0 完整行集上开窗 → 被折叠条目可滚到（用户 2026-10-12 裁定）
   const scrolled = col(setGoal("active", "目标"), todoExtras(siblings), {
     height: 6,
@@ -599,9 +593,15 @@ test("renderStatusColumn: phase 符号与状态色（active ▷ 绿 / paused ∥
 
 test("renderStatusColumn: 未知 phase → 只出 `Goal`（无符号、无相位词、无多余空格）", () => {
   const head = goalHead(setGoal("weird" as GoalPhase, "目标"));
-  assert.ok(head.text.startsWith("Goal "), "仍以 Goal 起头: " + head.text);
+  assert.ok(
+    head.text.startsWith("╌╌ Goal"),
+    "仍以 Goal 起头（标题前有规则线）: " + head.text,
+  );
   assert.equal(
-    head.text.replace(/[\s│]+$/, ""),
+    head.text
+      .replace(/^╌╌ /u, "")
+      .replace(/[\s│╌]+$/u, "")
+      .trimEnd(),
     "Goal",
     "未知 phase 时标题行只剩 `Goal`（无符号 / 无相位词 / 无尾随空格）",
   );
@@ -669,7 +669,7 @@ test("renderStatusColumn: 历史 goal 行不显示 phase 符号与 ⟳（进程�
     historyHead !== undefined,
     "历史行仍是 Goal + phase 词（无符号）: " + JSON.stringify(lines),
   );
-  const currentHead = lines.find((l) => l.startsWith("Goal ▷"));
+  const currentHead = lines.find((l) => l.includes("Goal ▷"));
   assert.ok(
     currentHead !== undefined,
     "当前 goal 行存在: " + JSON.stringify(lines),
@@ -697,7 +697,14 @@ test("扩展块：无 extras 不渲染；有内容时按 Task / Todo / Pin / Dae
   assert.equal(none.includes("Task"), false);
   assert.equal(none.includes("Group"), false);
   const all = rows({
-    task: { active: 1, total: 3, stack: ["根任务", "实现"] },
+    task: {
+      active: 1,
+      total: 3,
+      stack: [
+        { title: "根任务", status: "done" },
+        { title: "实现", status: "pending" },
+      ],
+    },
     todo: {
       done: 1,
       total: 2,
@@ -721,9 +728,9 @@ test("扩展块：无 extras 不渲染；有内容时按 Task / Todo / Pin / Dae
       joined: [{ name: "other", parent: "manager" }],
     },
   });
-  assert.match(all, /Task 1\/3/);
+  assert.match(all, /Task/);
   assert.match(all, /● 实现/);
-  assert.match(all, /Todo 1\/2/);
+  assert.match(all, /Todo/);
   assert.match(all, /● 写实现/);
   assert.match(all, /✓ 补用例/);
   assert.match(all, /Pin 1 条 · 12 字/);

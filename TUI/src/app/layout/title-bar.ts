@@ -264,6 +264,7 @@ export function renderStatusColumn(
   const h = Math.max(1, height);
   const w = Math.max(1, width);
   const data: StatusColumnData = {
+    width: w,
     goals,
     jobs,
     agents,

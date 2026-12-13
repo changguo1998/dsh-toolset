@@ -48,7 +48,7 @@ test("E1：L3 折叠时条目仍一条一行（不软折行）", () => {
     ),
   );
   // 标题 + 压成 1 行的条目 + 隐藏计数提示（条目不再软折行）
-  assert.equal(folded[0], "Todo 0/1");
+  assert.match(folded[0] ?? "", /^╌╌ Todo/u, "标题行 = 规则线 + 标题");
   assert.ok(folded[1]?.startsWith("● abcdef"), `条目压 1 行: ${folded[1]}`);
   assert.match(folded[2] ?? "", /^…\(\+\d+行\)$/u);
 

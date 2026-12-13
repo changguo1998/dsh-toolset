@@ -131,6 +131,8 @@ export interface StatusColumnData {
     { started?: number | undefined; max?: number | undefined } | undefined;
   /** 新增五块的快照（task / flow / pin / daemon / group；字段缺省 = 该块无内容）。 */
   extras?: StatusExtras | undefined;
+  /** 列宽（标题行规则线按它精确补齐；缺省 = 固定填充长度，超出由拼帧层截断） */
+  width?: number | undefined;
 }
 
 /**
@@ -144,7 +146,7 @@ export function buildStatusColumnBox(
   const children: Node[] = [];
   for (const block of statusColumnBlocks(data)) {
     const folded = foldBlock(block, level);
-    const leaves: Node[] = [headLeaf(block.head)];
+    const leaves: Node[] = [headLeaf(block.head, data.width)];
     if (!folded.titleOnly) {
       for (const item of folded.items) leaves.push(...itemLeaves(item, level));
       // 隐藏计数提示：合成单行（截断交拼帧层，与旧 StatusRow 同口径）
@@ -158,15 +160,37 @@ export function buildStatusColumnBox(
     }
     children.push(v(leaves));
   }
-  // 块间虚线（首尾不画）；不染色（默认前景，与旧 sep() 的 `seg(text)` 同口径）
-  return v(children, {
-    separator: { char: STATUS_BLOCK_SEPARATOR, color: "plain" },
-  });
+  // 块间不再单独画分隔行：每块标题行自带规则线，下一块首行即边界
+  return v(children);
 }
 
-/** 标题行叶子：单行不折行（超出宽度由拼帧层截断，与旧 StatusRow 同口径） */
-function headLeaf(head: FrameSegment[]): StyledText {
-  return styled(head, { wrap: { mode: "none", hint: "none" } });
+/** 规则线固定填充长度（列宽未知时的兜底，超出由拼帧层截断） */
+const RULE_FILL = 200;
+
+/**
+ * 标题行叶子：`╌╌ 标题 ╌╌╌…`（标题与分隔线合并成一行，用户 2026-12-13 裁定）。
+ * 单行不折行（超出宽度由拼帧层截断，与旧 StatusRow 同口径）。
+ */
+function headLeaf(head: FrameSegment[], width?: number): StyledText {
+  const prefix = `${STATUS_BLOCK_SEPARATOR}${STATUS_BLOCK_SEPARATOR} `;
+  const titleWidth = head.reduce(
+    (sum, part) => sum + displayWidth(part.text),
+    0,
+  );
+  // 有列宽时精确补齐，避免尾部被拼帧层截成 `…`
+  const fill =
+    width === undefined
+      ? RULE_FILL
+      : Math.max(0, width - displayWidth(prefix) - titleWidth - 1);
+  // 规则线与标题同色（蓝，用户 2026-12-13 裁定）
+  return styled(
+    [
+      seg(prefix, { fg: "blue" }),
+      ...head,
+      seg(` ${STATUS_BLOCK_SEPARATOR.repeat(fill)}`, { fg: "blue" }),
+    ],
+    { wrap: { mode: "none", hint: "none" } },
+  );
 }
 
 /** 条目叶子（1 或 2 个）：标题（若有）恒单行；正文悬挂缩进交 `hanging`，
@@ -266,7 +290,7 @@ function flexItem(
       [seg(`${symbol} `, options.fg === undefined ? {} : { fg: options.fg })],
       { wrap: { mode: "none", hint: "none" } },
     ),
-    styled([seg(name)], {
+    styled([seg(name, options.done === true ? { fg: "gray" } : {})], {
       wrap: { mode: "word" },
       widthStyle: "fill",
       widthMin: 1,
@@ -284,7 +308,16 @@ function flexItem(
 }
 
 /** c-flow 节点状态的符号与颜色（pending ○ / done ✓ / failed ✗ / blocked □）。 */
-function nodeMark(status: string): {
+/**
+ * 节点状态符号（用户 2026-12-13 口径）：
+ * - `done` → `✓` 灰；`failed` → `✗` 红；`blocked` → `□` 红；
+ * - 当前节点状态优先，未完成时闪烁：按 `tick` 交替 `●` / `○`，正常前景色；
+ * - 还没轮到的节点（非当前、pending）→ 实心圆点 `•`，正常前景色（只有完成的才灰）。
+ */
+function nodeMark(
+  status: string,
+  options: { readonly current?: boolean; readonly tick?: number } = {},
+): {
   symbol: string;
   color: "yellow" | "red" | "gray" | undefined;
 } {
@@ -295,13 +328,19 @@ function nodeMark(status: string): {
       return { symbol: "✗", color: "red" };
     case "blocked":
       return { symbol: "□", color: "red" };
-    default:
-      return { symbol: "○", color: "yellow" };
+    default: {
+      if (options.current !== true) return { symbol: "•", color: undefined };
+      const blink = Math.floor(options.tick ?? 0) % 2 === 1;
+      return { symbol: blink ? "○" : "●", color: undefined };
+    }
   }
 }
 
 /** 扩展块（Task / Todo / Pin / Daemon / Group）；无内容不建块（与 Jobs / Agents 同口径） */
-function extrasBlocks(extras: StatusExtras | undefined): StatusBlock[] {
+function extrasBlocks(
+  extras: StatusExtras | undefined,
+  tick: number,
+): StatusBlock[] {
   const out: StatusBlock[] = [];
   if (extras === undefined) return out;
   const head = (text: string): FrameSegment[] => [seg(text, { fg: "blue" })];
@@ -310,12 +349,19 @@ function extrasBlocks(extras: StatusExtras | undefined): StatusBlock[] {
     const stack = extras.task.stack;
     out.push({
       id: "task",
-      head: head(`Task ${extras.task.active}/${extras.task.total}`),
-      items: stack.map((title, index) =>
-        index === stack.length - 1
-          ? extrasItem(`● ${title}`, { fg: "yellow", active: true })
-          : extrasItem(`○ ${title}`, { fg: "gray" }),
-      ),
+      // 标题不带计数（用户 2026-12-13 裁定：数字口径易混，一律不显示）
+      head: head("Task"),
+      // 各条目按自身状态取符号（用户 2026-12-13 裁定：当前节点不再特殊化）
+      items: stack.map((item, index) => {
+        const current = index === stack.length - 1;
+        const mark = nodeMark(item.status, { current, tick });
+        return extrasItem(`${mark.symbol} ${item.title}`, {
+          ...(mark.color === undefined ? {} : { fg: mark.color }),
+          done: item.status === "done",
+          // `active` 只用于折叠分级（L2 仅留当前帧），不影响符号
+          ...(current ? { active: true } : {}),
+        });
+      }),
     });
   }
   // Todo：当前节点 + 同父兄弟（同一层并列；当前节点标 ● 且 active）
@@ -323,17 +369,16 @@ function extrasBlocks(extras: StatusExtras | undefined): StatusBlock[] {
   if (siblings !== undefined && siblings.items.length > 0) {
     out.push({
       id: "todo",
-      head: head(`Todo ${siblings.done}/${siblings.total}`),
+      head: head("Todo"),
       items: siblings.items.map((item) => {
         const body = item.title === "" ? "（空目标）" : item.title;
-        // 当前节点用实心圆强调；其余兄弟按节点状态取符号
-        const mark = item.current
-          ? { symbol: "●", color: "yellow" as const }
-          : nodeMark(item.status);
+        // 当前节点状态优先（未完成则闪烁），其余按状态取符号
+        const mark = nodeMark(item.status, { current: item.current, tick });
         return flexItem(mark.symbol, body, "", {
           ...(mark.color === undefined ? {} : { fg: mark.color }),
           done: item.status === "done",
-          active: item.current,
+          // `active` 只用于折叠分级（L2 仅留当前节点），不影响符号
+          ...(item.current ? { active: true } : {}),
         });
       }),
     });
@@ -422,15 +467,12 @@ function statusColumnBlocks(data: StatusColumnData): StatusBlock[] {
       historyFrom,
     });
   }
-  // jobs 块：只在有任务时显示；标题 `Jobs 运行中/总数`（蓝）+ 每任务一条
+  // jobs 块：只在有任务时显示；标题只写块名（不带计数，用户 2026-12-13 裁定）
   const jobs = data.jobs ?? [];
   if (jobs.length > 0) {
-    const active = jobs.filter(
-      (j) => j.status === "running" || j.status === "stopping",
-    ).length;
     blocks.push({
       id: "jobs",
-      head: [seg(`Jobs ${active}/${jobs.length}`, { fg: "blue" })],
+      head: [seg("Jobs", { fg: "blue" })],
       items: jobs.map(jobItem),
     });
   }
@@ -447,7 +489,7 @@ function statusColumnBlocks(data: StatusColumnData): StatusBlock[] {
     });
   }
   // 新增五块：追加在宿主四块之后（无内容时 extrasBlocks 不建块）
-  blocks.push(...extrasBlocks(data.extras));
+  blocks.push(...extrasBlocks(data.extras, data.tick ?? 0));
   return blocks;
 }
 
