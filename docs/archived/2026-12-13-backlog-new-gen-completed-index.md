@@ -58,3 +58,19 @@
 批次之外的修复：**插件包真实宿主装配缺口**（2026-12-08 完成）：21 包按 cordis 的 `inject` 硬依赖语义补齐声明，`c-tool` 去掉裸属性回退，`c-command` 登记同名命令前查重；路径 `profiles/new-gen-batch7/` 冒烟里未激活条目由 6 条降为 1 条（仅宿主 `hmr` 的文件监听上限），pending 由 5 条降为 0，`without inject` 由 4 条降为 0。记录见 `docs/archived/2026-12-08-plugin-assembly-fix.md`。
 
 旧代（41 包）的完成索引已整体归档：`docs/archived/2026-12-05-backlog-old-gen-index.md`（含旧包名、旧计数与旧验收结论，只作历史对照，不再是现状来源）。旧代状态表归档见 `docs/archived/2026-12-05-status-old-gen-snapshot.md`；旧代复用审计归档见 `docs/archived/2026-12-05-architecture-reuse-old-gen-snapshot.md`。
+| 42 | c-sync：`lived-sessions` 命令回执形状不符 cCommand 约定 | 未提交（追踪文档 `docs/archived/2026-12-14-audit-gap-fixes.md`） | 回调改回 `{kind:"success", text}`，去掉 `ok` / `aliases` 编外字段；补 `c-sync/tests/command-result.test.ts` 断言回执只有约定字段 |
+| 43 | TUI：状态行 cache 段分母为 0 时应给 `n/a` | 同上 | `usageStatus` 在 `input + cacheRead` 为 0 时给 `ctx 0` + `cache n/a`；`layout4` 零总量断言同步 |
+| 44 | c-memory：G / P 级库目录自建，未全经 cPath | 同上 | `cPath` 增 `ensureDir`（0700、幂等，`ensure` 改经它），三级库建目录统一走它，旧版 cPath 缺面回落 `mkdir` 并告警 |
+| 45 | TUI：状态列显示 C 级保持项（消费 `cMemory.recall`） | 同上 | 新增 Memory 块（`StatusExtras.memory`、`memoryExtrasOf`/`readMemoryOnce`、`• owner · 正文首行`），空列表去块、抛错保留旧快照 |
+| 46 | TUI：命令补全只到顶层命令名 | 同上 | 命令目录保留 `subcommands`/`params`；二级起按层级下钻补全（`-` 前缀只出参数、slash 模式同样生效），Tab 只替换末段 token |
+| 47 | c-tool：`scope: "all"` 未实现 | 同上 | `host.ts` 按 `scopeAll` 把子代理作用域一并接管，`admit` 同步放宽；补 `tests/scope-all.test.ts` |
+| 48 | c-group：成员来源缺「经 cSpawn 拉起」一路 | 同上 | `add-member` 增 `spawn` 等参数，`#spawnAndWait` 记基线 → 拉起 → 轮询 `aliasList` → 入组；缺面/失败/超时各回明确错误 |
+| 49 | c-parse：命令行未走 tree-sitter、失败语义缺提示 | 同上 | 新增 `commandline-tree.ts`（语法树取命令位与嵌套），`structure()` 改走 `commandlineWithFallback`；解析不出回 `empty-structure` +「可用模型解析」提示 |
+| 50 | c-tool：揭示授权集只在进程内，重启不恢复 | 同上 | 会话释放与卸载时写 S 级（`c-tool` / `revealed-tools`），首见会话读回；补 `tests/reveal-persist.test.ts` |
+| 51 | c-cascade / c-command：订阅与登记未随调用方 ctx 释放 | 同上 | 两服务各加可选 `ctx` 入参并挂 `ctx.effect`（`bindToCallerCtx`），6 个包改传自身 ctx；补两份 `caller-ctx` 用例 |
+| 52 | 真机验证清单：9 类断言只有单测证据 | 同上 | 九项按用户裁定延后，第 4 节逐项写降级口径与代理证据，九个包 `TASKS.md` 各加「真机验证（延后）」一节；部署窗口恢复后按第 5 节补测 |
+| 53 | TUI：状态列五块接线（6 处确定缺陷、7 项待验证） | 同上 | 修 flow-track 残留、Agents 非数组误清空、隐藏仍探测、切会话不复位；7 项待验证逐条定口径（三项本轮修掉） |
+| 54 | c-flow：只读阶段逐步放开只读类命令 | 同上 | 配置增 `readonlyShellAllow`；`isReadonlyCommand` 要求命令无组合符且首词命中才放行，写类工具照旧拦 |
+| 55 | c-flow：阶段记录与变更日志的归档或清理 | 同上 | 配置增 `stagesKeep` / `logsKeep`（0 = 不清理）；`archiveOverflow` 把超额最早条目搬 P 级 `c-flow-archive`，失败不阻塞 |
+| 56 | 文档回写：`coagent` 的 `list` 读本进程登记 | 同上 | `PACKAGES.md` 第 7 节与 `IMPLEMENTATION.md` 5.7 改为「list 只列本进程拉起的常驻会话，跨进程寻址经 cSync 别名表」 |
+| 57 | 文档回写：`cFlow.select` 的口径是「按类型列模式」 | 同上 | `PACKAGES.md` 第 15 节、`IMPLEMENTATION.md` 5.15 第 7 条与 `select` 接口行改为「唯一候选选定、多候选回清单」，模式切换由 `switch` + 待用模式承担 |

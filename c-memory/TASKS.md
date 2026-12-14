@@ -26,3 +26,8 @@
 2. `TEST_SCRIPT=build sh scripts/test-parallel.sh c-memory c-tool c-spawn` → 退出码 0, 三包全 `OK`(按 `package.json` 拓扑序分波, c-path 先建)。
 3. `sh scripts/test-parallel.sh c-memory c-tool c-spawn` → 退出码 0, 三包全 `OK` 且输出含 `fail 0`。
 4. `pnpm run check:docs` 与 `pnpm run check:docs:strict` → 两条均退出码 0。
+
+## 真机验证（延后）
+
+本包的真机断言（SQLite 重启读回与跨压缩保持）本轮未在真实宿主内确认：部署步骤需写 `~/.dsh`，会话内不可写、提权被拒，用户裁定「真机部署测试延后」。
+代理证据：`npm test` 全过（93 例）。部署窗口恢复后按 `docs/archived/2026-12-14-audit-gap-fixes.md` 第 5 节补测并回填结论。
