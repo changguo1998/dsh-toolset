@@ -101,7 +101,8 @@ interface StatusBlock {
     | "flow"
     | "pin"
     | "daemon"
-    | "group";
+    | "group"
+    | "memory";
   head: FrameSegment[];
   items: StatusItem[];
   /** goal 块专用：items[≥ historyFrom] 为历史（旧）goal 条目——L1 只保留首条，L2 起全隐藏 */
@@ -411,6 +412,19 @@ function extrasBlocks(
           active,
         });
       }),
+    });
+  }
+  // Memory：c-memory 的 C 级保持项（每 owner 一条；无条目整块不显示）
+  if (extras.memory !== undefined && extras.memory.count > 0) {
+    out.push({
+      id: "memory",
+      head: head("Memory"),
+      items: extras.memory.items.map((item) =>
+        extrasItem(
+          `• ${item.owner}${item.text === "" ? "" : ` · ${item.text}`}`,
+          {},
+        ),
+      ),
     });
   }
   // Group：我创建的组（直接子） + 我加入的组（直接上级）

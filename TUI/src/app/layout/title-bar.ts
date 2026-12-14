@@ -258,7 +258,7 @@ export function renderStatusColumn(
   /** 条目 30：goal 进度（当前轮 / 上限） */
   goalRounds?:
     { started?: number | undefined; max?: number | undefined } | undefined,
-  /** 扩展块的快照（task / todo / pin / daemon / group）。 */
+  /** 扩展块的快照（task / todo / pin / daemon / group / memory）。 */
   extras?: StatusExtras | undefined,
 ): ContentRow[] {
   const h = Math.max(1, height);

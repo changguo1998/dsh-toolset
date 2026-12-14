@@ -595,6 +595,9 @@ export class App {
       readJobs: deps.jobs,
       readSubagents: deps.subagents,
       readAliases: deps.cSync,
+      readMemory: deps.cMemory,
+      // 状态列隐藏时不探测（省掉每拍的服务读与重绘）
+      enabled: () => this.#state.statusColumnVisible,
       sessionId: () => this.#state.activeSessionId,
       currentExtras: () => this.#state.statusExtras,
       currentJobs: () => this.#state.jobs,

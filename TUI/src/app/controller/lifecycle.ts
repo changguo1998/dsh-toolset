@@ -92,19 +92,65 @@ export function syncCommandCatalog(deps: LifecycleDeps): void {
   deps.dispatch({ type: "command-catalog", commands });
 }
 
+/**
+ * 把一个 `cCommand.completions()` 节点（含子命令与参数）投影成补全候选。
+ *
+ * 子命令递归保留（二级起补全用）；参数摊成 `--name` 形态的候选，说明取 `hint` / 类型。
+ * 名字缺失或形状不符的节点跳过。
+ */
+function candidateOf(node: unknown): CommandCandidate | undefined {
+  if (node === null || typeof node !== "object") return undefined;
+  const record = node as Record<string, unknown>;
+  const name = record["name"];
+  if (typeof name !== "string" || name === "") return undefined;
+  const description = record["description"];
+  const candidate: CommandCandidate = {
+    name,
+    desc: typeof description === "string" ? description : "",
+  };
+  const subcommands = record["subcommands"];
+  if (Array.isArray(subcommands)) {
+    const children = subcommands
+      .map((child) => candidateOf(child))
+      .filter((child): child is CommandCandidate => child !== undefined);
+    if (children.length > 0) candidate.subcommands = children;
+  }
+  const params = record["params"];
+  if (Array.isArray(params)) {
+    const hints: CommandCandidate[] = [];
+    for (const raw of params) {
+      if (raw === null || typeof raw !== "object") continue;
+      const param = raw as Record<string, unknown>;
+      const paramName = param["name"];
+      if (typeof paramName !== "string" || paramName === "") continue;
+      const hint = param["hint"];
+      const type = param["type"];
+      const flag = param["flag"] === true;
+      hints.push({
+        name: flag ? `--${paramName}` : paramName,
+        desc:
+          typeof hint === "string"
+            ? hint
+            : typeof type === "string"
+              ? `<${type}>`
+              : "",
+      });
+    }
+    if (hints.length > 0) candidate.params = hints;
+  }
+  return candidate;
+}
+
 /** 追加一条候选（同名只留先到者；名字为空或形状不符跳过）。 */
 function pushCandidate(
   out: CommandCandidate[],
   seen: Set<string>,
   node: unknown,
 ): void {
-  if (node === null || typeof node !== "object") return;
-  const record = node as Record<string, unknown>;
-  const name = record["name"];
-  if (typeof name !== "string" || name === "" || seen.has(name)) return;
-  const description = record["description"];
-  seen.add(name);
-  out.push({ name, desc: typeof description === "string" ? description : "" });
+  const candidate = candidateOf(node);
+  if (candidate === undefined || seen.has(candidate.name)) return;
+  seen.add(candidate.name);
+  out.push(candidate);
 }
 
 /** 本仓插件登记的命令（`cCommand.completions()` 顶层投影）。 */

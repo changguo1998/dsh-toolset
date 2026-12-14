@@ -178,6 +178,10 @@ export interface StatusColumnProbeOptions {
   readSubagents?: (() => unknown) | undefined;
   /** 本仓 `cSync` 惰读（Agents 块的会话别名；缺失只是没有别名） */
   readAliases?: (() => unknown) | undefined;
+  /** 本仓 `cMemory` 惰读（Memory 块：`recall()` 的 C 级保持项） */
+  readMemory?: (() => unknown) | undefined;
+  /** 状态列是否可见（不可见时不探测：省掉每拍的服务读与重绘） */
+  enabled?: (() => boolean) | undefined;
   /** 当前活跃会话 id（空 = 还没会话，不读） */
   sessionId: () => string | null;
   /** 当前状态里的快照（判等用，避免无变化重绘） */
@@ -265,9 +269,10 @@ export function createStatusColumnProbe(
     try {
       raw = await Promise.resolve(face.status({ sessionId }));
     } catch {
-      // 没有任务树（服务面按抛错表达）: 靶子符号回落为「无目标」
+      // 没有任务树（服务面按抛错表达）: 靶子符号回落为「无目标」，flow-track 不残留为绿
       options.applyTaskTarget?.("none");
-      return; // 读失败：保持既有快照，下个节拍再试
+      options.applyFlowTrack?.(false);
+      return; // 读失败：保持既有 Task / Todo 快照，下个节拍再试
     }
     if (disposed) return;
     // 靶子符号: 有树 + 自动推进 → 绿, 有树 + 暂停 → 黄, 读不到推进状态 → 灰
@@ -287,9 +292,39 @@ export function createStatusColumnProbe(
     if (task !== undefined) extras.task = task;
     const todo = siblingsExtrasOf(raw);
     if (todo !== undefined) extras.todo = todo;
+    // Memory 由独立探针读（cMemory.recall），这里只为不误清空而带上既有快照
+    const memory = options.currentExtras()?.memory;
+    if (memory !== undefined) extras.memory = memory;
     const next = Object.keys(extras).length === 0 ? undefined : extras;
     if (same(next, options.currentExtras())) return;
     options.applyExtras(next);
+  };
+
+  /**
+   * Memory 块（`cMemory.recall()`）：与 Task / Todo 并列的一块。
+   *
+   * 缺面 / 抛错 / 形状不符一律保留既有快照（不误清空）；读到空列表则去掉该块。
+   */
+  const readMemoryOnce = async (): Promise<void> => {
+    const service = options.readMemory?.();
+    if (service === null || typeof service !== "object") return;
+    const recall = (service as { recall?: unknown }).recall;
+    if (typeof recall !== "function") return;
+    let raw: unknown;
+    try {
+      raw = await Promise.resolve((recall as () => unknown).call(service));
+    } catch {
+      return;
+    }
+    if (disposed) return;
+    const memory = memoryExtrasOf(raw);
+    const current = options.currentExtras();
+    const next: StatusExtras = { ...(current ?? {}) };
+    if (memory === undefined) delete next.memory;
+    else next.memory = memory;
+    const normalized = Object.keys(next).length === 0 ? undefined : next;
+    if (same(normalized, current)) return;
+    options.applyExtras(normalized);
   };
 
   /** Agents 块（宿主目录 + 别名；别名读取失败只是没有别名）。 */
@@ -312,6 +347,8 @@ export function createStatusColumnProbe(
       return;
     }
     if (disposed) return;
+    // 非数组回执按「读失败」处理（保持既有行集），不把面板误清空成空列表
+    if (!Array.isArray(entries)) return;
     const rows = agentRowsOf(entries, aliasById, { lastTool, rate });
     if (same(rows, options.currentAgents(sessionId))) return;
     options.applyAgents(sessionId, rows);
@@ -339,6 +376,7 @@ export function createStatusColumnProbe(
     },
     tick(): void {
       if (disposed || inFlight) return;
+      if (options.enabled !== undefined && !options.enabled()) return;
       const sessionId = options.sessionId();
       if (sessionId === null || sessionId === "") return;
       readJobsOnce(sessionId);
@@ -346,6 +384,7 @@ export function createStatusColumnProbe(
       void (async (): Promise<void> => {
         try {
           await readExtrasOnce(sessionId);
+          await readMemoryOnce();
           await readAgentsOnce(sessionId);
         } finally {
           inFlight = false;
@@ -358,4 +397,30 @@ export function createStatusColumnProbe(
       disposed = true;
     },
   };
+}
+
+/**
+ * Memory 块快照（纯函数）：`cMemory.recall()` 的保持项列表 → 每 owner 一条。
+ *
+ * `text` 取正文首行（状态列条目只放首行，多行正文不撑高块）；条目按 owner 字典序。
+ * `undefined` = 不建块（回执不是数组 / 空列表）。
+ */
+export function memoryExtrasOf(
+  raw: unknown,
+): StatusExtras["memory"] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const items: Array<{ owner: string; text: string }> = [];
+  for (const entry of raw) {
+    if (entry === null || typeof entry !== "object") continue;
+    const record = entry as { owner?: unknown; text?: unknown };
+    const owner = typeof record.owner === "string" ? record.owner.trim() : "";
+    if (owner === "") continue;
+    const text = typeof record.text === "string" ? firstLine(record.text) : "";
+    // 正文写空即视作已撤销（c-memory 的保持位语义），不进块
+    if (text === "") continue;
+    items.push({ owner, text });
+  }
+  if (items.length === 0) return undefined;
+  items.sort((left, right) => left.owner.localeCompare(right.owner));
+  return { count: items.length, items };
 }

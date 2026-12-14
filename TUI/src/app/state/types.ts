@@ -466,6 +466,13 @@ export interface StatusExtras {
         joined: Array<{ name: string; parent: string }>;
       }
     | undefined;
+  /** c-memory 的 C 级保持项（`cMemory.recall()`）：每 owner 一条，`text` 取正文首行。 */
+  memory?:
+    | {
+        count: number;
+        items: Array<{ owner: string; text: string }>;
+      }
+    | undefined;
 }
 
 /** 标题栏靶子符号态：有任务目标且自动推进（含回合末触发）/ 暂停 / 无目标。 */

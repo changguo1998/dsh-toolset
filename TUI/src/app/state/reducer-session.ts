@@ -124,6 +124,11 @@ export function reduceSession(
         usage: undefined,
         // B1/B2：性能指标随 /new 一起清空
         performance: undefined,
+        // 状态列：滚动位与上一会话快照不带到新会话
+        statusColumnScroll: 0,
+        statusExtras: undefined,
+        taskTarget: "none",
+        flowTrackEnabled: false,
       };
     case "history-confirm-delete": {
       const hcd = state.history;
@@ -231,10 +236,16 @@ export function reduceSession(
       };
     }
     case "session-identify":
+      // 恢复 / 首次识别会话：状态列滚动位与上一会话的快照都不属于新会话，一并归零
+      // （探针侧另有「会话变化清 extras」兜底，这里是同一口径的第一道）。
       return {
         ...state,
         activeSessionId: action.id,
         sessionTitle: action.title,
+        statusColumnScroll: 0,
+        statusExtras: undefined,
+        taskTarget: "none",
+        flowTrackEnabled: false,
       };
     default:
       return undefined;

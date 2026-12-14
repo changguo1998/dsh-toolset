@@ -24,6 +24,7 @@ test("approval/request → 面板打开，文案来自请求事件", async () =>
   app.handleKey({ name: "y", ctrl: false, meta: false, shift: false });
   assert.equal(await answer, "allowed-once");
   assert.equal(app.state.approval, null);
+  app.dispose({ exit: false });
 });
 
 test("n 拒绝并关闭面板", async () => {
@@ -34,6 +35,7 @@ test("n 拒绝并关闭面板", async () => {
   app.handleKey({ name: "n", ctrl: false, meta: false, shift: false });
   assert.equal(await answer, "rejected");
   assert.equal(app.state.approval, null);
+  app.dispose({ exit: false });
 });
 
 test("Esc 按取消裁定（宿主收到 cancelled）", async () => {
@@ -44,6 +46,7 @@ test("Esc 按取消裁定（宿主收到 cancelled）", async () => {
   app.handleKey({ name: "escape", ctrl: false, meta: false, shift: false });
   assert.equal(await answer, "cancelled");
   assert.equal(app.state.approval, null);
+  app.dispose({ exit: false });
 });
 
 test("面板打开时普通字符不进输入区", async () => {
@@ -55,4 +58,5 @@ test("面板打开时普通字符不进输入区", async () => {
   app.handleKey({ name: "x", ctrl: false, meta: false, shift: false });
   assert.equal(app.state.inputText, "");
   assert.equal(app.state.approvalHint, "按 1/y 允许 · 2/n 拒绝 · Esc 取消");
+  app.dispose({ exit: false });
 });

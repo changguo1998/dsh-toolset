@@ -507,10 +507,14 @@ export const INIT_PROMPT = [
   "3. 将结果写入当前目录根部的 AGENTS.md（若已存在则不要覆盖，改为报告已存在）。",
 ].join("\n");
 
-/** 补全候选（命令名 + 一句话说明） */
+/** 补全候选（命令名 + 一句话说明；子命令与参数提示同形，逐级挂在父候选上） */
 export interface CommandCandidate {
   name: string;
   desc: string;
+  /** 下一级子命令（`cCommand.completions()` 的投影；本地与宿主命令没有这一层） */
+  subcommands?: readonly CommandCandidate[] | undefined;
+  /** 该级参数提示（`name` 已是 `--flag` 形态；缺省 = 无参数提示） */
+  params?: readonly CommandCandidate[] | undefined;
 }
 
 /** 输入是否仍处于「首个命令 token」（字面 `/` 开头 + 仅命令名字符，无空白与参数） */
@@ -544,21 +548,84 @@ export function completeCommandInput(
   mode: InputModeLike = "steer",
 ): { items: CommandCandidate[]; index: number } | null {
   const token = commandToken(text, mode);
-  if (token === null) return null;
-  const seen = new Set<string>();
+  if (token !== null) {
+    const seen = new Set<string>();
+    const items: CommandCandidate[] = [];
+    for (const c of [...LOCAL_COMMANDS, ...extra]) {
+      if (seen.has(c.name) || !c.name.toLowerCase().startsWith(token)) continue;
+      seen.add(c.name);
+      items.push(c);
+    }
+    if (items.length === 0) return null;
+    return { items: sortCandidates(items), index: 0 };
+  }
+  return completeNestedCommandInput(text, extra, mode);
+}
+
+/**
+ * 二级起的补全（`/flow ` 之后）：沿已输入的词下钻到该级子命令，再按末段前缀出候选。
+ *
+ * 候选 = 该级的子命令名 + 参数提示（`--name` 形态，取自 `cCommand.completions()` 的
+ * `params`）。末段以 `-` 开头时只出参数；下钻不到（名字不认识 / 中间某段打错）则不给候选。
+ */
+function completeNestedCommandInput(
+  text: string,
+  extra: readonly CommandCandidate[],
+  mode: InputModeLike,
+): { items: CommandCandidate[]; index: number } | null {
+  // slash 模式下输入区不含前导 `/`（提交时才补），先归一成字面形式再切词
+  const literal = mode === "slash" && !text.startsWith("/") ? `/${text}` : text;
+  const parts = literal.split(/\s+/);
+  const head = parts[0] ?? "";
+  if (!/^\/[a-z0-9_-]+$/i.test(head)) return null;
+  const roots: readonly CommandCandidate[] = [...LOCAL_COMMANDS, ...extra];
+  const root = roots.find(
+    (candidate) => candidate.name.toLowerCase() === head.slice(1).toLowerCase(),
+  );
+  if (root === undefined) return null;
+  const trailingSpace = /\s$/.test(literal);
+  // 已完整输入的词（不含正在输入的末段）；末尾有空格时末段视为空
+  const words = literal
+    .slice(head.length)
+    .trim()
+    .split(/\s+/)
+    .filter((word) => word !== "");
+  const typedPath = trailingSpace ? words : words.slice(0, -1);
+  const lastPrefix = trailingSpace ? "" : (words.at(-1) ?? "");
+  let node = root;
+  for (const word of typedPath) {
+    const next = (node.subcommands ?? []).find(
+      (child) => child.name.toLowerCase() === word.toLowerCase(),
+    );
+    if (next === undefined) return null;
+    node = next;
+  }
+  const prefix = lastPrefix.toLowerCase();
+  const flagsOnly = prefix.startsWith("-");
   const items: CommandCandidate[] = [];
-  for (const c of [...LOCAL_COMMANDS, ...extra]) {
-    if (seen.has(c.name) || !c.name.toLowerCase().startsWith(token)) continue;
-    seen.add(c.name);
-    items.push({ name: c.name, desc: c.desc });
+  if (!flagsOnly) {
+    for (const child of node.subcommands ?? []) {
+      if (child.name.toLowerCase().startsWith(prefix)) items.push(child);
+    }
+  }
+  for (const param of node.params ?? []) {
+    const isFlag = param.name.startsWith("--");
+    if (isFlag !== flagsOnly) continue;
+    if (!param.name.toLowerCase().startsWith(prefix)) continue;
+    items.push(param);
   }
   if (items.length === 0) return null;
-  items.sort(
+  return { items: sortCandidates(items), index: 0 };
+}
+
+/**
+ * 候选排序：前缀更短（更贴近输入）优先、同长字典序，故 `items[0]` 恒为最匹配的默认候选；
+ * 子命令与参数同池排（参数以 `-` 开头，天然落在纯词之后）。
+ */
+function sortCandidates(items: CommandCandidate[]): CommandCandidate[] {
+  return items.sort(
     (a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name),
   );
-  // 候选不设硬上限：面板按回合区可视行截断（CommandCompletion 超出丢弃、焦点导航
-  // 由 App.completionVisibleRows() 同口径限制），候选池足够时回合区即可铺满。
-  return { items, index: 0 };
 }
 
 /** /model 参数（命令名之后的文本，去首尾空白）；空串 = 无参（进入交互选择） */

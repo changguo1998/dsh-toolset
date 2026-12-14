@@ -81,7 +81,11 @@ export function acceptCompletion(
   const item =
     completion.items[Math.min(completion.index, Math.max(0, visible - 1))];
   if (item === undefined) return;
-  const text = (state.inputMode === "slash" ? "" : "/") + item.name + " ";
+  // 只替换末段 token，前面的命令名与子命令原样保留：一级补全得 `/name `，
+  // 二级起得 `/flow list `（`cCommand.completions()` 的子命令投影）。
+  const head = state.inputText.replace(/\S*$/, "");
+  const prefix = head === "" ? (state.inputMode === "slash" ? "" : "/") : head;
+  const text = prefix + item.name + " ";
   host.dispatch({ type: "input", text, cursor: text.length });
 }
 
