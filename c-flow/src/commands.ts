@@ -11,7 +11,12 @@
 
 import { asDisposer } from "./ctx.ts";
 import type { Warn } from "./log.ts";
-import type { FlowLoopState, FlowNode, FlowStatus } from "./types.ts";
+import type {
+  FlowLoopState,
+  FlowNode,
+  FlowNodeStatus,
+  FlowStatus,
+} from "./types.ts";
 import { activeTreeOf, currentTaskOf, findNode, preorder } from "./tree.ts";
 
 /** 回滚命令的顶层名。 */
@@ -41,6 +46,25 @@ export const FLOW_COMMAND_NAMES: readonly string[] = Object.freeze([
  * 驼峰名会在注册期被拒（PLAN 第 8 节偏差记录）。
  */
 export const ROLLBACK_PARAM = "node-id";
+
+/** `flow set` 的子命令名与两个位置参数名（沿用 `node-id` 的命名口径）。 */
+export const SET_SUBCOMMAND = "set";
+export const SET_PARAM_NODE = "node-id";
+export const SET_PARAM_STATE = "state";
+
+/** `flow set` 接受的状态取值（与 `FlowNodeStatus` 一致）。 */
+export const SET_STATES: readonly FlowNodeStatus[] = Object.freeze([
+  "pending",
+  "done",
+  "failed",
+  "blocked",
+]);
+
+/** 把字符串归一成节点状态；不在取值内回 `undefined`（调用方报错）。 */
+export function toNodeStatus(value: unknown): FlowNodeStatus | undefined {
+  if (typeof value !== "string") return undefined;
+  return SET_STATES.find((state) => state === value);
+}
 
 /** 命令回执（与宿主命令回执同形）。 */
 export type FlowCommandResult =
@@ -99,6 +123,19 @@ export interface FlowCommandApi {
   status(sessionId: string): Promise<FlowStatus>;
   /** 回滚到指定节点。 */
   rollback(nodeId: string, sessionId: string): Promise<FlowStatus>;
+  /**
+   * 人工把某个节点置为指定状态（用户 2026-12-14 裁定）。
+   *
+   * 允许越过自动判据（有未完成子节点也能置 `done`）; `unfinishedChildren` 供回执注明。
+   */
+  setNodeStatus(
+    nodeId: string,
+    status: FlowNodeStatus,
+    sessionId: string,
+  ): Promise<{
+    readonly status: FlowStatus;
+    readonly unfinishedChildren: number;
+  }>;
   /** 记「下次分解的缺省模式」。 */
   switchMode(
     mode: string,
@@ -304,6 +341,50 @@ export function buildCommandSpecs(
               return {
                 text: `已回滚到节点 ${nodeId}\n${taskText(status)}`,
                 json: status,
+              };
+            }),
+        },
+        {
+          name: SET_SUBCOMMAND,
+          description:
+            "人工把某个节点置为指定状态（越过自动判据; 追加一条 source=manual 的 advance 日志）",
+          params: [
+            {
+              name: SET_PARAM_NODE,
+              type: "string",
+              required: true,
+              hint: "目标节点 id",
+            },
+            {
+              name: SET_PARAM_STATE,
+              type: "string",
+              required: true,
+              hint: `目标状态（${SET_STATES.join(" / ")}）`,
+            },
+            JSON_PARAM,
+          ],
+          execute: (input) =>
+            runWithSession(api, input, async (sessionId) => {
+              const rawNode = input.params[SET_PARAM_NODE];
+              const nodeId = typeof rawNode === "string" ? rawNode.trim() : "";
+              if (nodeId.length === 0) {
+                throw new TypeError(`${SET_SUBCOMMAND} 需要节点 id`);
+              }
+              const rawState = input.params[SET_PARAM_STATE];
+              const state = toNodeStatus(rawState);
+              if (state === undefined) {
+                throw new TypeError(
+                  `${SET_SUBCOMMAND} 的状态须是 ${SET_STATES.join(" / ")}（收到 ${String(rawState)}）`,
+                );
+              }
+              const outcome = await api.setNodeStatus(nodeId, state, sessionId);
+              const forced =
+                state === "done" && outcome.unfinishedChildren > 0
+                  ? `\n注意: 该节点还有 ${outcome.unfinishedChildren} 个未完成子节点, 已按人工指令强制置 done（未核验子节点）`
+                  : "";
+              return {
+                text: `已把节点 ${nodeId} 人工置为 ${state}${forced}\n${taskText(outcome.status)}`,
+                json: { nodeId, state, ...outcome },
               };
             }),
         },

@@ -322,6 +322,9 @@ test("命令声明不套信封: 回执只有 kind 与 text", () => {
     rollback: async () => {
       throw new Error("不应该被调用");
     },
+    setNodeStatus: async () => {
+      throw new Error("不应该被调用");
+    },
     switchMode: async (mode) => ({ mode }),
     modeNames: () => ["free"],
   });

@@ -32,6 +32,7 @@ import type { FlowStore, FlowTree } from "./store.ts";
 import {
   assertNodeSpec,
   buildNode,
+  childrenOf,
   currentTaskOf,
   findNode,
   maxChildOrder,
@@ -58,6 +59,7 @@ import type {
   FlowModeView,
   FlowNode,
   FlowNodeSpec,
+  FlowNodeStatus,
   FlowSelectInput,
   FlowSelectResult,
   FlowStageDecl,
@@ -765,6 +767,77 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
     return await statusOf(sessionId);
   };
 
+  /**
+   * 人工把某个节点置为指定状态（`flow set`; 用户 2026-12-14 裁定）。
+   *
+   * 越过自动判据（有未完成子节点也能置 `done`, 由回执注明）; 不写阶段记录; 追加一条
+   * `advance` 日志且字段带 `source=manual`; 置 `pending` 清重试计数; 置 `failed` / `blocked`
+   * 同时暂停推进; 刷新清单; 不动 `currentNodeId`（当前任务仍按树现算）。
+   */
+  const setNodeStatus = async (
+    sessionId: string,
+    nodeId: string,
+    state: FlowNodeStatus,
+  ): Promise<{
+    readonly status: FlowStatus;
+    readonly unfinishedChildren: number;
+  }> => {
+    const store = requireStore();
+    const tree = await store.readTree(sessionId);
+    if (tree === undefined) {
+      throw new Error(
+        `c-flow: 会话 ${sessionId} 还没有任务树，无法设置节点状态`,
+      );
+    }
+    const target = findNode(tree.nodes, nodeId);
+    if (target === undefined) {
+      throw new Error(`c-flow: 节点 ${nodeId} 不在会话 ${sessionId} 的树里`);
+    }
+    const unfinishedChildren = childrenOf(tree.nodes, target.id).filter(
+      (node) => node.status !== "done",
+    ).length;
+    const retries = state === "pending" ? 0 : target.retries;
+    const nodeAfter = withStatus(target, state, retries);
+    const meta: FlowMeta = {
+      ...tree.meta,
+      nextLogSeq: tree.meta.nextLogSeq + 1,
+    };
+    const log = makeLog(
+      tree.meta,
+      "advance",
+      target.id,
+      ["status", "retries", "source"],
+      `status=${target.status},retries=${target.retries}`,
+      `status=${state},retries=${retries},source=manual`,
+    );
+    await store.commit({ log, nodes: [nodeAfter], meta }, sessionId);
+    const nodesAfter = tree.nodes.map((node) =>
+      node.id === target.id ? nodeAfter : node,
+    );
+    await refreshChecklist(store, { meta, nodes: nodesAfter }, warner);
+    if (state === "failed" || state === "blocked") {
+      engine.setPaused(true);
+      const push = readService<PushFace>(ctx, "cPush");
+      if (push === undefined) {
+        warner.warnOnce(
+          "cPush-missing",
+          "cPush 不可用，人工置终态后无法暂停心跳（节点状态仍已落盘）",
+        );
+      } else {
+        try {
+          push.pause();
+        } catch (error) {
+          warner.warnOnce(
+            "cPush-pause",
+            `cPush.pause 调用失败: ${String(error)}`,
+          );
+        }
+      }
+    }
+    engine.setMessage(`节点 ${target.id} 已人工置为 ${state}`);
+    return { status: await statusOf(sessionId), unfinishedChildren };
+  };
+
   /** 切换流程: 只写待用模式, 不动当前树（PLAN 第 7.10 节）。 */
   const switchMode = async (
     sessionId: string,
@@ -936,6 +1009,8 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
     currentSessionId: () => lastSessionId,
     status: async (sessionId) => await statusOf(sessionId),
     rollback: async (nodeId, sessionId) => await rollback(sessionId, nodeId),
+    setNodeStatus: async (nodeId, state, sessionId) =>
+      await setNodeStatus(sessionId, nodeId, state),
     switchMode: async (mode, sessionId) => await switchMode(sessionId, mode),
     modeNames: () => [...modes.keys()],
   };
