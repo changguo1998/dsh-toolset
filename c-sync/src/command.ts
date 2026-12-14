@@ -38,25 +38,83 @@ export function readService<T>(ctx: unknown, name: string): T | undefined {
   }
 }
 
-/** 命令行输出：每行「别名 / 会话 id / 在线」。 */
+/**
+ * 命令行输出：每行「别名 / 会话 id / 在线」，按显示宽度补齐成对齐的三列。
+ *
+ * 不用制表符：TUI 把 `\t` 固定展开成 4 空格（`layout/markdown.ts` 的 `expandCodeTabs`），
+ * 终端 tab stop 与列宽都不参与，长 id 一出现就错位。
+ */
 export function renderLivedSessions(
   aliases: readonly SyncAlias[],
   sessions: readonly SyncResourceSnapshot[],
 ): string {
-  const lines = ["alias\tsession\tstate"];
+  const rows: string[][] = [["alias", "session", "state"]];
   for (const alias of aliases) {
-    lines.push(
-      `${alias.alias}\t${alias.sessionId}\t${alias.online ? "online" : "offline"}`,
-    );
+    rows.push([
+      alias.alias,
+      alias.sessionId,
+      alias.online ? "online" : "offline",
+    ]);
   }
   const known = new Set(aliases.map((alias) => alias.sessionId));
   for (const resource of sessions) {
     for (const holder of resource.holders) {
       if (known.has(resource.key)) continue;
-      lines.push(`${holder.owner}\t${resource.key}\tonline`);
+      rows.push([holder.owner, resource.key, "online"]);
     }
   }
-  return lines.join("\n");
+  return alignColumns(rows).join("\n");
+}
+
+/** 列间距（列与列之间留的空格数）。 */
+const COLUMN_GAP = 2;
+
+/** 按显示宽度左对齐补齐三列（末列不补空格）。 */
+function alignColumns(rows: readonly (readonly string[])[]): string[] {
+  const widths: number[] = [];
+  for (const row of rows) {
+    row.forEach((cell, index) => {
+      const width = displayWidth(cell);
+      widths[index] = Math.max(widths[index] ?? 0, width);
+    });
+  }
+  return rows.map((row) =>
+    row
+      .map((cell, index) => {
+        const target = widths[index] ?? displayWidth(cell);
+        const pad = target - displayWidth(cell);
+        return index === row.length - 1 ? cell : cell + " ".repeat(pad);
+      })
+      .join(" ".repeat(COLUMN_GAP))
+      .trimEnd(),
+  );
+}
+
+/**
+ * 显示宽度：全角与 CJK 记 2，组合符号之外的其余记 1（与 TUI 的 `charWidth` 同口径，
+ * 只覆盖别名里可能出现的宽字符区间）。
+ */
+function displayWidth(text: string): number {
+  let width = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 0x20 || (code >= 0x7f && code < 0xa0)) continue;
+    width += isWide(code) ? 2 : 1;
+  }
+  return width;
+}
+
+/** 宽字符判定（East Asian Wide / Fullwidth 的主要区间）。 */
+function isWide(code: number): boolean {
+  return (
+    (code >= 0x1100 && code <= 0x115f) ||
+    (code >= 0x2e80 && code <= 0xa4cf) ||
+    (code >= 0xac00 && code <= 0xd7a3) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0xfe30 && code <= 0xfe4f) ||
+    (code >= 0xff00 && code <= 0xff60) ||
+    (code >= 0xffe0 && code <= 0xffe6)
+  );
 }
 
 /** 建命令声明：只读服务面, 结构自持。 */

@@ -194,8 +194,8 @@ test("命令登记：lived-sessions 交声明与回调", async (t) => {
       text?: string;
     };
     assert.equal(result.kind, "success");
-    assert.match(result.text ?? "", /alias\tsession\tstate/);
-    assert.match(result.text ?? "", new RegExp(`${alias}\\tsess-cmd\\tonline`));
+    assert.match(result.text ?? "", /^alias +session +state$/m);
+    assert.match(result.text ?? "", new RegExp(`${alias} +sess-cmd +online`));
     await service.aliasClear({ sessionId: "sess-cmd" });
   } else {
     t.diagnostic("Redis 不可达, 命令回调只验证形态");

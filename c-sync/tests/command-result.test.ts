@@ -35,8 +35,8 @@ test("lived-sessions: 回执只有 kind 与 text，kind 为 success", async () =
   assert.equal(receipt["kind"], "success");
   assert.equal(typeof receipt["text"], "string");
   assert.deepEqual(Object.keys(receipt).sort(), ["kind", "text"]);
-  assert.match(String(receipt["text"]), /alias\tsession\tstate/);
-  assert.match(String(receipt["text"]), /tui-abcd\tsess-1\tonline/);
+  assert.match(String(receipt["text"]), /^alias +session +state$/m);
+  assert.match(String(receipt["text"]), /^tui-abcd +sess-1 +online$/m);
 });
 
 test("lived-sessions: 命令名与描述保持稳定", () => {
