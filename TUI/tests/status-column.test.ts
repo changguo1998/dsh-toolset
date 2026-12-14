@@ -750,3 +750,48 @@ test("扩展块：无 extras 不渲染；有内容时按 Task / Todo / Pin / Dae
   });
   assert.equal(closed.includes("Daemon"), false, closed);
 });
+
+test("Task 块与 Todo 同口径: 只有符号上色, 文字用前景色", () => {
+  const extras: StatusExtras = {
+    task: {
+      active: 1,
+      total: 1,
+      stack: [{ title: "任务甲", status: "failed" }],
+    },
+    todo: {
+      done: 0,
+      total: 1,
+      items: [{ title: "兄弟乙", status: "failed", current: true }],
+    },
+  };
+  const bodyW = 24;
+  const rows = renderStatusColumn(
+    undefined,
+    undefined,
+    0,
+    20,
+    bodyW,
+    undefined,
+    undefined,
+    0,
+    undefined,
+    extras,
+  );
+  /** 断言该文字所在行: 文字段无前景色、同一行仍有红色符号段。 */
+  const assertSymbolOnly = (needle: string): void => {
+    const row = rows.find((item) => rowText(item).includes(needle));
+    assert.ok(row !== undefined, `找不到含「${needle}」的行`);
+    const textSeg = row.segments.find((item) => item.text.includes(needle));
+    assert.equal(
+      textSeg?.style?.fg,
+      undefined,
+      `「${needle}」的文字不上色（用户 2026-12-14 裁定）`,
+    );
+    assert.ok(
+      row.segments.some((item) => item.style?.fg === "red"),
+      "同一行的失败符号仍是红色",
+    );
+  };
+  assertSymbolOnly("任务甲");
+  assertSymbolOnly("兄弟乙");
+});

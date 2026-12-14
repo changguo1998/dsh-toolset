@@ -356,7 +356,9 @@ function extrasBlocks(
       items: stack.map((item, index) => {
         const current = index === stack.length - 1;
         const mark = nodeMark(item.status, { current, tick });
-        return extrasItem(`${mark.symbol} ${item.title}`, {
+        // 与 Todo / Daemon / Jobs 同口径（用户 2026-12-14 裁定）：只有符号上色，
+        // 文字用前景色、完成态转灰
+        return flexItem(mark.symbol, item.title, "", {
           ...(mark.color === undefined ? {} : { fg: mark.color }),
           done: item.status === "done",
           // `active` 只用于折叠分级（L2 仅留当前帧），不影响符号
