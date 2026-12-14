@@ -407,6 +407,8 @@ export interface CommandPanelState {
   loading?: boolean;
   /** 数据侧错误（渲染为红行） */
   error?: string;
+  /** 已折叠的折叠键集合（多树面板用；打开面板时按行的 `foldDefault` 生成） */
+  collapsed?: readonly string[] | undefined;
 }
 
 /**

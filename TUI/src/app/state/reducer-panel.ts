@@ -9,6 +9,7 @@ import {
   toggleApprovalWindow,
   statusFor,
 } from "./updates.ts";
+import { defaultCollapsedOf, visiblePanelIndexes } from "./panel-fold.ts";
 import type { StateAction } from "./actions.ts";
 import {
   fillFileCompletion,
@@ -176,22 +177,44 @@ export function reducePanel(
     case "command-panel-move": {
       const panel = state.commandPanel;
       if (!panel || panel.rows.length === 0) return state;
-      const index = Math.max(
-        0,
-        Math.min(panel.rows.length - 1, panel.index + action.delta),
-      );
+      const visible = visiblePanelIndexes(panel.rows, panel.collapsed);
+      if (visible.length === 0) return state;
+      const at = Math.max(0, visible.indexOf(panel.index));
+      const next = Math.max(0, Math.min(visible.length - 1, at + action.delta));
+      const index = visible[next] ?? panel.index;
       return { ...state, commandPanel: { ...panel, index } };
     }
     case "command-panel-page": {
       // PgUp/PgDn 整页移动（页高由调用方按回合区可视行数给出）
       const panel = state.commandPanel;
       if (!panel || panel.rows.length === 0) return state;
+      const visible = visiblePanelIndexes(panel.rows, panel.collapsed);
+      if (visible.length === 0) return state;
+      const at = Math.max(0, visible.indexOf(panel.index));
       const step = Math.max(1, action.page) * action.delta;
-      const index = Math.max(
-        0,
-        Math.min(panel.rows.length - 1, panel.index + step),
-      );
+      const next = Math.max(0, Math.min(visible.length - 1, at + step));
+      const index = visible[next] ?? panel.index;
       return { ...state, commandPanel: { ...panel, index } };
+    }
+    case "command-panel-fold": {
+      const panel = state.commandPanel;
+      if (!panel) return state;
+      const row = panel.rows[panel.index];
+      if (row === undefined || row.foldable !== true) return state;
+      const key = row.foldKey;
+      if (key === undefined) return state;
+      const current = panel.collapsed ?? [];
+      const collapsed = current.includes(key)
+        ? current.filter((item) => item !== key)
+        : [...current, key];
+      // 折叠后高亮行可能被藏起来: 收回最近的可见行
+      const visible = visiblePanelIndexes(panel.rows, collapsed);
+      const index = visible.includes(panel.index)
+        ? panel.index
+        : (visible.find((item) => item >= panel.index) ??
+          visible.at(-1) ??
+          panel.index);
+      return { ...state, commandPanel: { ...panel, collapsed, index } };
     }
     case "command-panel-close":
       return { ...state, commandPanel: null };
@@ -199,15 +222,19 @@ export function reducePanel(
       // 数据 last-write-wins：仅当前面板 kind 一致时写入（挡迟到数据覆盖新面板）
       const panel = state.commandPanel;
       if (!panel || panel.kind !== action.kind) return state;
+      // 默认折叠集合按行上的 `foldDefault` 重算（活跃树展开、已完成树与已完成节点折叠）
+      const collapsed = defaultCollapsedOf(action.rows);
+      const visible = visiblePanelIndexes(action.rows, collapsed);
       return {
         ...state,
         commandPanel: {
           kind: panel.kind,
           index: Math.max(
             0,
-            Math.min(panel.index, Math.max(0, action.rows.length - 1)),
+            Math.min(panel.index, Math.max(0, visible.length - 1)),
           ),
           rows: action.rows,
+          collapsed,
           ...(action.error === undefined ? {} : { error: action.error }),
         },
       };

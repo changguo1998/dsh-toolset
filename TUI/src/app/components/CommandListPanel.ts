@@ -18,6 +18,7 @@ import { v, styled } from "../layout/box.ts";
 import { seg } from "../layout/primitives.ts";
 import type { CommandPanelKind } from "../adapter/types.ts";
 import { statusMark } from "./JobsPanel.ts";
+import { visiblePanelIndexes } from "../state/panel-fold.ts";
 import type { CommandPanelState } from "../state.ts";
 
 /** kind → 面板标题（中文名词） */
@@ -89,28 +90,30 @@ export function buildCommandListPanelBox(
     return v(leaves);
   }
 
-  // 行窗口：高亮行恒在窗口内（窗口随 index 平移）
+  // 行窗口：只在**可见行**里滚动（折叠起来的行不占位；高亮行恒在窗口内）
+  const visible = visiblePanelIndexes(panel.rows, panel.collapsed);
   const bodyRows = Math.max(1, rows - leaves.length);
-  const clamped = Math.max(0, Math.min(panel.index, panel.rows.length - 1));
-  const windowStart = Math.max(
-    0,
-    Math.min(clamped, panel.rows.length - bodyRows),
-  );
-  for (
-    let i = windowStart;
-    i < panel.rows.length && leaves.length < rows;
-    i++
-  ) {
-    const row = panel.rows[i]!;
+  const at = Math.max(0, visible.indexOf(panel.index));
+  const clamped = Math.max(0, Math.min(at, visible.length - 1));
+  const windowStart = Math.max(0, Math.min(clamped, visible.length - bodyRows));
+  for (let i = windowStart; i < visible.length && leaves.length < rows; i++) {
+    const index = visible[i]!;
+    const row = panel.rows[index]!;
     // 状态语义 → 符号与颜色（口径同 JobsPanel.statusMark）；无 status 时整行默认前景
     const mark = row.status ? statusMark(row.status) : undefined;
     const sym = mark ? `${mark.symbol} ` : "";
+    const fold =
+      row.foldable === true
+        ? `${(panel.collapsed ?? []).includes(row.foldKey ?? "") ? "▷ " : "▽ "}`
+        : "  ";
     const detail = row.detail && row.detail !== "" ? ` — ${row.detail}` : "";
-    const line = `${i === clamped ? "> " : "  "}${sym}${row.title}${detail}`;
+    const line = `${index === panel.index ? "> " : "  "}${sym}${fold}${row.title}${detail}`;
     const text = truncateToWidth(line, width);
+    // 灰字：已完成的行（树已完成、节点已完成）用次要文字色，状态色优先
+    const fg = mark?.color ?? (row.muted === true ? "gray" : undefined);
     leaves.push(
-      mark?.color
-        ? styled([seg(text, { fg: mark.color })], {
+      fg !== undefined
+        ? styled([seg(text, { fg })], {
             wrap: { mode: "none", hint: "none" },
           })
         : styled([seg(text)], { wrap: { mode: "none", hint: "none" } }),

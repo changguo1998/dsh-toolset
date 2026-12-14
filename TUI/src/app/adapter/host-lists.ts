@@ -136,6 +136,8 @@ interface FlowStatusLike {
   currentNodeId?: unknown;
   currentGoal?: unknown;
   pending?: unknown;
+  trees?: unknown;
+  /** 兼容旧形状：只有一棵树时给的整树（新回执改走 `trees`） */
   tree?: unknown;
   loop?: unknown;
   mode?: unknown;
@@ -144,6 +146,7 @@ interface FlowStatusLike {
 /** `cFlow` 节点结构面。 */
 interface FlowNodeLike {
   id?: unknown;
+  parentId?: unknown;
   goal?: unknown;
   status?: unknown;
   plan?: unknown;
@@ -180,21 +183,22 @@ function flowNodeDetail(
 }
 
 /**
- * 任务树行（`tree` 为整树先序，按 id 层级缩进；`tree` 缺省时退回只列未完成节点）。
+/**
+ * 任务树行（`trees` 为会话里的全部树：活跃树在前，已完成的树只给摘要）。
  *
- * 行形如 `  ✓ a4  批1 修复类…`：缩进按层级、随后一个状态符号、再是节点短名（末段）与目标。
- * 符号口径：`●` 当前进行中 / `•` 待办 / `✓` 完成 / `✗` 失败与阻塞；符号已含状态，行不再给
- * `status`（面板不补画符号）与 `detail`（不重复写「done」这类状态词），详情在 `payload` 里。
+ * 行分两类：树头行 `▽ root2  第二棵树（1/1）` 与节点行 `  ✓ a4  批1 修复类…`。
+ * 符号口径：`●` 当前进行中 / `•` 待办 / `✓` 完成 / `✗` 失败与阻塞；折叠符号 `▽` 展开 / `▷` 折叠。
+ * 折叠键：树头行 `tree:<rootId>`、节点行 `node:<节点 id>`；节点行的父折叠键指向父节点或树头。
+ * 默认折叠口径（用户 2026-12-14）：活跃树展开；已完成的树与已完成节点折叠。
  */
 export function normalizeFlowRows(status: unknown): CommandPanelRow[] {
   const data = faceOf(status) as FlowStatusLike | undefined;
   if (data === undefined) throw new Error("cFlow.status 回执不成形");
-  const tree = Array.isArray(data.tree)
-    ? (data.tree as readonly unknown[])
-    : undefined;
-  const pending = Array.isArray(data.pending)
-    ? (data.pending as readonly unknown[])
+  const trees = Array.isArray(data.trees)
+    ? (data.trees as readonly unknown[])
     : [];
+  // 兼容旧形状（只有 `tree` 的回执）：按单棵树渲染, 不画树头行
+  if (trees.length === 0) return legacyFlowRows(data);
   const currentNodeId = str(data.currentNodeId);
   const loopFace = faceOf(data.loop);
   const loopLines: string[] = [];
@@ -206,6 +210,91 @@ export function normalizeFlowRows(status: unknown): CommandPanelRow[] {
       loopLines.push(`循环：${state}${paused ? "（暂停）" : ""}`);
     if (message !== undefined) loopLines.push(`状态行：${message}`);
   }
+  const rows: CommandPanelRow[] = [];
+  for (const raw of trees) {
+    const tree = faceOf(raw);
+    if (tree === undefined) continue;
+    const rootId = str(tree["rootId"]);
+    if (rootId === undefined) continue;
+    const active = tree["active"] === true;
+    const goal = str(tree["goal"]) ?? "（无目标）";
+    const treeKey = `tree:${rootId}`;
+    const nodes = Array.isArray(tree["nodes"])
+      ? (tree["nodes"] as readonly unknown[])
+      : [];
+    const nodeIds = new Set<string>();
+    for (const node of nodes) {
+      const id = str(faceOf(node)?.["id"]);
+      if (id !== undefined) nodeIds.add(id);
+    }
+    const hasChildrenOf = (id: string): boolean =>
+      [...nodeIds].some((other) => other.startsWith(`${id}/`));
+    const root = nodes.length > 0 ? faceOf(nodes[0]) : undefined;
+    const rootStatus = str(root?.["status"]);
+    const nodeCount =
+      typeof tree["nodeCount"] === "number" ? tree["nodeCount"] : nodes.length;
+    const doneCount =
+      typeof tree["doneCount"] === "number" ? tree["doneCount"] : 0;
+    rows.push({
+      title: clip(
+        `${flowNodeMark(rootStatus, active)} ${rootId}  ${firstLine(goal)}（${doneCount}/${nodeCount}）`,
+      ),
+      foldKey: treeKey,
+      foldable: nodes.length > 0,
+      foldDefault: !active,
+      muted: !active,
+      payload: [
+        `树 ${rootId}（${active ? "活跃" : "已完成"}）`,
+        `目标：${goal}`,
+        `节点：完成 ${doneCount}/${nodeCount}`,
+      ].join("\n"),
+    });
+    for (const rawNode of nodes) {
+      const node = faceOf(rawNode) as FlowNodeLike | undefined;
+      if (node === undefined) continue;
+      const id = str(node.id);
+      if (id === undefined) continue;
+      const nodeGoal = str(node.goal) ?? "（无目标）";
+      const status = str(node.status);
+      const isCurrent =
+        active && currentNodeId !== undefined && id === currentNodeId;
+      const parentId = str(node.parentId);
+      const indent = "  ".repeat(depthOfId(id) + 1);
+      rows.push({
+        title: clip(
+          `${indent}${flowNodeMark(status, isCurrent)} ${shortIdOf(id)}  ${firstLine(nodeGoal)}`,
+        ),
+        foldKey: `node:${id}`,
+        foldParent:
+          parentId === undefined || parentId === null
+            ? treeKey
+            : `node:${parentId}`,
+        foldable: hasChildrenOf(id),
+        // 已完成的节点默认折叠（活跃树里的已完成节点同样折叠）
+        foldDefault: status === "done",
+        muted: status === "done",
+        payload: flowNodeDetail(node, { loop: loopLines, isCurrent }),
+      });
+    }
+  }
+  return rows;
+}
+
+/** 节点 id 的层级（`root` 与 `root2` 为 0，`root/a1` 为 1，逐段加一）。 */
+/**
+ * 旧回执形状（只有 `tree`）的渲染：按整棵树逐节点出行，不画树头行、支持折叠。
+ *
+ * 新回执一律走 `trees`；这里只为「TUI 先于 c-flow 升级」的中间态与守成用例保留。
+ */
+function legacyFlowRows(data: FlowStatusLike): CommandPanelRow[] {
+  const tree = Array.isArray(data.tree)
+    ? (data.tree as readonly unknown[])
+    : undefined;
+  const pending = Array.isArray(data.pending)
+    ? (data.pending as readonly unknown[])
+    : [];
+  const currentNodeId = str(data.currentNodeId);
+  const loopLines = flowLoopLines(data.loop);
   const source = tree ?? pending;
   const rows: CommandPanelRow[] = [];
   for (const raw of source) {
@@ -216,19 +305,39 @@ export function normalizeFlowRows(status: unknown): CommandPanelRow[] {
     const goal = str(node.goal) ?? "（无目标）";
     const status = str(node.status);
     const isCurrent = currentNodeId !== undefined && id === currentNodeId;
-    // 缩进只在整树模式下出现：旧回执的形状保持原样，避免夹具与用例漂移
     const indent = tree === undefined ? "" : "  ".repeat(depthOfId(id));
+    const parentId = str(node.parentId);
     rows.push({
       title: clip(
         `${indent}${flowNodeMark(status, isCurrent)} ${shortIdOf(id)}  ${firstLine(goal)}`,
       ),
+      ...(parentId === undefined
+        ? {}
+        : {
+            foldKey: `node:${id}`,
+            foldParent: `node:${parentId}`,
+            foldable: false,
+          }),
       payload: flowNodeDetail(node, { loop: loopLines, isCurrent }),
     });
   }
   return rows;
 }
 
-/** 节点 id 的层级（`root` 为 0，`root/a1` 为 1，逐段加一）。 */
+/** 循环状态提示行（树头行与节点详情共用）。 */
+function flowLoopLines(loop: unknown): string[] {
+  const loopFace = faceOf(loop);
+  const loopLines: string[] = [];
+  if (loopFace === undefined) return loopLines;
+  const state = str(loopFace["state"]);
+  const paused = loopFace["paused"] === true;
+  const message = str(loopFace["message"]);
+  if (state !== undefined)
+    loopLines.push(`循环：${state}${paused ? "（暂停）" : ""}`);
+  if (message !== undefined) loopLines.push(`状态行：${message}`);
+  return loopLines;
+}
+
 function depthOfId(id: string): number {
   const parts = id.split("/").filter((part) => part !== "");
   return Math.max(parts.length - 1, 0);

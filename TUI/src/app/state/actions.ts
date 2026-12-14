@@ -397,6 +397,8 @@ export type StateAction =
       rows: CommandPanelRow[];
       error?: string | undefined;
     }
+  /** 切换**高亮行**的折叠状态（多树面板；空格键派发，无子行的行不响应） */
+  | { type: "command-panel-fold" }
   | { type: "status-column-scroll"; delta: number }
   /** 聚焦指定面板（`Ctrl+E` 会话区 / `Ctrl+T` 回合区 / `Ctrl+S` 状态列）：已聚焦则收起 + 回会话区 */
   | { type: "focus-panel"; panel: PanelId }

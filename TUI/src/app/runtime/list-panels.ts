@@ -236,6 +236,11 @@ export function handleListPanelKey(key: KeyEvent, host: ListPanelHost): void {
     case "enter":
       enterListPanel(host);
       return;
+    case " ":
+    case "space":
+      // 空格切换折叠（多树面板；可打印字符的 key.name 是字符本身，`space` 只出现在 Ctrl+Space）
+      host.dispatch({ type: "command-panel-fold" });
+      return;
     case "r":
       // `r` 手动重拉（旧代 `/agents` 口径）；宿主未接该键则吞掉
       host.refresh?.();

@@ -27,12 +27,11 @@ import type { StatusExtras } from "../state.ts";
 
 /** `cFlow.status()` 回执的结构面（只读状态列用到的字段）。 */
 interface FlowStatusLike {
-  rootId?: unknown;
   mode?: unknown;
   currentNodeId?: unknown;
   currentNode?: unknown;
   loop?: { state?: unknown } | null | undefined;
-  tree?: unknown;
+  trees?: unknown;
 }
 
 /**
@@ -56,12 +55,25 @@ function firstLine(text: string): string {
   return (line ?? "").trim();
 }
 
-/** 回执里的节点列表（先序；缺 `id` 的节点跳过）。 */
+/** 活跃树的节点（多树回执: 取 `trees` 里 `active` 为真的那棵；旧回执退回 `tree`）。 */
 function nodesOf(raw: unknown): FlowNodeLike[] {
-  const tree = (raw as FlowStatusLike | null | undefined)?.tree;
-  if (!Array.isArray(tree)) return [];
+  const data = raw as (FlowStatusLike & { tree?: unknown }) | null | undefined;
+  const trees = data?.trees;
+  let list: unknown;
+  if (Array.isArray(trees)) {
+    const active = trees.find(
+      (item) =>
+        item !== null &&
+        typeof item === "object" &&
+        (item as { active?: unknown }).active === true,
+    ) as { nodes?: unknown } | undefined;
+    list = active?.nodes;
+  }
+  // 兼容旧形状（只有 `tree` 的回执）：TUI 先于 c-flow 升级时的中间态
+  if (!Array.isArray(list)) list = data?.tree;
+  if (!Array.isArray(list)) return [];
   const nodes: FlowNodeLike[] = [];
-  for (const item of tree) {
+  for (const item of list) {
     if (item === null || typeof item !== "object") continue;
     const node = item as FlowNodeLike;
     if (typeof node.id !== "string" || node.id === "") continue;

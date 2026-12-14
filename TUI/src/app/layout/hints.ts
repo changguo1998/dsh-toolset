@@ -135,6 +135,7 @@ export function questionHintLine(panel: QuestionPanelState): string {
 /** 共享列表面板（/agents 另有刷新键与不同的 Enter 语义；/workflows 只读、Enter 无操作故不列） */
 export function commandPanelHint(kind: CommandPanelKind): string {
   const parts = ["[↑/↓]选择", "[PgUp/PgDn]翻页"];
+  if (kind === "task") parts.push("[空格]展开/折叠");
   if (kind === "agents") parts.push("[Enter]中断");
   else if (kind !== "workflows") parts.push("[Enter]详情");
   if (kind === "agents") parts.push("[r]刷新");

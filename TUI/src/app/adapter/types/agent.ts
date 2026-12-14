@@ -75,6 +75,16 @@ export interface CommandPanelRow {
   payload?: string | undefined;
   /** Enter 被禁用时的原因说明（如 agents 的一次性条目不可中断）：设置时 Enter 只提示不改状态 */
   blockedReason?: string | undefined;
+  /** 折叠键（多树面板用：树头行与节点行各有一个，空格键按它切换折叠） */
+  foldKey?: string | undefined;
+  /** 父折叠键（节点行指向父节点或树头行；顶层行为空） */
+  foldParent?: string | undefined;
+  /** 是否可折叠（有子行才可折叠；空格键只在为真时生效） */
+  foldable?: boolean | undefined;
+  /** 打开面板时默认折叠（已完成树、已完成节点） */
+  foldDefault?: boolean | undefined;
+  /** 灰字（已完成的行用次要文字色；行内状态色优先） */
+  muted?: boolean | undefined;
 }
 
 /** 宿主 skills 服务条目结构面（dsh-skill SkillSummary 子集） */
