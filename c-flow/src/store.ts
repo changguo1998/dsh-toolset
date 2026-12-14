@@ -18,6 +18,7 @@ import {
   PENDING_MODE_KEY,
   logKey,
   nodeKey,
+  rootIdOf,
   stageKey,
 } from "./ids.ts";
 import type {
@@ -103,6 +104,14 @@ export interface FlowTree {
   readonly nodes: readonly FlowNode[];
 }
 
+/** 会话里的一棵树（多树共存时按根 id 分组; 不含元数据）。 */
+export interface FlowTreeGroup {
+  /** 根节点 id。 */
+  readonly rootId: string;
+  /** 该树的全部节点。 */
+  readonly nodes: readonly FlowNode[];
+}
+
 /** 一次落盘的完整内容; 缺省的项不写。 */
 export interface FlowCommit {
   /** 改后的节点（逐个键写）。 */
@@ -131,6 +140,8 @@ export interface FlowStore {
   readLogs(sessionId?: string): Promise<readonly FlowChangeLog[]>;
   /** 读树（元数据加节点）; 无元数据即该会话还没有树。 */
   readTree(sessionId?: string): Promise<FlowTree | undefined>;
+  /** 读会话里全部树（按根 id 分组; 含已完成的树）。 */
+  readTrees(sessionId?: string): Promise<readonly FlowTreeGroup[]>;
   /** 写树元数据。 */
   saveMeta(meta: FlowMeta, sessionId?: string): Promise<void>;
   /** 写一个节点。 */
@@ -413,8 +424,24 @@ export function createStore(
     readTree: async (sessionId): Promise<FlowTree | undefined> => {
       const meta = await store.readMeta(sessionId);
       if (meta === undefined) return undefined;
-      const nodes = await store.readNodes(sessionId);
+      const all = await store.readNodes(sessionId);
+      // 多棵树共存: 只把活跃树（`meta.rootId`）下的节点交给调用方
+      const nodes = all.filter((node) => rootIdOf(node.id) === meta.rootId);
       return { meta, nodes };
+    },
+    readTrees: async (sessionId): Promise<readonly FlowTreeGroup[]> => {
+      const nodes = await store.readNodes(sessionId);
+      const grouped = new Map<string, FlowNode[]>();
+      for (const node of nodes) {
+        const rootId = rootIdOf(node.id);
+        const bucket = grouped.get(rootId);
+        if (bucket === undefined) grouped.set(rootId, [node]);
+        else bucket.push(node);
+      }
+      return [...grouped].map(([rootId, bucket]) => ({
+        rootId,
+        nodes: bucket,
+      }));
     },
     saveMeta: async (meta, sessionId): Promise<void> => {
       await writeEntry(

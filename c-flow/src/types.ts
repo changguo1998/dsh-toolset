@@ -183,31 +183,54 @@ export interface FlowLoopState {
   readonly message: string;
 }
 
-/** `status` 的返回: 任务树、推进状态、阶段记录与变更日志。 */
-export interface FlowStatus {
-  /** 根节点 id。 */
+/** `status` 回执里的一棵树（活跃树的节点全给, 已完成树只给计数）。 */
+export interface FlowTreeStatus {
+  /** 根节点 id（首棵树 `root`, 之后 `root2`、`root3`…）。 */
   readonly rootId: string;
-  /** 模式名（自由分解的树省略）。 */
+  /** 根节点目标。 */
+  readonly goal: string;
+  /** 根节点状态（`done` 即整棵树已完成）。 */
+  readonly status: FlowNodeStatus;
+  /** 是否是当前活跃树（同一时刻最多一棵）。 */
+  readonly active: boolean;
+  /** 建树时间（取根节点 `createdAt`）。 */
+  readonly createdAt: number;
+  /** 模式名（只有活跃树带元数据里的模式）。 */
   readonly mode?: string | undefined;
-  /** 当前节点 id。 */
+  /** 节点总数（含根）。 */
+  readonly nodeCount: number;
+  /** 已完成节点数。 */
+  readonly doneCount: number;
+  /** 节点（先序）; 面板展开后可看节点明细, 折叠时只取 `goal` / `status` / 计数。 */
+  readonly nodes: readonly FlowNode[];
+}
+
+/**
+ * `status` 的返回: 全部树（活跃树在前）、推进状态、阶段记录与变更日志。
+ *
+ * 多树口径（用户 2026-12-14 裁定）: 一个会话最多一棵活跃树, 已完成的树留在 S 级不限数量;
+ * 阶段记录与日志只回活跃树的那部分, 其余树要看细节按 `rootId` 另取。
+ */
+export interface FlowStatus {
+  /** 会话里的全部树（活跃树在前, 其余按建树时间倒序）。 */
+  readonly trees: readonly FlowTreeStatus[];
+  /** 活跃树的模式名（自由分解的树省略）。 */
+  readonly mode?: string | undefined;
+  /** 当前节点 id（活跃树的游标）。 */
   readonly currentNodeId: string;
   /** 当前节点目标（`goal` 命令原样取它）。 */
   readonly currentGoal: string;
   /** 当前节点（无树时为 `null`）。 */
   readonly currentNode: FlowNode | null;
-  /** 尚未完成的节点（先序, 状态非 `done`; 空数组即全部完成）。 */
+  /** 活跃树里尚未完成的节点（先序, 状态非 `done`; 空数组即全部完成）。 */
   readonly pending: readonly FlowNode[];
-  /** 是否全部完成（`pending` 为空）。 */
-  readonly allDone: boolean;
   /** 循环状态。 */
   readonly loop: FlowLoopState;
   /** 暂停状态（与 `loop.paused` 同值）。 */
   readonly paused: boolean;
-  /** 任务树（先序）。 */
-  readonly tree: readonly FlowNode[];
-  /** 阶段记录（按序号升序）。 */
+  /** 活跃树的阶段记录（按序号升序）。 */
   readonly stages: readonly FlowStageRecord[];
-  /** 变更日志（按序号升序）。 */
+  /** 活跃树的变更日志（按序号升序）。 */
   readonly logs: readonly FlowChangeLog[];
   /** 本次定位到的会话 id（命令面回执用它说明定位范围）。 */
   readonly sessionId?: string | undefined;

@@ -359,7 +359,7 @@
   - 服务:
     - `cFlow.register` 注册固定模式: 固定模式包经它登记模式本体(配置 / 声明), 供选择与运行
     - `cFlow.decompose` 展开: 与 `c_flow_decompose` 功能相同, 供固定模式包在模式内展开任务节点
-    - `cFlow.status` 状态查询: 只读查任务树与推进状态, 与 `c_flow_status` 同源
+    - `cFlow.status` 状态查询: 只读查会话里的全部树与推进状态, 与 `c_flow_status` 同源; 回执的 `trees` 里活跃树在前、其余按建树时间倒序, 每棵树给根 id、目标、状态、节点统计与节点明细(已完成的树同样带明细, 面板默认折叠)
     - `cFlow.select` 选择: 按任务与流程类型列模式, 多候选并存时回候选清单交调用方显式指定; 分解模式切换由 `switch` 记待用模式(`pending-mode`), 不属本接口
   - 模型:
     - `c_flow_run` 运行: new / continue / pause 合一, 只作用于根节点; new 是唯一建根入口(建自由根, 建完即暂停推进), continue 开启推进(当前任务已 failed / blocked 时先置回 pending、重试清零再跑一次), pause 暂停推进; 回合末是否推进以 `cPush.status().mode` 为准

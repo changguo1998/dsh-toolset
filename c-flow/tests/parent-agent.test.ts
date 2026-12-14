@@ -12,6 +12,7 @@ import { test } from "node:test";
 import type { CFlow } from "../src/types.ts";
 import {
   FAKE_AGENT,
+  activeTree,
   continueFlow,
   makeApp,
   newRoot,
@@ -27,7 +28,7 @@ async function statusOf(
   nodeId: string,
 ): Promise<string | undefined> {
   const status = await service.status({ sessionId });
-  return status.tree.find((node) => node.id === nodeId)?.status;
+  return activeTree(status).nodes.find((node) => node.id === nodeId)?.status;
 }
 
 /** 起根并在当前任务下挂一个语义验收子任务。 */
@@ -102,7 +103,7 @@ test("回滚置中止位后回合末跳过, continue 清中止位并恢复推进
   const aborted = await app.service.status({ sessionId: app.sessionId });
   assert.match(aborted.loop.message, /推进已中止/u);
   assert.equal(
-    aborted.tree.find((node) => node.id === "root")?.status,
+    activeTree(aborted).nodes.find((node) => node.id === "root")?.status,
     "pending",
   );
 

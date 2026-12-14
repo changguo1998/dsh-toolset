@@ -15,8 +15,8 @@ import {
   STATUS_TOOL,
   buildToolSpecs,
 } from "../src/tools.ts";
-import type { FlowStatus } from "../src/types.ts";
-import { FakeTool, makeApp, newRoot } from "./fake-host.ts";
+import type { FlowStatus, FlowTreeStatus } from "../src/types.ts";
+import { FakeTool, activeTree, makeApp, newRoot } from "./fake-host.ts";
 import type { App } from "./fake-host.ts";
 
 /** 起一棵「根 + 一个子节点」的树。 */
@@ -75,10 +75,10 @@ test("c_flow_run new 只建自由根, 回执给根与循环状态", async () => 
   // 建根后一律暂停推进, 等模型 continue
   assert.equal(receipt.loop.state, "paused");
   const status = (await app.tool?.call(STATUS_TOOL, {}, app.sessionId)) as {
-    tree: Array<{ id: string }>;
+    trees: readonly FlowTreeStatus[];
   };
   assert.deepEqual(
-    status.tree.map((node) => node.id),
+    activeTree(status).nodes.map((node) => node.id),
     ["root"],
   );
 });
@@ -168,12 +168,12 @@ test("c_flow_status 回执四段, 条数与存续键一一对应", async () => {
   const app = makeApp();
   await seed(app);
   const receipt = (await app.tool?.call(STATUS_TOOL, {}, app.sessionId)) as {
-    tree: readonly unknown[];
+    trees: Parameters<typeof activeTree>[0]["trees"];
     loop: { state: string };
     stages: readonly unknown[];
     logs: readonly unknown[];
   };
-  assert.equal(receipt.tree.length, 2);
+  assert.equal(activeTree(receipt).nodes.length, 2);
   assert.deepEqual(receipt.stages, []);
   assert.equal(receipt.logs.length, 2);
   assert.equal(receipt.loop.state, "paused");
@@ -184,7 +184,7 @@ test("c_flow_status 的 rootId 不符时抛明示例外", async () => {
   await seed(app);
   await assert.rejects(
     app.tool!.call(STATUS_TOOL, { rootId: "other" }, app.sessionId),
-    /不在会话/u,
+    /不是会话 .* 的活跃树/u,
   );
   await assert.rejects(
     app.tool!.call(STATUS_TOOL, {}, "s-empty"),

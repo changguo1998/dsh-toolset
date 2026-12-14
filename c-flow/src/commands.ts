@@ -12,7 +12,7 @@
 import { asDisposer } from "./ctx.ts";
 import type { Warn } from "./log.ts";
 import type { FlowLoopState, FlowNode, FlowStatus } from "./types.ts";
-import { currentTaskOf, findNode, preorder } from "./tree.ts";
+import { activeTreeOf, currentTaskOf, findNode, preorder } from "./tree.ts";
 
 /** 回滚命令的顶层名。 */
 export const FLOW_COMMAND = "flow";
@@ -127,26 +127,23 @@ async function previousNodeId(
   sessionId: string,
 ): Promise<string> {
   const status = await api.status(sessionId);
-  const rootId = status.rootId;
-  if (rootId === undefined) {
-    throw new TypeError(
-      "flow rollback: 当前会话没有任务树，无法回退到上一个节点",
-    );
-  }
-  const order = preorder(status.tree, rootId);
+  const active = activeTreeOf(status);
+  const noTree = new TypeError(
+    "flow rollback: 当前会话没有任务树，无法回退到上一个节点",
+  );
+  if (active === undefined) throw noTree;
+  const rootId = active.rootId;
+  const nodes = active.nodes;
+  const order = preorder(nodes, rootId);
   // 基准节点: 有当前任务就用它; 整树已完成（没有当前任务）时用先序末节点,
   // 这样「回退一格」在完成态也成立（退到倒数第二个节点）
-  const current = currentTaskOf(status.tree, rootId);
+  const current = currentTaskOf(nodes, rootId);
   const base =
-    current === undefined ? order.at(-1) : findNode(status.tree, current.id);
-  if (base === undefined) {
-    throw new TypeError(
-      "flow rollback: 当前会话没有任务树，无法回退到上一个节点",
-    );
-  }
+    current === undefined ? order.at(-1) : findNode(nodes, current.id);
+  if (base === undefined) throw noTree;
   const index = order.findIndex((node) => node.id === base.id);
   const target = index > 0 ? order[index - 1] : undefined;
-  if (target === undefined || findNode(status.tree, target.id) === undefined) {
+  if (target === undefined || findNode(nodes, target.id) === undefined) {
     throw new TypeError(
       "flow rollback: 当前节点已是先序首节点（root），没有可回退的上一个节点（需要退回时请显式给目标节点 id）",
     );
@@ -166,14 +163,17 @@ function statusMark(node: FlowNode): string {
   return node.retries > 0 ? "△" : "○";
 }
 
-/** 缩进树（先序; 缩进按层级两格一档, 当前节点标 `▶`）。 */
-function renderTree(status: FlowStatus): readonly string[] {
+/** 缩进树（活跃树先序; 缩进按层级两格一档, 当前节点标 `▶`）。 */
+function renderTree(
+  status: FlowStatus,
+  nodes: readonly FlowNode[],
+): readonly string[] {
   const depthOf = (node: FlowNode): number => {
     let depth = 0;
     let cursor = node;
     let guard = 0;
-    while (cursor.parentId !== null && guard < status.tree.length) {
-      const parent = status.tree.find((item) => item.id === cursor.parentId);
+    while (cursor.parentId !== null && guard < nodes.length) {
+      const parent = nodes.find((item) => item.id === cursor.parentId);
       if (parent === undefined) break;
       depth += 1;
       cursor = parent;
@@ -181,11 +181,24 @@ function renderTree(status: FlowStatus): readonly string[] {
     }
     return depth;
   };
-  return status.tree.map((node) => {
+  return nodes.map((node) => {
     const indent = "  ".repeat(depthOf(node));
     const marker = node.id === status.currentNodeId ? "▶" : " ";
     return `${indent}${marker} ${statusMark(node)} ${node.id} ${node.goal}`;
   });
+}
+
+/** 已完成树的摘要行（根 id、目标、完成数与总节点数）。 */
+function renderTreeHeads(status: FlowStatus): readonly string[] {
+  const others = status.trees.filter((tree) => !tree.active);
+  if (others.length === 0) return [];
+  return [
+    `已完成的树 ${others.length} 棵：`,
+    ...others.map(
+      (tree) =>
+        `  ${tree.rootId}  ${tree.goal}（${tree.status}，完成 ${tree.doneCount}/${tree.nodeCount}）`,
+    ),
+  ];
 }
 
 /** 循环状态行（`loop` 命令与状态行共用同一份字段）。 */
@@ -195,24 +208,27 @@ export function loopText(loop: FlowLoopState): string {
 
 /** 状态行（循环、进度、未完成任务与会话定位）。 */
 function renderStatusLine(status: FlowStatus): string {
-  const total = status.tree.length;
-  const done = status.tree.filter((node) => node.status === "done").length;
+  const active = activeTreeOf(status);
+  const total = active?.nodeCount ?? 0;
+  const done = active?.doneCount ?? 0;
   const pendingIds = status.pending.map((node) => node.id).join(", ");
   return [
     loopText(status.loop),
     `进度：完成 ${done}/${total}，阶段记录 ${status.stages.length} 条，变更日志 ${status.logs.length} 条`,
-    status.allDone
+    status.pending.length === 0
       ? "未完成：无（全部完成）"
       : `未完成 ${status.pending.length} 个：${pendingIds}`,
     `会话：${status.sessionId ?? "未定位"}`,
   ].join("；");
 }
 
-/** `task` 的文本视图（缩进树加状态行）。 */
+/** `task` 的文本视图（活跃树缩进树、已完成树摘要与状态行）。 */
 export function taskText(status: FlowStatus): string {
+  const active = activeTreeOf(status);
   return [
-    `任务树（根 ${status.rootId}，模式 ${status.mode ?? "free"}，当前节点 ${status.currentNodeId}）`,
-    ...renderTree(status),
+    `任务树（根 ${active?.rootId ?? "无"}，模式 ${status.mode ?? "free"}，当前节点 ${status.currentNodeId}）`,
+    ...renderTree(status, active?.nodes ?? []),
+    ...renderTreeHeads(status),
     renderStatusLine(status),
   ].join("\n");
 }
@@ -338,7 +354,7 @@ export function buildCommandSpecs(
           return {
             text: goalText(status),
             json: {
-              rootId: status.rootId,
+              rootId: activeTreeOf(status)?.rootId ?? null,
               currentNodeId: status.currentNodeId,
               goal: status.currentGoal,
             },

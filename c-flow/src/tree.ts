@@ -19,6 +19,8 @@ import type {
   FlowNodeStage,
   FlowNodeStatus,
   FlowStageDecl,
+  FlowStatus,
+  FlowTreeStatus,
 } from "./types.ts";
 
 /** 阶段声明的节点归属（只读属性缺省为假）。 */
@@ -112,19 +114,24 @@ export function assertNodeSpec(spec: unknown, index: number): FlowNodeSpec {
   return spec as FlowNodeSpec;
 }
 
-/** 建一个节点（同父顺序由调用方给, id 由父 id 与顺序推出）。 */
+/**
+ * 建一个节点（同父顺序由调用方给, id 由父 id 与顺序推出）。
+ *
+ * 根节点的 id 由 `rootId` 给（多树共存时可能是 `root2`、`root3`…）；非根节点忽略它。
+ */
 export function buildNode(
   spec: FlowNodeSpec,
   parentId: string | null,
   order: number,
   createdAt: number,
+  rootId: string = ROOT_NODE_ID,
 ): FlowNode {
   const goal = spec.goal.trim();
   const plan = (spec.plan ?? []).map((item) => item.trim());
   const acceptCommand = spec.acceptCommand?.trim();
   const acceptCriteria = spec.acceptCriteria?.trim();
   return {
-    id: parentId === null ? ROOT_NODE_ID : childIdFor(parentId, order),
+    id: parentId === null ? rootId : childIdFor(parentId, order),
     parentId,
     order,
     goal,
@@ -298,4 +305,9 @@ export function isTreeComplete(
   rootId: string,
 ): boolean {
   return unfinished(nodes, rootId).length === 0;
+}
+
+/** 取活跃树（`status` 回执里 `active` 为真的那棵; 同一时刻最多一棵）。 */
+export function activeTreeOf(status: FlowStatus): FlowTreeStatus | undefined {
+  return status.trees.find((tree) => tree.active);
 }

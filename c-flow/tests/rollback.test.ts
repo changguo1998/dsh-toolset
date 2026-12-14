@@ -12,7 +12,7 @@ import { test } from "node:test";
 
 import { CATEGORY_LOG, CATEGORY_NODE, META_KEY } from "../src/ids.ts";
 import type { CFlow } from "../src/types.ts";
-import { makeApp, newRoot } from "./fake-host.ts";
+import { activeTree, makeApp, newRoot } from "./fake-host.ts";
 import type { App } from "./fake-host.ts";
 
 /** 起树并展开两个子节点。 */
@@ -38,7 +38,7 @@ test("回滚: 删后继节点、目标置回 pending 且重试归零、追加 ro
     "node/root/a2",
   ]);
   const before = await service.status({ sessionId: app.sessionId });
-  const target = before.tree.find((node) => node.id === "root/a1");
+  const target = activeTree(before).nodes.find((node) => node.id === "root/a1");
   assert.ok(target !== undefined);
 
   const after = await app.service.decompose({
@@ -58,7 +58,7 @@ test("回滚: 删后继节点、目标置回 pending 且重试归零、追加 ro
   ]);
   const status = await service.status({ sessionId: app.sessionId });
   assert.equal(status.currentNodeId, "root/a1");
-  const node = status.tree.find((item) => item.id === "root/a1");
+  const node = activeTree(status).nodes.find((item) => item.id === "root/a1");
   assert.equal(node?.status, "pending");
   assert.equal(node?.retries, 0);
   const logs = status.logs;
@@ -81,7 +81,7 @@ test("回滚到根: 所有子节点被删, 当前节点回根", async () => {
   await app.command?.call("flow", { "node-id": "root" }, ["rollback"]);
   const status = await service.status({ sessionId: app.sessionId });
   assert.deepEqual(
-    status.tree.map((node) => node.id),
+    activeTree(status).nodes.map((node) => node.id),
     ["root"],
   );
   assert.equal(status.currentNodeId, "root");
@@ -107,7 +107,7 @@ test("回滚置中止位: 之后的回合末不再推进", async () => {
   const status = await app.service.status({ sessionId: app.sessionId });
   assert.match(status.loop.message, /推进已中止/u);
   assert.equal(
-    status.tree.find((node) => node.id === "root")?.status,
+    activeTree(status).nodes.find((node) => node.id === "root")?.status,
     "pending",
   );
 });
@@ -222,7 +222,7 @@ test("switch 之后起根缺省用选中模式", async () => {
 test("已有树时再起根回明确错误", async () => {
   const app = makeApp();
   await seedTree(app);
-  await assert.rejects(newRoot(app), /已有任务树/u);
+  await assert.rejects(newRoot(app), /已有活跃任务树/u);
 });
 
 test("分解既不给模式也不给节点即拒绝", async () => {

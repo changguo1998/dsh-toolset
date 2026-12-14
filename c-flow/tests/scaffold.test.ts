@@ -12,7 +12,14 @@ import { test } from "node:test";
 
 import { CATEGORY_LOG, CATEGORY_META, CATEGORY_NODE } from "../src/ids.ts";
 import type { FlowStatus } from "../src/types.ts";
-import { continueFlow, makeApp, newRoot, waitFor } from "./fake-host.ts";
+import {
+  activeTree,
+  continueFlow,
+  isAllDone,
+  makeApp,
+  newRoot,
+  waitFor,
+} from "./fake-host.ts";
 import type { App } from "./fake-host.ts";
 
 /** 取一次状态。 */
@@ -42,11 +49,11 @@ test("起根: 只建自由根, 建完即暂停推进", async () => {
   const app = makeApp();
   await newRoot(app, "把流程包实现完");
   const current = await status(app);
-  assert.equal(current.tree.length, 1);
+  assert.equal(activeTree(current).nodes.length, 1);
   assert.equal(current.currentNodeId, "root");
   assert.equal(current.currentGoal, "把流程包实现完");
   assert.equal(current.mode, undefined);
-  const root = current.tree[0];
+  const root = activeTree(current).nodes[0];
   assert.equal(root?.parentId, null);
   // 自由根没有验收声明, 落到 skipped（视为通过）
   assert.equal(root?.acceptKind, "skipped");
@@ -106,7 +113,7 @@ test("模式分解: 在根下建三段骨架, 阶段归属与语义验收齐全"
   assert.equal(current.currentNodeId, "root/a1");
   assert.equal(current.currentGoal, "把流程包实现完 / plan");
   assert.equal(current.mode, "plan");
-  assert.equal(current.tree.length, 4);
+  assert.equal(activeTree(current).nodes.length, 4);
   assert.deepEqual(
     current.pending.map((node) => node.id),
     ["root", "root/a1", "root/a2", "root/a3"],
@@ -154,19 +161,25 @@ test("推进全树: 阶段子节点依次通过, 最后才验收根", async () =
     app.turnEnd();
     await waitFor(async () => {
       const now = await status(app);
-      return now.tree.find((node) => node.id === expected)?.status === "done";
+      return (
+        activeTree(now).nodes.find((node) => node.id === expected)?.status ===
+        "done"
+      );
     });
     const now = await status(app);
     assert.equal(
-      now.tree.find((node) => node.id === "root")?.status,
+      activeTree(now).nodes.find((node) => node.id === "root")?.status,
       "pending",
     );
   }
   // 子节点全 done 之后才轮到根: 自由根没有验收声明, 记 skipped 即通过
   app.turnEnd();
-  await waitFor(async () => (await status(app)).allDone);
+  await waitFor(async () => isAllDone(await status(app)));
   const current = await status(app);
-  assert.equal(current.tree.find((node) => node.id === "root")?.status, "done");
+  assert.equal(
+    activeTree(current).nodes.find((node) => node.id === "root")?.status,
+    "done",
+  );
   assert.deepEqual(
     current.stages.map((record) => record.nodeId),
     ["root/a1", "root/a2", "root/a3", "root"],
@@ -190,7 +203,10 @@ test("语义验收缺 subagents 面: 阶段节点按既有口径记 blocked", as
   app.turnEnd();
   await waitFor(async () => {
     const now = await status(app);
-    return now.tree.find((node) => node.id === "root/a1")?.status === "blocked";
+    return (
+      activeTree(now).nodes.find((node) => node.id === "root/a1")?.status ===
+      "blocked"
+    );
   });
   const current = await status(app);
   assert.equal(current.currentNodeId, "root/a1");
@@ -218,14 +234,14 @@ test("模式的 build 回调不参与建根: 模式分解只按阶段表建骨�
   const current = await status(app);
   // 根仍是 new 建的自由根, 骨架是两个阶段子节点
   assert.deepEqual(
-    current.tree.map((node) => [node.id, node.stage?.name]),
+    activeTree(current).nodes.map((node) => [node.id, node.stage?.name]),
     [
       ["root", undefined],
       ["root/a1", "plan"],
       ["root/a2", "execute"],
     ],
   );
-  assert.equal(current.tree[0]?.goal, "按三段模式做");
+  assert.equal(activeTree(current).nodes[0]?.goal, "按三段模式做");
   assert.equal(current.logs.length, 2);
   dispose();
 });
@@ -262,7 +278,7 @@ test("子任务缺验收声明: 整次分解被拒, 树不变", async () => {
     /必须显式声明 acceptKind/u,
   );
   const current = await status(app);
-  assert.equal(current.tree.length, 1);
+  assert.equal(activeTree(current).nodes.length, 1);
   assert.equal(current.currentNodeId, "root");
 });
 
@@ -296,7 +312,7 @@ test("分解只能针对当前任务: 指向别的节点被拒且树不变", asy
   });
   assert.equal(result.parentId, "root/a1");
   const after = await status(app);
-  assert.equal(after.tree.length, 4);
+  assert.equal(activeTree(after).nodes.length, 4);
   assert.equal(after.currentNodeId, "root/a1/b1");
 });
 
@@ -351,7 +367,10 @@ test("分解 failed 的当前任务: 父节点状态保持原样", async () => {
   app.turnEnd();
   await waitFor(async () => {
     const now = await status(app);
-    return now.tree.find((node) => node.id === "root/a1")?.status === "failed";
+    return (
+      activeTree(now).nodes.find((node) => node.id === "root/a1")?.status ===
+      "failed"
+    );
   });
   await app.service.decompose({
     sessionId: app.sessionId,
@@ -362,7 +381,7 @@ test("分解 failed 的当前任务: 父节点状态保持原样", async () => {
   const current = await status(app);
   // 父节点仍 failed（不置回 pending）, 当前任务前移到新子节点
   assert.equal(
-    current.tree.find((node) => node.id === "root/a1")?.status,
+    activeTree(current).nodes.find((node) => node.id === "root/a1")?.status,
     "failed",
   );
   assert.equal(current.currentNodeId, "root/a1/b1");

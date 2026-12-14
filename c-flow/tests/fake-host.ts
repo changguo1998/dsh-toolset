@@ -10,7 +10,12 @@
 import assert from "node:assert/strict";
 
 import { apply } from "../src/index.ts";
-import type { FlowConfig, CFlow } from "../src/types.ts";
+import type {
+  CFlow,
+  FlowConfig,
+  FlowStatus,
+  FlowTreeStatus,
+} from "../src/types.ts";
 import type { FlowCommandSpec } from "../src/commands.ts";
 import type {
   MemoryDeleteLike,
@@ -837,4 +842,18 @@ export async function waitFor(
     await sleep(5);
   }
   throw new Error("c-flow 用例: 等待条件超时");
+}
+
+/** 取 status 回执里的活跃树（用例断言用; 无活跃树时抛错, 让用例立刻失败）。 */
+export function activeTree(status: {
+  readonly trees: readonly FlowTreeStatus[];
+}): FlowTreeStatus {
+  const found = status.trees.find((tree) => tree.active);
+  if (found === undefined) throw new Error("用例: status 回执里没有活跃树");
+  return found;
+}
+
+/** status 回执是否表示活跃树已全部完成（`pending` 为空）。 */
+export function isAllDone(status: FlowStatus): boolean {
+  return status.pending.length === 0;
 }

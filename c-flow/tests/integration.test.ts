@@ -13,7 +13,9 @@ import type { CFlow, FlowStatus } from "../src/types.ts";
 import { CATEGORY_LOG, CATEGORY_NODE, CATEGORY_STAGE } from "../src/ids.ts";
 import {
   FakeHost,
+  activeTree,
   continueFlow,
+  isAllDone,
   makeApp,
   newRoot,
   waitFor,
@@ -56,7 +58,9 @@ test("全链路: 建树 → 推进 → 验收 → 打回 → 达上限 → 回�
   app.turnEnd();
   await waitFor(async () => {
     const now = await status(app);
-    return now.tree.find((node) => node.id === "root/a1")?.retries === 1;
+    return (
+      activeTree(now).nodes.find((node) => node.id === "root/a1")?.retries === 1
+    );
   });
   let current = await status(app);
   assert.equal(current.currentNodeId, "root/a1");
@@ -71,12 +75,18 @@ test("全链路: 建树 → 推进 → 验收 → 打回 → 达上限 → 回�
   app.turnEnd();
   await waitFor(async () => {
     const now = await status(app);
-    return now.tree.find((node) => node.id === "root/a1")?.status === "failed";
+    return (
+      activeTree(now).nodes.find((node) => node.id === "root/a1")?.status ===
+      "failed"
+    );
   });
   current = await status(app);
   assert.equal(app.push?.pauseCount, pausesAfterSeed + 1);
   assert.equal(current.loop.paused, true);
-  assert.equal(current.tree.find((node) => node.id === "root/a1")?.retries, 2);
+  assert.equal(
+    activeTree(current).nodes.find((node) => node.id === "root/a1")?.retries,
+    2,
+  );
   assert.equal(current.stages.length, 2);
   const stageKeys = app.memory?.keys(CATEGORY_STAGE, app.sessionId) ?? [];
   assert.equal(stageKeys.length, current.stages.length);
@@ -98,7 +108,7 @@ test("全链路: 建树 → 推进 → 验收 → 打回 → 达上限 → 回�
   const restarted = host.get<CFlow>("cFlow");
   assert.ok(restarted !== undefined);
   const resumed = await restarted.status({ sessionId: app.sessionId });
-  assert.deepEqual(resumed.tree, before.tree);
+  assert.deepEqual(activeTree(resumed).nodes, activeTree(before).nodes);
   assert.equal(resumed.logs.length, before.logs.length);
 
   // 回滚到 root/a1: 节点置回 pending、重试归零、追加 rollback 日志
@@ -110,7 +120,7 @@ test("全链路: 建树 → 推进 → 验收 → 打回 → 达上限 → 回�
   assert.equal(receipt.kind, "success");
   const rolled = await restarted.status({ sessionId: app.sessionId });
   assert.equal(rolled.currentNodeId, "root/a1");
-  const node = rolled.tree.find((item) => item.id === "root/a1");
+  const node = activeTree(rolled).nodes.find((item) => item.id === "root/a1");
   assert.equal(node?.status, "pending");
   assert.equal(node?.retries, 0);
   assert.equal(rolled.logs.at(-1)?.action, "rollback");
@@ -127,7 +137,7 @@ test("status 面: 未完成任务清单与全部完成判定", async () => {
     current.pending.map((node) => node.id),
     ["root", "root/a1"],
   );
-  assert.equal(current.allDone, false);
+  assert.equal(isAllDone(current), false);
   // 命令行读同一份数据: 文本列出未完成 id
   app.host.install("cCommand", app.command!);
   app.host.ready();
@@ -138,7 +148,10 @@ test("status 面: 未完成任务清单与全部完成判定", async () => {
   app.turnEnd();
   await waitFor(async () => {
     const now = await status(app);
-    return now.tree.find((node) => node.id === "root/a1")?.status === "done";
+    return (
+      activeTree(now).nodes.find((node) => node.id === "root/a1")?.status ===
+      "done"
+    );
   });
   current = await status(app);
   // 子节点通过后父节点进入待验收
@@ -146,16 +159,16 @@ test("status 面: 未完成任务清单与全部完成判定", async () => {
     current.pending.map((node) => node.id),
     ["root"],
   );
-  assert.equal(current.allDone, false);
+  assert.equal(isAllDone(current), false);
   app.run?.setResult("check", { code: 0, stdout: "" });
   app.turnEnd();
   await waitFor(async () => {
     const now = await status(app);
-    return now.allDone;
+    return isAllDone(now);
   });
   current = await status(app);
   assert.deepEqual(current.pending, []);
-  assert.equal(current.allDone, true);
+  assert.equal(isAllDone(current), true);
   // 建根时暂停一次, 整树完成又暂停一次
   assert.equal(app.push?.pauseCount, 2);
 });
@@ -175,7 +188,8 @@ test("心跳链路: c_flow_run continue 之后回合末推进一个节点", asyn
   await waitFor(async () => {
     const current = await status(app);
     return (
-      current.tree.find((node) => node.id === "root/a1")?.status === "done"
+      activeTree(current).nodes.find((node) => node.id === "root/a1")
+        ?.status === "done"
     );
   });
   const current = await status(app);
@@ -200,7 +214,10 @@ test("一次回合末只推进一个节点", async () => {
   });
   // 只推进了子一, 根节点与子二都还是 pending
   const current = await status(app);
-  assert.equal(current.tree.filter((node) => node.status === "done").length, 1);
+  assert.equal(
+    activeTree(current).nodes.filter((node) => node.status === "done").length,
+    1,
+  );
   assert.equal(current.stages.length, 1);
 });
 
@@ -224,7 +241,8 @@ test("语义验收全链路: 子代理回执判通过后前移", async () => {
   await waitFor(async () => {
     const current = await status(app);
     return (
-      current.tree.find((node) => node.id === "root/a1")?.status === "done"
+      activeTree(current).nodes.find((node) => node.id === "root/a1")
+        ?.status === "done"
     );
   });
   const current = await status(app);
@@ -269,7 +287,10 @@ test("停住的当前任务: 自动推进停下, continue 置回 pending 并重�
   app.turnEnd();
   await waitFor(async () => {
     const now = await status(app);
-    return now.tree.find((node) => node.id === "root/a1")?.status === "failed";
+    return (
+      activeTree(now).nodes.find((node) => node.id === "root/a1")?.status ===
+      "failed"
+    );
   });
   const stopped = await status(app);
   assert.equal(stopped.currentNodeId, "root/a1");
@@ -293,16 +314,22 @@ test("停住的当前任务: 自动推进停下, continue 置回 pending 并重�
   assert.equal(receipt.loop.paused, false);
   const reset = await status(app);
   assert.equal(
-    reset.tree.find((node) => node.id === "root/a1")?.status,
+    activeTree(reset).nodes.find((node) => node.id === "root/a1")?.status,
     "pending",
   );
-  assert.equal(reset.tree.find((node) => node.id === "root/a1")?.retries, 0);
+  assert.equal(
+    activeTree(reset).nodes.find((node) => node.id === "root/a1")?.retries,
+    0,
+  );
   assert.equal(reset.logs.at(-1)?.action, "advance");
   // 验收命令仍非 0, 这一次再打回一次（上限 1 即 failed）
   app.turnEnd();
   await waitFor(async () => {
     const now = await status(app);
-    return now.tree.find((node) => node.id === "root/a1")?.status === "failed";
+    return (
+      activeTree(now).nodes.find((node) => node.id === "root/a1")?.status ===
+      "failed"
+    );
   });
   const again = await status(app);
   assert.equal(again.stages.length, stagesBefore + 1);

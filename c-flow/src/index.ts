@@ -26,6 +26,7 @@ import type { FlowEngine, GuideFace, PushFace } from "./engine.ts";
 import { registerGate } from "./gate.ts";
 import { readAgentsRegistry, readHostFaces, sessionIdOf } from "./hosts.ts";
 import type { RunFace } from "./executor.ts";
+import { nextRootId, rootIdOf } from "./ids.ts";
 import { createStore, normalizeSessionId } from "./store.ts";
 import type { FlowStore, FlowTree } from "./store.ts";
 import {
@@ -61,6 +62,7 @@ import type {
   FlowSelectResult,
   FlowStageDecl,
   FlowStatus,
+  FlowTreeStatus,
   FlowStatusInput,
 } from "./types.ts";
 
@@ -91,6 +93,7 @@ export type {
   FlowStageRecord,
   FlowStageResult,
   FlowStatus,
+  FlowTreeStatus,
   FlowStatusInput,
   ResolvedFlowConfig,
 } from "./types.ts";
@@ -308,44 +311,77 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
    * 组装 `status` 的数据（服务面、工具面与命令面同源）。
    *
    * 会话没有树时抛明示例外（不返回空壳状态, 避免被读成「树是空的」）。
+   * 返回全部树：活跃树（`meta.rootId`）带整棵节点, 已完成的树只给目标、状态与计数。
    */
   const statusOf = async (
     sessionId: string,
     rootId?: string,
   ): Promise<FlowStatus> => {
     const store = requireStore();
-    const tree = await store.readTree(sessionId);
-    if (tree === undefined) {
+    const meta = await store.readMeta(sessionId);
+    const groups = await store.readTrees(sessionId);
+    if (meta === undefined || groups.length === 0) {
       throw new Error(`c-flow: 会话 ${sessionId} 还没有任务树`);
     }
-    if (rootId !== undefined && rootId !== tree.meta.rootId) {
+    const active = groups.find((group) => group.rootId === meta.rootId);
+    if (active === undefined) {
       throw new Error(
-        `c-flow: 根节点 ${rootId} 不在会话 ${sessionId} 的树里（该树的根是 ${tree.meta.rootId}）`,
+        `c-flow: 会话 ${sessionId} 的活跃树 ${meta.rootId} 不在存续数据里`,
       );
     }
-    const [stages, logs] = await Promise.all([
+    if (rootId !== undefined && rootId !== meta.rootId) {
+      throw new Error(
+        `c-flow: 根节点 ${rootId} 不是会话 ${sessionId} 的活跃树（活跃根是 ${meta.rootId}）`,
+      );
+    }
+    const [allStages, allLogs] = await Promise.all([
       store.readStages(sessionId),
       store.readLogs(sessionId),
     ]);
-    // 当前任务按树现算; 整树完成时回落到游标（保留末节点）
+    // 阶段记录与日志只回活跃树那部分（按 nodeId 归树; 无 nodeId 的日志算活跃树）
+    const belongsToActive = (nodeId: string | undefined): boolean =>
+      nodeId === undefined || rootIdOf(nodeId) === meta.rootId;
+    const stages = allStages.filter((record) => belongsToActive(record.nodeId));
+    const logs = allLogs.filter((log) => belongsToActive(log.nodeId));
+    // 当前任务按活跃树现算; 整树完成时回落到游标（保留末节点）
     const current =
-      currentTaskOf(tree.nodes, tree.meta.rootId) ??
-      findNode(tree.nodes, tree.meta.currentNodeId) ??
-      rootNode(tree.nodes);
+      currentTaskOf(active.nodes, meta.rootId) ??
+      findNode(active.nodes, meta.currentNodeId) ??
+      rootNode(active.nodes);
     const loop = engine.loop();
-    const ordered = preorder(tree.nodes, tree.meta.rootId);
-    const pending = unfinished(tree.nodes, tree.meta.rootId);
+    const pending = unfinished(active.nodes, meta.rootId);
+    const trees: FlowTreeStatus[] = groups
+      .map((group) => {
+        const root = rootNode(group.nodes);
+        const isActive = group.rootId === meta.rootId;
+        const doneCount = group.nodes.filter(
+          (node) => node.status === "done",
+        ).length;
+        return {
+          rootId: group.rootId,
+          goal: root?.goal ?? "",
+          status: root?.status ?? "pending",
+          active: isActive,
+          createdAt: root?.createdAt ?? 0,
+          ...(isActive && meta.mode !== undefined ? { mode: meta.mode } : {}),
+          nodeCount: group.nodes.length,
+          doneCount,
+          nodes: preorder(group.nodes, group.rootId),
+        };
+      })
+      .sort((left, right) => {
+        if (left.active !== right.active) return left.active ? -1 : 1;
+        return right.createdAt - left.createdAt;
+      });
     return {
-      rootId: tree.meta.rootId,
-      ...(tree.meta.mode === undefined ? {} : { mode: tree.meta.mode }),
-      currentNodeId: current?.id ?? tree.meta.currentNodeId,
+      trees,
+      ...(meta.mode === undefined ? {} : { mode: meta.mode }),
+      currentNodeId: current?.id ?? meta.currentNodeId,
       currentGoal: current?.goal ?? "",
       currentNode: current ?? null,
       pending,
-      allDone: pending.length === 0,
       loop,
       paused: loop.paused,
-      tree: ordered,
       stages,
       logs,
       sessionId,
@@ -370,28 +406,41 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
     after,
   });
 
-  /** 起根: 建自由根节点并落盘（唯一建根入口, 由 `c_flow_run new` 调）。 */
+  /**
+   * 起根: 建自由根节点并落盘（唯一建根入口, 由 `c_flow_run new` 调）。
+   *
+   * 一个会话只许一个**活跃**树, 已完成的树留在 S 级、数量不限（用户 2026-12-14 裁定）:
+   * 活跃树（`meta.rootId`）的根未完成时起根报错; 根已完成时按已有根 id 递增出新根
+   * （`root` → `root2` → `root3`…）, 旧树的节点、阶段记录与日志原样保留。
+   */
   const startRoot = async (
     sessionId: string,
     task: string | undefined,
   ): Promise<FlowDecomposeResult> => {
     const store = requireStore();
     const existing = await store.readTree(sessionId);
+    const groups = await store.readTrees(sessionId);
     if (existing !== undefined) {
-      throw new Error(
-        `c-flow: 会话 ${sessionId} 已有任务树（根 ${existing.meta.rootId}），起根会覆盖它；分解任务请用 c_flow_decompose`,
-      );
+      const previousRoot = rootNode(existing.nodes);
+      if (previousRoot !== undefined && previousRoot.status !== "done") {
+        const pending = unfinished(existing.nodes, existing.meta.rootId).length;
+        throw new Error(
+          `c-flow: 会话 ${sessionId} 已有活跃任务树（根 ${existing.meta.rootId}，尚有 ${pending} 个未完成节点）；分解任务请用 c_flow_decompose`,
+        );
+      }
     }
+    const rootId = nextRootId(groups.map((group) => group.rootId));
     const taskText = task?.trim() ?? "";
     const goalText = taskText.length === 0 ? FREE_ROOT_GOAL : taskText;
     const createdAt = Date.now();
-    const root = buildNode({ goal: goalText }, null, 1, createdAt);
+    const root = buildNode({ goal: goalText }, null, 1, createdAt, rootId);
     const meta: FlowMeta = {
       rootId: root.id,
       currentNodeId: root.id,
       createdAt,
-      nextStageSeq: 1,
-      nextLogSeq: 1,
+      // 阶段记录与日志的键是全局序号: 起新树接着上一棵树的游标走, 不回头
+      nextStageSeq: existing?.meta.nextStageSeq ?? 1,
+      nextLogSeq: existing?.meta.nextLogSeq ?? 1,
     };
     const log = makeLog(
       meta,
@@ -869,7 +918,7 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
         typeof input["rootId"] === "string" ? input["rootId"] : undefined;
       const status = await statusOf(sid, rootId);
       return {
-        tree: status.tree,
+        trees: status.trees,
         loop: status.loop,
         stages: status.stages,
         logs: status.logs,

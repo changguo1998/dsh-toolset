@@ -11,7 +11,7 @@ import { test } from "node:test";
 
 import { apply, inject, name, provide } from "../src/index.ts";
 import type { CFlow } from "../src/types.ts";
-import { FakeHost, makeApp, newRoot } from "./fake-host.ts";
+import { FakeHost, activeTree, makeApp, newRoot } from "./fake-host.ts";
 
 test("bundle 条目、服务面声明与八个必需面", () => {
   assert.equal(name, "c-flow");
@@ -100,7 +100,7 @@ test("卸载注销四段接线并幂等", async () => {
   app.turnEnd();
   await new Promise((resolve) => setImmediate(resolve));
   const status = await app.service.status({ sessionId: app.sessionId });
-  assert.equal(status.tree[0]?.status, "pending");
+  assert.equal(activeTree(status).nodes[0]?.status, "pending");
 });
 
 test("宿主 fiber 卸载也走同一套清理", () => {
@@ -136,9 +136,9 @@ test("重启恢复: 新装配不预读, 首个调用按会话读到同一棵树"
     "cMemory 已装好不应告警",
   );
   const after = await service.status({ sessionId: "s-root" });
-  assert.deepEqual(after.tree, before.tree);
+  assert.deepEqual(activeTree(after).nodes, activeTree(before).nodes);
   assert.equal(after.currentNodeId, before.currentNodeId);
-  assert.equal(after.rootId, before.rootId);
+  assert.equal(activeTree(after).rootId, activeTree(before).rootId);
   assert.deepEqual(
     after.logs.map((log) => log.seq),
     before.logs.map((log) => log.seq),
