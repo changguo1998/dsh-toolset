@@ -46,6 +46,8 @@ import {
 } from "./present.ts";
 import {
   RevealGrants,
+  loadGrants,
+  persistGrants,
   revokeAllRevealed,
   revokeRevealed,
   type MemoryFaceLike,
@@ -430,11 +432,6 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
   const resolved = resolveConfig(config);
   for (const notice of resolved.notices)
     diagnostics.warnOnce(`config:${notice}`, `配置回退缺省: ${notice}`);
-  if (resolved.scope === "all")
-    diagnostics.warnOnce(
-      "scope-all",
-      "scope=all 尚未实现（本批只做根代理）: 已按 root 处理",
-    );
   if (!resolved.enabled) return NOOP;
 
   const catalog = new Catalog();
@@ -540,10 +537,18 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
 
   // 冻结订阅与代理 / 会话生命周期订阅（缺 ctx.on 时冻结不生效, 告警一次）。
   const subscriptionDisposers: Array<() => void> = [];
+  /** 已从 S 级读回过授权的会话（每会话只读一次） */
+  const loadedSessions = new Set<string>();
   const onEvent = subscribe(
     ctx,
     "session/event",
     (session: unknown, event: unknown): void => {
+      // 首见会话：先从 S 级把上次退出时写入的授权读回（重启后不必重新揭示）
+      const eventSessionId = sessionIdOf(session);
+      if (eventSessionId !== undefined && !loadedSessions.has(eventSessionId)) {
+        loadedSessions.add(eventSessionId);
+        void loadGrants(revealDeps, eventSessionId).catch(() => undefined);
+      }
       if (freeze.frozen) return;
       if (!isFirstMessageEvent(event)) return;
       freeze.freeze(sessionIdOf(session));
@@ -556,6 +561,8 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
     (session: unknown): void => {
       const sessionId = sessionIdOf(session);
       if (sessionId === undefined) return;
+      // 先把授权落 S 级（重启后可读回），再撤销保持位与进程内集合
+      persistGrants(revealDeps, sessionId);
       for (const toolName of grants.names(sessionId))
         revokeRevealed(revealDeps, sessionId, toolName);
       grants.clearSession(sessionId);
@@ -627,6 +634,9 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
     state.managed.clear();
     state.owned.clear();
     state.declaredInitial.clear();
+    // 卸载前把各会话的授权落 S 级（重启后读回），再撤销保持位与进程内集合
+    for (const sessionId of grants.sessions())
+      persistGrants(revealDeps, sessionId);
     revokeAllRevealed(revealDeps);
     grants.clear();
     catalog.clear();

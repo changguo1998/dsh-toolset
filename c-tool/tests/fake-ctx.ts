@@ -273,13 +273,63 @@ export class FakeMemory {
   readonly holds = new Map<string, string>();
   /** `memorize` 收到的调用序列。 */
   readonly calls: Array<{ owner: string; text: string }> = [];
+  /** S 级条目表（`等级|分类|键|会话` → 正文）。 */
+  readonly entries = new Map<string, string>();
+  /** `write` 收到的调用序列。 */
+  readonly writes: Array<Record<string, unknown>> = [];
   /** 故障开关: `memorize` 抛错。 */
   fail = false;
+
+  /** S 级键：等级 / 分类 / 键 / 会话 id 四元组。 */
+  static entryKey(input: {
+    level: string;
+    category: string;
+    key: string;
+    sessionId?: string | undefined;
+  }): string {
+    return [input.level, input.category, input.key, input.sessionId ?? ""].join(
+      "|",
+    );
+  }
 
   memorize(owner: string, text: string): void {
     if (this.fail) throw new Error("fake: memorize 拒绝（用例造）");
     this.holds.set(owner, text);
     this.calls.push({ owner, text });
+  }
+
+  write(input: {
+    level: string;
+    category: string;
+    key: string;
+    text: string;
+    sessionId?: string | undefined;
+  }): void {
+    this.writes.push({ ...input });
+    this.entries.set(FakeMemory.entryKey(input), input.text);
+  }
+
+  read(
+    levels: readonly string[],
+    category?: string,
+    sessionId?: string,
+  ): readonly Record<string, unknown>[] {
+    const out: Record<string, unknown>[] = [];
+    for (const [key, text] of this.entries) {
+      const [level, entryCategory, entryKey, entrySession] = key.split("|");
+      if (!levels.includes(level ?? "")) continue;
+      if (category !== undefined && entryCategory !== category) continue;
+      if ((entrySession ?? "") !== (sessionId ?? "")) continue;
+      out.push({
+        level,
+        category: entryCategory,
+        key: entryKey,
+        text,
+        sessionId: entrySession,
+        updatedAt: 0,
+      });
+    }
+    return out;
   }
 
   /** 取某 owner 的正文。 */

@@ -442,13 +442,14 @@ export function installHostSurfaces(options: InstallHostOptions): HostSurfaces {
     for (const name of hiddenInitial) initial.delete(name);
   }
 
-  // 作用域: 根代理各自一份; 无代理注册表时退回插件级（只此一份, 即根代理视图）。
+  // 作用域: 根代理各自一份（`scope: "all"` 时连子代理一起管）; 无代理注册表时退回插件级。
+  const scopeAll = config.scope === "all";
   const targets: SurfaceTarget[] = [];
   const agents = resolveHostAgents(options.ctx);
   const rootAgents: HostAgentLike[] = [];
   if (agents !== undefined && typeof agents.list === "function") {
     for (const agent of agents.list() ?? []) {
-      if (isRootAgent(agent)) rootAgents.push(agent);
+      if (scopeAll || isRootAgent(agent)) rootAgents.push(agent);
     }
   }
   for (const agent of rootAgents) {
@@ -682,7 +683,7 @@ export function installHostSurfaces(options: InstallHostOptions): HostSurfaces {
     },
     admit(agent: HostAgentLike): void {
       if (disposed.value) return;
-      if (!isRootAgent(agent)) return;
+      if (!scopeAll && !isRootAgent(agent)) return;
       const agentTools = toolsFaceOf(agent.ctx);
       if (agentTools === undefined) return;
       const key = String(agent.id);

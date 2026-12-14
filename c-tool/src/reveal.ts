@@ -16,7 +16,25 @@ import type { CatalogEntry } from "./types.ts";
 export interface MemoryFaceLike {
   /** 写 C 级保持位; 正文写空表示撤销。 */
   memorize(owner: string, text: string): unknown;
+  /** S 级写（可选面：旧版 cMemory 无写口时，授权只留在进程内并告警一次）。 */
+  write?(input: {
+    readonly level: string;
+    readonly category: string;
+    readonly key: string;
+    readonly text: string;
+    readonly sessionId?: string | undefined;
+  }): unknown;
+  /** S 级读（可选面；形状与 `cMemory.read` 一致）。 */
+  read?(
+    levels: readonly string[],
+    category?: string,
+    sessionId?: string,
+  ): unknown;
 }
+
+/** 授权在 S 级的落点：分类 `c-tool`、键 `revealed-tools`（正文是工具名 JSON 数组）。 */
+export const GRANT_CATEGORY = "c-tool";
+export const GRANT_KEY = "revealed-tools";
 
 /** 揭示结果。 */
 export type RevealOutcome =
@@ -222,4 +240,88 @@ export function revokeAllRevealed(deps: RevealDeps): void {
     for (const toolName of deps.grants.names(sessionId))
       revokeRevealed(deps, sessionId, toolName);
   }
+}
+
+/**
+ * 把某会话的已揭示工具名写进 cMemory 的 S 级（会话释放与卸载时调）。
+ *
+ * 至少写一次空数组也写：撤销后重启读回不会被旧清单复活。
+ * 缺 `write` 面（旧版 cMemory）时只告警一次，授权仍只活在进程内。
+ */
+export function persistGrants(deps: RevealDeps, sessionId: string): void {
+  const memory = deps.memory();
+  if (memory === undefined || typeof memory.write !== "function") {
+    deps.warnOnce(
+      "no-c-memory-write",
+      "cMemory 无 S 级写口：揭示授权只存进程内，重启后需重新揭示",
+    );
+    return;
+  }
+  const names = [...deps.grants.names(sessionId)];
+  try {
+    memory.write({
+      level: "S",
+      category: GRANT_CATEGORY,
+      key: GRANT_KEY,
+      text: JSON.stringify(names),
+      sessionId,
+    });
+  } catch (error) {
+    deps.warnOnce(
+      "persist-failed",
+      `揭示授权写 S 级失败（${String(error)}）：重启后需重新揭示`,
+    );
+  }
+}
+
+/** 解析 S 级条目正文里的工具名清单（形状不符回空数组）。 */
+export function grantNamesOf(entries: unknown): string[] {
+  if (!Array.isArray(entries)) return [];
+  const out: string[] = [];
+  for (const raw of entries) {
+    if (raw === null || typeof raw !== "object") continue;
+    const text = (raw as { text?: unknown }).text;
+    if (typeof text !== "string" || text.trim() === "") continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(parsed)) continue;
+    for (const name of parsed) {
+      if (typeof name === "string" && name !== "" && !out.includes(name)) {
+        out.push(name);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * 从 S 级读回某会话的授权并写进进程内集合（装配后首条消息前调）。
+ *
+ * 返回读回的条数；缺 `read` 面或抛错时只告警一次、按空处理（进程内授权照常工作）。
+ */
+export async function loadGrants(
+  deps: RevealDeps,
+  sessionId: string,
+): Promise<number> {
+  const memory = deps.memory();
+  if (memory === undefined || typeof memory.read !== "function") return 0;
+  let entries: unknown;
+  try {
+    entries = await Promise.resolve(
+      memory.read(["S"], GRANT_CATEGORY, sessionId),
+    );
+  } catch (error) {
+    deps.warnOnce(
+      "load-grants-failed",
+      `揭示授权读回失败（${String(error)}）：按无授权处理`,
+    );
+    return 0;
+  }
+  const names = grantNamesOf(entries);
+  for (const name of names) deps.grants.grant(sessionId, name);
+  return names.length;
 }

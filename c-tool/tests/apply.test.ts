@@ -173,7 +173,7 @@ test("卸载后登记按冻结口径忽略（服务面已失效）", () => {
   assert.equal(service.rejectedRegistrations().length, 1);
 });
 
-test("配置: enabled=false 不挂服务面; scope=all 先告警一次再按 root 处理", () => {
+test("配置: enabled=false 不挂服务面; scope=all 照常接管且不再告警未实现", () => {
   const disabled = makeCtx();
   apply(disabled, { enabled: false });
   assert.equal(disabled.get("cTool"), undefined);
@@ -183,7 +183,8 @@ test("配置: enabled=false 不挂服务面; scope=all 先告警一次再按 roo
   const dispose = apply(scoped, { scope: "all" });
   assert.equal(
     scoped.logs.filter((line) => /scope=all 尚未实现/.test(line)).length,
-    1,
+    0,
+    "scope=all 已实现，不再告警",
   );
   assert.equal(scoped.boundary?.registrations.length, 1);
   dispose();
