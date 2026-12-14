@@ -15,9 +15,11 @@
  * 可选读取；`apply` 只注册服务面、不读 profile（用户 2026-12-05 裁定，`PLAN.md` 第 5 节第 6 条）。
  */
 
-import { chmod, mkdir } from "node:fs/promises";
+import { chmod, mkdir, readdir, stat } from "node:fs/promises";
+import type { Dirent } from "node:fs";
+import { join } from "node:path";
 
-import { sessionDir } from "./encode.ts";
+import { decodeSegment, projectDir, sessionDir } from "./encode.ts";
 import { readService, resolveRoot } from "./root.ts";
 import type { SessionStoreLike } from "./root.ts";
 
@@ -45,6 +47,27 @@ export interface CPath {
    * `<项目目录>/.dsh/memory`）；会话没有 `header.cwd` 时抛明示例外，不回落到 `_no-cwd` 桶。
    */
   projectCwd(sessionId: string): Promise<string>;
+  /**
+   * 只读列举会话目录（按目录 mtime 倒序，最新的在前）。
+   *
+   * 给「宿主会话索引读不出会话时的回落路径」用（如 TUI 的 `-c`：`sessionQuery` 未挂载或
+   * 回执为空）：只认磁盘上真实存在的会话目录，不建目录、不读会话内容。
+   *
+   * @param options.cwd - 给了就只列该项目桶（`projectKey(cwd)`）；不给则列全部桶。
+   */
+  listSessions(options?: {
+    readonly cwd?: string | undefined;
+  }): Promise<readonly SessionDirEntry[]>;
+}
+
+/** 一个已存在的会话目录（`cPath.listSessions` 的条目）。 */
+export interface SessionDirEntry {
+  /** 会话 id（目录名按宿主编码还原）。 */
+  readonly sessionId: string;
+  /** 会话目录绝对路径。 */
+  readonly dir: string;
+  /** 目录 mtime（ms）。 */
+  readonly mtimeMs: number;
 }
 
 /** 服务实现：构造期归一 sessions 根一次；`cwd` 与目录串每次调用现算，不缓存。 */
@@ -88,6 +111,67 @@ export class CPathService implements CPath {
       );
     }
     return cwd;
+  }
+
+  /**
+   * 只读列举会话目录：`<root>/<桶>/<encodeSegment(id)>`，按目录 mtime 倒序。
+   *
+   * 只读磁盘（`readdir` + `stat`），不建目录、不读会话内容；根或桶不存在时回空数组。
+   * 目录名解不回来（不是本仓编码）或 stat 失败时跳过该条，不让单个坏目录打断列举。
+   */
+  async listSessions(options?: {
+    readonly cwd?: string | undefined;
+  }): Promise<readonly SessionDirEntry[]> {
+    const root = this.#root;
+    let buckets: string[];
+    try {
+      const cwd = options?.cwd;
+      buckets =
+        cwd === undefined
+          ? (await readdir(root, { withFileTypes: true }))
+              .filter((item) => item.isDirectory())
+              .map((item) => join(root, item.name))
+          : [projectDir(root, cwd)];
+    } catch {
+      return [];
+    }
+    const out: SessionDirEntry[] = [];
+    for (const bucket of buckets) {
+      let entries: Dirent[];
+      try {
+        entries = await readdir(bucket, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        const dir = join(bucket, entry.name);
+        let sessionId: string;
+        try {
+          sessionId = decodeSegment(entry.name);
+        } catch {
+          continue;
+        }
+        // 只认真正装着会话日志的目录（`session.v4.jsonl.zstd` 这类；`session.lock` 不算）
+        let hasLog: boolean;
+        try {
+          const files = await readdir(dir);
+          hasLog = files.some((name) =>
+            /^session.*\.jsonl(\.zstd|\.gz)?$/u.test(name),
+          );
+        } catch {
+          continue;
+        }
+        if (!hasLog) continue;
+        try {
+          const info = await stat(dir);
+          out.push({ sessionId, dir, mtimeMs: info.mtimeMs });
+        } catch {
+          continue;
+        }
+      }
+    }
+    return out.sort((left, right) => right.mtimeMs - left.mtimeMs);
   }
 
   /**

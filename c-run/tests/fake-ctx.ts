@@ -165,6 +165,13 @@ export class FakePath implements CPath {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     return dir;
   }
+
+  /** 只读列举（本包用例不经过它，回空数组即可）。 */
+  async listSessions(): Promise<
+    readonly { sessionId: string; dir: string; mtimeMs: number }[]
+  > {
+    return [];
+  }
 }
 
 /** 假 ctx 的可选面开关(缺省全部可用)。 */

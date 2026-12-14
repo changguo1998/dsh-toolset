@@ -680,7 +680,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 ### 5.8 c-path(会话目录)
 
 - 接口:
-  - 服务: `cPath.resolve` 解析 / `cPath.ensure` 建目录
+  - 服务: `cPath.resolve` 解析 / `cPath.ensure` 建目录 / `cPath.listSessions` 只读列举会话目录(按目录 mtime 倒序, 供 `-c` 回落)
   - 模型: 无
   - 库: 无
   - 宿主包装: 无
