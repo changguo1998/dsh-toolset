@@ -50,3 +50,48 @@ export function readJobs(
   }
   return collectJobs(rows);
 }
+
+/**
+ * 从 `bash` 工具调用的参数里取 `description`（`{ description, command }`）。
+ *
+ * 宿主 `JobView` 不含 description（job 的 label 就是命令原文），故按命令原文建映射：
+ * 返回 `[command, description]`，参数不是 JSON、缺字段或空串时回 `undefined`。
+ */
+export function jobDescriptionOf(
+  args: string | undefined,
+): [string, string] | undefined {
+  if (args === undefined || args.trim() === "") return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(args);
+  } catch {
+    return undefined;
+  }
+  if (parsed === null || typeof parsed !== "object") return undefined;
+  const record = parsed as Record<string, unknown>;
+  const description = record["description"];
+  const command = record["command"];
+  if (typeof description !== "string" || description.trim() === "") {
+    return undefined;
+  }
+  if (typeof command !== "string" || command.trim() === "") return undefined;
+  return [command, description.trim()];
+}
+
+/**
+ * 用「命令原文 → description」映射改写 `bash` 作业的展示标签。
+ *
+ * 命中即把 `label` 换成 description（状态列 Jobs 块与 `/jobs` 面板读同一个字段）；
+ * 未命中或非 bash 作业原样返回。
+ */
+export function applyJobDescriptions(
+  jobs: readonly JobInfo[],
+  byCommand: ReadonlyMap<string, string>,
+): JobInfo[] {
+  if (byCommand.size === 0) return [...jobs];
+  return jobs.map((job) => {
+    if (job.kind !== "bash") return job;
+    const description = byCommand.get(job.label);
+    return description === undefined ? job : { ...job, label: description };
+  });
+}

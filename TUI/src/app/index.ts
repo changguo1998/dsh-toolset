@@ -38,6 +38,7 @@ import {
   registerApprovalObserver,
   type ApprovalBridge,
 } from "./adapter/host-approval.ts";
+import { applyJobDescriptions, jobDescriptionOf } from "./adapter/host-jobs.ts";
 import { asFileReferences } from "./adapter/host-files.ts";
 import { asCacheHitMonitor, readCacheJudge } from "./adapter/host-cache.ts";
 import {
@@ -607,7 +608,9 @@ export class App {
       applyJobs: (jobs) => {
         const sessionId = this.#state.activeSessionId;
         if (sessionId === null) return;
-        this.dispatch({ type: "jobs-changed", sessionId, jobs });
+        // bash 作业的 label 是命令原文；有 `description` 时按命令原文映射过去（见 applyEvent）
+        const labelled = applyJobDescriptions(jobs, this.#jobDescriptions);
+        this.dispatch({ type: "jobs-changed", sessionId, jobs: labelled });
       },
       applyAgents: (sessionId, agents) =>
         this.dispatch({ type: "agents-changed", sessionId, agents }),
@@ -731,6 +734,8 @@ export class App {
       // 否则新会话要等第一条事件才更正标题栏与状态列
       this.#resetSessionDisplayFacts();
       this.#restoreSessionModel();
+      // 会话换了：命令原文 → description 的映射属于上一会话的 job，一并清掉
+      this.#jobDescriptions.clear();
       // 切换后按配置清一次空会话（启动与退出之外的第三个时机；启动识别那一次不算切换）
       if (this.#autoCleanEmpty && prev.activeSessionId !== null) {
         this.#cleanAfterSwitch();
@@ -756,6 +761,10 @@ export class App {
     if (event.type === "tool-call") {
       // 会话级活动样本：Agents 行的 `work` 段（最近一次工具调用摘要）
       this.#columnProbe.noteToolCall(event.sessionId, event.summary);
+      if (event.name === "bash") {
+        const mapped = jobDescriptionOf(event.args);
+        if (mapped !== undefined) this.#rememberJobDescription(mapped);
+      }
     } else if (event.type === "usage") {
       // 会话级活动样本：Agents 行的 `tps` 闪烁分档（输出 tokens 速率）
       this.#columnProbe.noteUsage(event.sessionId, event.output, this.#now());
@@ -1580,6 +1589,25 @@ export class App {
     const pipeline = sectionsFromBuffer(rows, { history: true });
     this.#sections = pipeline;
     this.dispatch({ type: "pipeline-state", pipeline });
+  }
+
+  /**
+   * bash 作业的「命令原文 → description」映射。
+   *
+   * 宿主 `JobView` 不含 description（bash 作业的 label 就是命令原文），只能从
+   * `tool/call` 的参数里记下来；状态列 Jobs 块与 `/jobs` 面板按命令原文换成 description。
+   */
+  readonly #jobDescriptions = new Map<string, string>();
+
+  /** 记一条映射（`jobDescriptionOf` 解出的 `[command, description]`）；上限 200 条。 */
+  #rememberJobDescription(entry: readonly [string, string]): void {
+    const [command, description] = entry;
+    this.#jobDescriptions.delete(command);
+    this.#jobDescriptions.set(command, description);
+    if (this.#jobDescriptions.size > 200) {
+      const oldest = this.#jobDescriptions.keys().next().value;
+      if (oldest !== undefined) this.#jobDescriptions.delete(oldest);
+    }
   }
 
   /** 切到持久化会话（`controller/session-switch.ts`）。 */

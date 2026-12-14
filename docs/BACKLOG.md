@@ -16,6 +16,7 @@
 
 - **TUI：`/task` 面板只列未完成节点，整树完成后面板为空**（2026-12-14 登记, 〔进行中〕）。现状见 `TUI/src/app/adapter/host-lists.ts` 的 `normalizeFlowRows`（只取 `status.pending`）；期望改为按 `status.tree` 显示完整任务树，并按状态决定符号与缩进。追踪文档 `docs/implementation/2026-12-14-tui-task-panel-tree.md`。
 - **TUI：切换会话时也清理空会话**（2026-12-14 登记, 〔进行中〕）。现状：`cleanEmptySessions` 只在启动与优雅退出两个时机跑；期望切到另一个会话后也按同一套判据清一次。追踪文档同上。
+- **TUI：状态列 Jobs 块改用 bash 工具参数里的 `description` 作展示标签**（2026-12-14 登记, 〔进行中〕）。现状：`JobView` 无 description，状态列显示 `label`（= 命令原文）；期望有 description 时显示它。追踪文档 `docs/implementation/2026-12-14-tui-jobs-description.md`。
 
 上一条之外，2026-12-14 的 16 条（对照审计缺口、修复与文档回写）已完成，登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md` 第 42–57 行。
 
