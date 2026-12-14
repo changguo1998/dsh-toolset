@@ -135,24 +135,30 @@ test("查初始工具: 回「无需揭示」而不是「catalog 里没有」", (
   assert.equal(memory.calls.length, 0);
 });
 
-test("cMemory 缺席: 只告警一次, 授权照写不阻断", () => {
+test("cMemory 缺席: 投递与落盘各告警一次, 授权照写不阻断", () => {
   const { deps, warns } = setup(undefined);
   const first = revealTool(deps, "s1", "c_memory");
   assert.equal(first.ok && first.state, "revealed");
   assert.equal(first.ok && first.delivered, false);
   assert.equal(deps.grants.has("s1", "c_memory"), true, "授权不被缺面阻断");
   revealTool(deps, "s2", "c_memory");
-  assert.equal(warns.length, 1, "会话不同也只告警一次");
+  assert.equal(
+    warns.length,
+    2,
+    "缺投递面与缺 S 级写口各告警一次, 不随会话重复",
+  );
   assert.match(warns[0] ?? "", /cMemory 服务面不可用/);
+  assert.match(warns[1] ?? "", /cMemory 无 S 级写口/);
 });
 
-test("cMemory 投递抛错: 授权照写, 告警一次", () => {
+test("cMemory 投递抛错: 授权照写, 投递与落盘各告警一次", () => {
   const { deps, warns } = setup(memoryStub(true));
   const outcome = revealTool(deps, "s1", "c_memory");
   assert.equal(outcome.ok && outcome.delivered, false);
   assert.equal(deps.grants.has("s1", "c_memory"), true);
-  assert.equal(warns.length, 1);
+  assert.equal(warns.length, 2);
   assert.match(warns[0] ?? "", /cMemory 投递失败/);
+  assert.match(warns[1] ?? "", /cMemory 无 S 级写口/);
 });
 
 test("撤销揭示: 保持位写空; 卸载时全部撤销", () => {

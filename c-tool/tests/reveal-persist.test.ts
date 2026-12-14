@@ -2,9 +2,11 @@
  * 批 5-b 用例：揭示授权落 S 级、重启后读回。
  *
  * 判据（用户 2026-12-14 裁定「已授权工具列表在退出时记录到 S 级, 重启后加载」）:
- * - 揭示后会话释放（`session/disposed`）时，把该会话已揭示的工具名写进 cMemory S 级
- *   （分类 `c-tool` / 键 `revealed-tools`，正文是工具名 JSON 数组）；
- * - 卸载时同样写一次；
+ * - 揭示成功即把该会话已揭示的工具名写进 cMemory S 级（分类 `c-tool` / 键
+ *   `revealed-tools`，正文是工具名 JSON 数组）：宿主异常退出不发 `session/disposed`
+ *   时也不丢授权（2026-12-14 真机复现后补，方案「揭示成功即写 S 级」）；
+ * - 重复查询不重复写；
+ * - 会话释放（`session/disposed`）时再写一次，卸载时同样写一次；
  * - 重新装配后首见该会话时从 S 级读回，授权集合恢复（重启不必重新揭示）；
  * - cMemory 缺写口 / 读口时只告警一次，进程内授权照常。
  */
@@ -92,6 +94,43 @@ test("缺 S 级写口：只告警一次，进程内授权照常", () => {
   persistGrants(deps, "sess-1");
   assert.deepEqual(warnings, ["no-c-memory-write", "no-c-memory-write"]);
   assert.equal(grants.has("sess-1", "secret_tool"), true);
+});
+
+test("装配：首次揭示即落盘，不等会话释放", async () => {
+  const ctx = makeCtx();
+  const dispose = apply(ctx);
+  const query = ctx.host.global.get("c_tool_query") as {
+    execute: (input: unknown, exec: unknown) => Promise<unknown>;
+  };
+  assert.ok(query !== undefined, "c_tool_query 应已登记");
+  const receipt = (await query.execute(
+    { name: "secret_tool" },
+    { agent: { session: { id: "sess-1" } } },
+  )) as { state?: string };
+  assert.equal(receipt.state, "revealed");
+  // 未触发 session/disposed 也已经写进 S 级
+  assert.deepEqual(sTextOf(ctx.memory, "sess-1"), ["secret_tool"]);
+  dispose();
+});
+
+test("装配：重复查询不重复写 S 级", async () => {
+  const ctx = makeCtx();
+  const dispose = apply(ctx);
+  const query = ctx.host.global.get("c_tool_query") as {
+    execute: (input: unknown, exec: unknown) => Promise<unknown>;
+  };
+  await query.execute(
+    { name: "secret_tool" },
+    { agent: { session: { id: "sess-1" } } },
+  );
+  const afterFirst = ctx.memory?.writes.length ?? 0;
+  const receipt = (await query.execute(
+    { name: "secret_tool" },
+    { agent: { session: { id: "sess-1" } } },
+  )) as { state?: string };
+  assert.equal(receipt.state, "already-revealed");
+  assert.equal(ctx.memory?.writes.length, afterFirst, "重复查询不再写 S 级");
+  dispose();
 });
 
 test("装配：会话释放时落盘，重启后被读回", async () => {

@@ -207,6 +207,9 @@ export function revealTool(
     };
   }
   const delivered = deliver(deps, revealOwner(sessionId, toolName), text);
+  // 首次揭示即落 S 级：宿主被强杀或异常退出时不发 `session/disposed`，
+  // 只靠退出时机写会把授权丢掉（2026-12-14 真机复现）。
+  persistGrants(deps, sessionId);
   return { ok: true, name: toolName, state: "revealed", delivered, text };
 }
 
@@ -243,9 +246,10 @@ export function revokeAllRevealed(deps: RevealDeps): void {
 }
 
 /**
- * 把某会话的已揭示工具名写进 cMemory 的 S 级（会话释放与卸载时调）。
+ * 把某会话的已揭示工具名写进 cMemory 的 S 级（首次揭示、会话释放与卸载时调）。
  *
- * 至少写一次空数组也写：撤销后重启读回不会被旧清单复活。
+ * 首次揭示就写一次，异常退出（不发 `session/disposed`）也不丢授权；退出时机再写一次，
+ * 覆盖撤销后的清单变化。至少写一次空数组也写：撤销后重启读回不会被旧清单复活。
  * 缺 `write` 面（旧版 cMemory）时只告警一次，授权仍只活在进程内。
  */
 export function persistGrants(deps: RevealDeps, sessionId: string): void {
