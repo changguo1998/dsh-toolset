@@ -32,6 +32,7 @@ export interface ModeStageDecl {
   readonly readonly?: boolean | undefined;
   readonly gate?: string | undefined;
   readonly accept?: string | undefined;
+  readonly note?: string | undefined;
 }
 
 /** `cFlow.register` 的入参(本包只给 `name` / `description` / `stages`)。 */
@@ -46,16 +47,67 @@ export interface FlowFace {
   register(mode: ModeDeclaration): unknown;
 }
 
-/** 阶段表: 顺序即节点顺序; 前四段只读; `accept` 是 c-flow 起一次性子代理核验时用的判据文本。 */
+/**
+ * 阶段表: 顺序即节点顺序; 前四段只读; `accept` 是 c-flow 起一次性子代理核验时用的判据文本;
+ * `note` 是进入该阶段节点时随一次性提示下发的阶段文案(纯静态, 不做占位符替换)。
+ */
 export const STAGES: readonly ModeStageDecl[] = [
-  { name: "目标", order: 1, readonly: true, accept: "目标与完成判据写清" },
-  { name: "调研", order: 2, readonly: true, accept: "现状与可行方向汇总完成" },
-  { name: "决策", order: 3, readonly: true, accept: "待定决策项已裁定" },
-  { name: "规划", order: 4, readonly: true, accept: "阶段与任务划分完成" },
-  { name: "任务", order: 5, readonly: false, accept: "任务清单拆到可机械验收" },
-  { name: "执行", order: 6, readonly: false, accept: "任务按清单逐个完成" },
-  { name: "验收", order: 7, readonly: false, accept: "各任务验收命令通过" },
-  { name: "收尾", order: 8, readonly: false, accept: "文档同步与提交完成" },
+  {
+    name: "目标",
+    order: 1,
+    readonly: true,
+    accept: "目标与完成判据写清",
+    note: "确定目标与完成判据：写清要达成什么、怎么判定完成。",
+  },
+  {
+    name: "调研",
+    order: 2,
+    readonly: true,
+    accept: "现状与可行方向汇总完成",
+    note: "读现状与文档，汇总可行方向与约束。",
+  },
+  {
+    name: "决策",
+    order: 3,
+    readonly: true,
+    accept: "待定决策项已裁定",
+    note: "列出待定项与备选，交用户裁定并写清结论。",
+  },
+  {
+    name: "规划",
+    order: 4,
+    readonly: true,
+    accept: "阶段与任务划分完成",
+    note: "把已定决策补成整体方案与阶段顺序。",
+  },
+  {
+    name: "任务",
+    order: 5,
+    readonly: false,
+    accept: "任务清单拆到可机械验收",
+    note: "把规划拆成可单独完成与机械验收的任务，各给验收命令。",
+  },
+  {
+    name: "执行",
+    order: 6,
+    readonly: false,
+    accept: "任务按清单逐个完成",
+    note: "按任务清单逐项执行：改动、自检、跑验收命令。",
+  },
+  {
+    name: "验收",
+    order: 7,
+    readonly: false,
+    accept: "各任务验收命令通过",
+    note: "逐项跑验收命令并复检判据，不过就回执行修。",
+  },
+  {
+    name: "收尾",
+    order: 8,
+    readonly: false,
+    accept: "文档同步与提交完成",
+    note: "清理临时物、同步文档、按用户明确要求提交。",
+  },
 ];
 
 /** 空操作(缺面 / 登记失败时的卸载函数)。 */

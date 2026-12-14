@@ -70,3 +70,24 @@ test("accept 验收口径逐项与契约一致", () => {
     assert.notEqual(stage.accept?.trim(), "");
   }
 });
+
+test("阶段文案: 每段都有, 且不写「本阶段做…」式开场", () => {
+  assert.deepEqual(
+    STAGES.map((stage) => stage.note),
+    [
+      "确定目标与完成判据：写清要达成什么、怎么判定完成。",
+      "读现状与文档，汇总可行方向与约束。",
+      "列出待定项与备选，交用户裁定并写清结论。",
+      "把已定决策补成整体方案与阶段顺序。",
+      "把规划拆成可单独完成与机械验收的任务，各给验收命令。",
+      "按任务清单逐项执行：改动、自检、跑验收命令。",
+      "逐项跑验收命令并复检判据，不过就回执行修。",
+      "清理临时物、同步文档、按用户明确要求提交。",
+    ],
+  );
+  for (const stage of STAGES) {
+    assert.equal(typeof stage.note, "string");
+    assert.ok((stage.note ?? "").trim().length > 0);
+    assert.ok(!(stage.note ?? "").startsWith("本阶段"), "直接布置任务");
+  }
+});

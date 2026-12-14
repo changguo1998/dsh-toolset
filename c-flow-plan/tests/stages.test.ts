@@ -61,3 +61,19 @@ test("accept 验收口径逐项与契约一致", () => {
     assert.notEqual(stage.accept?.trim(), "");
   }
 });
+
+test("阶段文案: 每段都有, 且不写「本阶段做…」式开场", () => {
+  assert.deepEqual(
+    STAGES.map((stage) => stage.note),
+    [
+      "读代码与文档核实现状，产出可执行的规划清单；不改文件、不执行写操作。",
+      "按规划清单逐项实施：改文件、跑检查，做完一项核对一项。",
+      "按验收命令与标准逐条核对改动，不合格就回头修。",
+    ],
+  );
+  for (const stage of STAGES) {
+    assert.equal(typeof stage.note, "string");
+    assert.ok((stage.note ?? "").trim().length > 0);
+    assert.ok(!(stage.note ?? "").startsWith("本阶段"), "直接布置任务");
+  }
+});

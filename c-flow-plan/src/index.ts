@@ -31,6 +31,7 @@ export interface ModeStageDecl {
   readonly readonly?: boolean | undefined;
   readonly gate?: string | undefined;
   readonly accept?: string | undefined;
+  readonly note?: string | undefined;
 }
 
 /** `cFlow.register` 的入参(本包只给 `name` / `description` / `stages`)。 */
@@ -45,11 +46,32 @@ export interface FlowFace {
   register(mode: ModeDeclaration): unknown;
 }
 
-/** 阶段表: 顺序即节点顺序; `accept` 是 c-flow 起一次性子代理核验阶段节点时用的判据文本。 */
+/**
+ * 阶段表: 顺序即节点顺序; `accept` 是 c-flow 起一次性子代理核验阶段节点时用的判据文本;
+ * `note` 是进入该阶段节点时随一次性提示下发的阶段文案(纯静态, 不做占位符替换)。
+ */
 export const STAGES: readonly ModeStageDecl[] = [
-  { name: "规划", order: 1, readonly: true, accept: "产出可执行的规划清单" },
-  { name: "执行", order: 2, readonly: false, accept: "规划清单逐项实施完成" },
-  { name: "验收", order: 3, readonly: false, accept: "改动通过验收检查" },
+  {
+    name: "规划",
+    order: 1,
+    readonly: true,
+    accept: "产出可执行的规划清单",
+    note: "读代码与文档核实现状，产出可执行的规划清单；不改文件、不执行写操作。",
+  },
+  {
+    name: "执行",
+    order: 2,
+    readonly: false,
+    accept: "规划清单逐项实施完成",
+    note: "按规划清单逐项实施：改文件、跑检查，做完一项核对一项。",
+  },
+  {
+    name: "验收",
+    order: 3,
+    readonly: false,
+    accept: "改动通过验收检查",
+    note: "按验收命令与标准逐条核对改动，不合格就回头修。",
+  },
 ];
 
 /** 空操作(缺面 / 登记失败时的卸载函数)。 */
