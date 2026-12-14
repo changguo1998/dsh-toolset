@@ -145,6 +145,27 @@ export const GROUP_PARAMETERS: unknown = {
         "instruct: 等待回报的上限（毫秒, 正整数）; 缺省取配置 instructTimeoutMs（60000）",
     },
     content: { type: "string", description: "broadcast: 广播内容" },
+    spawn: {
+      type: "boolean",
+      description:
+        "add-member: 成员不在线时先经 cSpawn 拉起再入组（等它经 cSync 上报, 等不到回失败并写明 tab）",
+    },
+    model: {
+      type: "string",
+      description: "add-member 且 spawn: 拉起用的模型名",
+    },
+    permission: {
+      type: "string",
+      description: "add-member 且 spawn: 拉起用的权限档",
+    },
+    cwd: {
+      type: "string",
+      description: "add-member 且 spawn: 拉起用的工作目录（绝对路径）",
+    },
+    prompt: {
+      type: "string",
+      description: "add-member 且 spawn: 拉起后随附的首条指令",
+    },
   },
   required: ["action"],
   additionalProperties: false,
@@ -391,9 +412,29 @@ function memberInputOf(
     return badArg(action, "group 与 member 必须是字符串");
   }
   if (group.value === undefined || member.value === undefined) {
-    return badArg(action, `${action} 需要 group 与 member`);
+    return badArg(action, ` 需要 group 与 member`);
   }
-  return { group: group.value, member: member.value };
+  if (action !== "add-member") {
+    return { group: group.value, member: member.value };
+  }
+  // add-member 可带拉起选项（其余动作不认这些字段）
+  const opt = (key: string): string | undefined => {
+    const parsed = stringArg(args, key);
+    return parsed.ok ? parsed.value : undefined;
+  };
+  const model = opt("model");
+  const permission = opt("permission");
+  const cwd = opt("cwd");
+  const prompt = opt("prompt");
+  return {
+    group: group.value,
+    member: member.value,
+    ...(args["spawn"] === true ? { spawn: true } : {}),
+    ...(model === undefined ? {} : { model }),
+    ...(permission === undefined ? {} : { permission }),
+    ...(cwd === undefined ? {} : { cwd }),
+    ...(prompt === undefined ? {} : { prompt }),
+  };
 }
 
 /** `add-member` 动作。 */

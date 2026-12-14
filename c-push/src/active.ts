@@ -17,6 +17,8 @@ export interface ActiveDeps {
   readonly state: PushState;
   /** 告警去重面。 */
   readonly warner: Warner;
+  /** 调用方 ctx（可选）：订阅注销随它释放。 */
+  readonly ctx?: unknown;
 }
 
 /**
@@ -29,18 +31,28 @@ export function subscribeActiveFlag(
   deps: ActiveDeps,
 ): () => void {
   const onStart = asDisposer(
-    cascade.subscribe("turn/start", "notify", (...args: unknown[]) => {
-      const target = resolveRootSession(deps.state, args, deps.warner);
-      if (target.kind !== "root") return;
-      deps.state.active = true;
-    }),
+    cascade.subscribe(
+      "turn/start",
+      "notify",
+      (...args: unknown[]) => {
+        const target = resolveRootSession(deps.state, args, deps.warner);
+        if (target.kind !== "root") return;
+        deps.state.active = true;
+      },
+      { ctx: deps.ctx },
+    ),
   );
   const onEnd = asDisposer(
-    cascade.subscribe("turn/end", "notify", (...args: unknown[]) => {
-      const target = resolveRootSession(deps.state, args, deps.warner);
-      if (target.kind !== "root") return;
-      deps.state.active = false;
-    }),
+    cascade.subscribe(
+      "turn/end",
+      "notify",
+      (...args: unknown[]) => {
+        const target = resolveRootSession(deps.state, args, deps.warner);
+        if (target.kind !== "root") return;
+        deps.state.active = false;
+      },
+      { ctx: deps.ctx },
+    ),
   );
   let disposed = false;
   return (): void => {

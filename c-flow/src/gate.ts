@@ -71,6 +71,7 @@ export function judgeStage(
   node: FlowNode | undefined,
   toolName: string,
   args: unknown,
+  readonlyShellAllow: readonly string[] = [],
 ): GateVerdict | undefined {
   if (node === undefined) return undefined;
   const stage = node.stage;
@@ -80,7 +81,8 @@ export function judgeStage(
   if (WRITE_TOOL_NAMES.includes(toolName)) {
     hit = true;
   } else if (SHELL_TOOL_NAMES.includes(toolName)) {
-    hit = true;
+    // 只读命令白名单：命令简单且首个词在名单内时放行，其余照旧整体拦
+    hit = !isReadonlyCommand(scriptOf(record), readonlyShellAllow);
   } else if (toolName === "ast_replace" && fieldOf(record, "write") === true) {
     hit = true;
   } else if (
@@ -125,6 +127,11 @@ export interface GateDeps {
   ) => Promise<FlowNode | undefined> | FlowNode | undefined;
   /** 告警去重面。 */
   readonly warner: Warner;
+  /**
+   * 只读阶段放行的只读命令名白名单（按命令首个词精确匹配）。
+   * 空数组 = 整体拦 shell 通道（原口径）。
+   */
+  readonly readonlyShellAllow?: readonly string[] | undefined;
 }
 
 /**
@@ -164,7 +171,12 @@ export function registerGate(ctx: unknown, deps: GateDeps): () => void {
       stage: "pre-execute",
       callback: async (context) => {
         const node = await deps.currentNodeOf(context.sessionId);
-        return judgeStage(node, context.toolName, context.arguments);
+        return judgeStage(
+          node,
+          context.toolName,
+          context.arguments,
+          deps.readonlyShellAllow ?? [],
+        );
       },
     });
     return (): void => {
@@ -185,4 +197,43 @@ export function registerGate(ctx: unknown, deps: GateDeps): () => void {
     );
     return (): void => {};
   }
+}
+
+/** 从工具参数里取命令正文（`bash` 用 `command`，`c_run` 用 `script`）。 */
+export function scriptOf(record: Record<string, unknown>): string {
+  for (const key of ["command", "script", "cmd"]) {
+    const value = record[key];
+    if (typeof value === "string") return value;
+  }
+  return "";
+}
+
+/** shell 里会改变语义的字符：出现任一个即判非只读（保守口径，不解析语义）。 */
+const SHELL_UNSAFE = /[;|&><`$(){}\n\r]/u;
+
+/**
+ * 命令是否属于「只读白名单内的简单命令」。
+ *
+ * 判据：白名单非空、正文非空且不含 shell 组合符（`;` `|` `&` 重定向 命令替换 子 shell 等），
+ * 首个词（去前导环境变量赋值后）在白名单内。任一条不满足即按非只读处理（照旧拦）。
+ */
+export function isReadonlyCommand(
+  script: string,
+  allow: readonly string[],
+): boolean {
+  if (allow.length === 0) return false;
+  const text = script.trim();
+  if (text === "" || SHELL_UNSAFE.test(text)) return false;
+  const words = text.split(/\s+/u).filter((word) => word !== "");
+  let at = 0;
+  while (
+    words[at] !== undefined &&
+    /^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[at] ?? "")
+  ) {
+    at += 1;
+  }
+  const head = words[at];
+  if (head === undefined) return false;
+  const name = head.replace(/^["']+|["']+$/gu, "");
+  return allow.includes(name);
 }

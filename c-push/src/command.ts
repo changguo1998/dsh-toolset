@@ -29,7 +29,10 @@ export interface PushCommandSpec {
 
 /** 命令登记面（`ctx.get("cCommand")` 的 duck type）。 */
 export interface CommandRegistrar {
-  register(spec: PushCommandSpec): unknown;
+  register(
+    spec: PushCommandSpec,
+    options?: { readonly ctx?: unknown },
+  ): unknown;
 }
 
 /** 命令两条子命令要调的服务动作。 */
@@ -91,7 +94,7 @@ export function registerPushCommand(
     return { registered: false, reason: "missing" };
   }
   try {
-    const dispose = registrar.register(buildPushCommand(deps));
+    const dispose = registrar.register(buildPushCommand(deps), { ctx });
     return { registered: true, dispose: asDisposer(dispose) };
   } catch (error) {
     warn(`push 命令登记失败：${String(error)}`);

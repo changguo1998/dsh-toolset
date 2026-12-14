@@ -85,6 +85,9 @@ export const STORE_LEVEL = "S";
 /** 清单保持位归属。 */
 export const CHECKLIST_OWNER = "c-flow";
 
+/** 归档到 P 级的分类（阶段记录与变更日志超出保留条数时搬过去）。 */
+export const ARCHIVE_CATEGORY = "c-flow-archive";
+
 /** 会话 id 归一: 非空字符串原样（去空白）, 其余回 `undefined`。 */
 export function normalizeSessionId(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -339,7 +342,13 @@ function toMeta(text: string): FlowMeta | undefined {
 }
 
 /** 建存续层（同一 cMemory 面只造一次, 无状态）。 */
-export function createStore(memory: MemoryFace): FlowStore {
+export function createStore(
+  memory: MemoryFace,
+  options: {
+    readonly stagesKeep?: number | undefined;
+    readonly logsKeep?: number | undefined;
+  } = {},
+): FlowStore {
   const withSession = <T extends object>(input: T, sessionId?: string): T => {
     const id = normalizeSessionId(sessionId);
     return id === undefined ? input : { ...input, sessionId: id };
@@ -478,6 +487,7 @@ export function createStore(memory: MemoryFace): FlowStore {
       if (commit.log !== undefined) {
         await store.saveLog(commit.log, sessionId);
       }
+      await archiveOverflow(memory, sessionId, options);
       for (const id of commit.deleteNodeIds ?? []) {
         await store.deleteNode(id, sessionId);
       }
@@ -490,4 +500,70 @@ export function createStore(memory: MemoryFace): FlowStore {
     },
   };
   return store;
+}
+
+/**
+ * 超出保留条数的阶段记录 / 变更日志搬到 P 级归档。
+ *
+ * 只有配置给了正的保留条数才动（缺省不清理，行为与改造前一致）：
+ * 把最早的几条写进 P 级分类 `c-flow-archive`（键带种类与序号），再从 S 级删掉；
+ * 任一步抛错都按「本次不清理」处理（不阻塞推进）。
+ */
+async function archiveOverflow(
+  memory: MemoryFace,
+  sessionId: string | undefined,
+  options: {
+    readonly stagesKeep?: number | undefined;
+    readonly logsKeep?: number | undefined;
+  },
+): Promise<void> {
+  const session = normalizeSessionId(sessionId);
+  const keepStages = options.stagesKeep ?? 0;
+  const keepLogs = options.logsKeep ?? 0;
+  if (keepStages <= 0 && keepLogs <= 0) return;
+  const read = async (category: string): Promise<readonly MemoryEntryLike[]> =>
+    memory.read([STORE_LEVEL], category, session);
+  const archive = async (
+    entries: readonly MemoryEntryLike[],
+    kind: string,
+  ): Promise<void> => {
+    for (const entry of entries) {
+      const input: MemoryWriteLike = {
+        level: "P",
+        category: ARCHIVE_CATEGORY,
+        key: `${kind}-${entry.key}`,
+        text: entry.text,
+        ...(session === undefined ? {} : { sessionId: session }),
+      };
+      await memory.write(input);
+    }
+  };
+  const prune = async (
+    category: string,
+    kind: string,
+    keep: number,
+  ): Promise<void> => {
+    const entries = [...(await read(category))];
+    if (entries.length <= keep) return;
+    const sorted = entries.sort((left, right) =>
+      left.key.localeCompare(right.key, undefined, { numeric: true }),
+    );
+    const overflow = sorted.slice(0, sorted.length - keep);
+    if (overflow.length === 0) return;
+    await archive(overflow, kind);
+    for (const entry of overflow) {
+      await memory.delete({
+        level: STORE_LEVEL,
+        category,
+        key: entry.key,
+        ...(session === undefined ? {} : { sessionId: session }),
+      });
+    }
+  };
+  try {
+    await prune(CATEGORY_STAGE, "stage", keepStages);
+    await prune(CATEGORY_LOG, "log", keepLogs);
+  } catch {
+    // 归档是后台整理：失败按「本次不清理」处理，不阻塞推进（下轮会再试）
+  }
 }

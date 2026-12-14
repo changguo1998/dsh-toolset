@@ -250,6 +250,19 @@ export interface CreateInput {
 export interface MemberInput {
   readonly group: string;
   readonly member: string;
+  /**
+   * 仅 `add-member` 用：成员当前不在线时先经 `cSpawn` 拉起，再等它登记入组。
+   * 拉起后等不到上报时回 `unclaimed` 类失败（tab 已开、可稍后再 add-member）。
+   */
+  readonly spawn?: boolean | undefined;
+  /** 拉起选项（`spawn: true` 时生效）：模型名。 */
+  readonly model?: string | undefined;
+  /** 拉起选项：权限档。 */
+  readonly permission?: string | undefined;
+  /** 拉起选项：工作目录。 */
+  readonly cwd?: string | undefined;
+  /** 拉起选项：随附首条指令。 */
+  readonly prompt?: string | undefined;
 }
 
 /** `connect` 的入参。 */

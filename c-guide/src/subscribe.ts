@@ -42,16 +42,20 @@ export class GuideSubscriptions {
   readonly #cascade: CCascade | undefined;
   readonly #handler: NodeHandler;
   readonly #warn: WarnOnce;
+  /** 调用方 ctx（可选）：订阅注销随它释放 */
+  readonly #ctx: unknown;
   readonly #active = new Map<CascadeEventName, ActiveSubscription>();
 
   constructor(
     cascade: CCascade | undefined,
     handler: NodeHandler,
     warn: WarnOnce,
+    ctx?: unknown,
   ) {
     this.#cascade = cascade;
     this.#handler = handler;
     this.#warn = warn;
+    this.#ctx = ctx;
   }
 
   /** 按当前规则用到的节点增量订阅与摘除; cCascade 缺面时什么也不做。 */
@@ -96,9 +100,14 @@ export class GuideSubscriptions {
     const cascade = this.#cascade;
     if (cascade === undefined) return;
     try {
-      const stop = cascade.subscribe(event, "notify", (...args: unknown[]) => {
-        this.#invoke(node, event, args);
-      });
+      const stop = cascade.subscribe(
+        event,
+        "notify",
+        (...args: unknown[]) => {
+          this.#invoke(node, event, args);
+        },
+        { ctx: this.#ctx },
+      );
       this.#active.set(event, { node, stop });
     } catch (error) {
       this.#warn(

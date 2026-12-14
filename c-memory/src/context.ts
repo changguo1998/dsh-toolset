@@ -42,7 +42,7 @@ export interface CascadeFace {
     event: "agent/pre-step" | "compaction/end",
     kind: "notify" | "hook",
     callback: (...args: unknown[]) => unknown,
-    options?: { readonly prepend?: boolean },
+    options?: { readonly prepend?: boolean; readonly ctx?: unknown },
   ): () => void;
 }
 
@@ -109,6 +109,7 @@ function attachDegraded(
   cascade: CascadeFace,
   render: () => string,
   warn: WarnOnce,
+  ctx: unknown,
 ): RetainAttachment {
   const disposers: Array<() => void> = [];
   /** 本步是否已投（压缩结束后清）。 */
@@ -149,7 +150,9 @@ function attachDegraded(
   };
 
   try {
-    disposers.push(cascade.subscribe("agent/pre-step", "hook", handlePreStep));
+    disposers.push(
+      cascade.subscribe("agent/pre-step", "hook", handlePreStep, { ctx }),
+    );
     disposers.push(
       cascade.subscribe("compaction/end", "notify", () => {
         delivered = false;
@@ -248,5 +251,5 @@ export function attachRetainContext(
     );
     return { mode: "unavailable", dispose: () => {} };
   }
-  return attachDegraded(cascade, render, warn);
+  return attachDegraded(cascade, render, warn, input.ctx);
 }

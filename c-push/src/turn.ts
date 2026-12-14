@@ -22,6 +22,7 @@ export interface CascadeLike {
     event: CascadeEventName,
     kind: "notify",
     callback: (...args: unknown[]) => void,
+    options?: { readonly ctx?: unknown },
   ): unknown;
 }
 
@@ -49,6 +50,8 @@ export interface TurnDeps {
   readonly warner: Warner;
   /** 跑一次推进周期（定时与回合末共用同一入口）。 */
   readonly runCycle: (trigger: PushTrigger) => Promise<unknown>;
+  /** 调用方 ctx（可选）：订阅注销随它释放。 */
+  readonly ctx?: unknown;
 }
 
 /** 订阅回合末事件；返回幂等注销函数。 */
@@ -57,24 +60,29 @@ export function subscribeTurnEnd(
   deps: TurnDeps,
 ): () => void {
   const dispose = asDisposer(
-    cascade.subscribe("turn/end", "notify", (...args: unknown[]) => {
-      const target = resolveRootSession(deps.state, args, deps.warner);
-      if (target.kind !== "root") return;
-      if (turnEndReasonOf(args) === "error") {
-        // 错误回合没有跑完：再推进只会立刻起一轮同样的错误，形成自我循环
-        deps.warner.warnOnce(
-          "turn-end-error",
-          "回合以错误结束（turn/end 的 reason.kind 为 error），本次不注入推进消息（避免错误回合自我循环）",
-        );
-        return;
-      }
-      void deps.runCycle("turn-end").catch((error: unknown) => {
-        deps.warner.warnOnce(
-          "cycle-failed",
-          `回合末触发跑判定周期时抛错（已忽略, 不改宿主事件）：${String(error)}`,
-        );
-      });
-    }),
+    cascade.subscribe(
+      "turn/end",
+      "notify",
+      (...args: unknown[]) => {
+        const target = resolveRootSession(deps.state, args, deps.warner);
+        if (target.kind !== "root") return;
+        if (turnEndReasonOf(args) === "error") {
+          // 错误回合没有跑完：再推进只会立刻起一轮同样的错误，形成自我循环
+          deps.warner.warnOnce(
+            "turn-end-error",
+            "回合以错误结束（turn/end 的 reason.kind 为 error），本次不注入推进消息（避免错误回合自我循环）",
+          );
+          return;
+        }
+        void deps.runCycle("turn-end").catch((error: unknown) => {
+          deps.warner.warnOnce(
+            "cycle-failed",
+            `回合末触发跑判定周期时抛错（已忽略, 不改宿主事件）：${String(error)}`,
+          );
+        });
+      },
+      { ctx: deps.ctx },
+    ),
   );
   let disposed = false;
   return (): void => {

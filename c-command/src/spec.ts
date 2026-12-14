@@ -98,10 +98,20 @@ export interface CompletionNode {
   readonly subcommands: readonly CompletionNode[];
 }
 
+/** 登记选项。 */
+export interface RegisterOptions {
+  /**
+   * 调用方 ctx（可选）：给了且它带 `effect` 时，本包把注销挂到该 ctx 上 ——
+   * 插件卸载即自动撤销登记（`PACKAGES.md` 第 6 节「注销挂调用方 ctx」）。
+   * 不给仍返回注销函数（向后兼容）。
+   */
+  ctx?: unknown;
+}
+
 /** 服务面；语义见 `docs/new-generation/IMPLEMENTATION.md` 5.0.1 与 5.6，落地见 `PLAN.md`。 */
 export interface CCommand {
   /** 登记一条命令声明；返回幂等注销函数。声明非法时抛 `SpecError`。 */
-  register(spec: CommandSpec): () => void;
+  register(spec: CommandSpec, options?: RegisterOptions): () => void;
   /** 查结构读口，也是补全来源；前缀按空白切段逐级过滤。 */
   completions(prefix?: string): readonly CompletionNode[];
 }

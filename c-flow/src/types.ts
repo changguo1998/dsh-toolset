@@ -322,6 +322,15 @@ export interface FlowConfig {
   readonly commandTimeoutMs?: number | undefined;
   /** 一次性提示规则的匹配文本, 缺省与 c-push 的固定推进消息同文。 */
   readonly pushMessage?: string | undefined;
+  /**
+   * 只读阶段放行的只读命令名白名单（按命令首个词精确匹配）。
+   * 缺省空数组 = 只读阶段整体拦 bash / c_run（原口径不变）。
+   */
+  readonly readonlyShellAllow?: readonly string[] | undefined;
+  /** 阶段记录保留条数（0 / 缺省 = 不清理，超出部分归档到 P 级）。 */
+  readonly stagesKeep?: number | undefined;
+  /** 变更日志保留条数（0 / 缺省 = 不清理，超出部分归档到 P 级）。 */
+  readonly logsKeep?: number | undefined;
 }
 
 /** 归一后的配置（非法值回退缺省, 不抛错）。 */
@@ -334,4 +343,10 @@ export interface ResolvedFlowConfig {
   readonly commandTimeoutMs: number;
   /** 一次性提示匹配文本。 */
   readonly pushMessage: string;
+  /** 只读阶段放行的只读命令名白名单（空 = 整体拦）。 */
+  readonly readonlyShellAllow: readonly string[];
+  /** 阶段记录保留条数（0 = 不清理）。 */
+  readonly stagesKeep: number;
+  /** 变更日志保留条数（0 = 不清理）。 */
+  readonly logsKeep: number;
 }

@@ -162,6 +162,10 @@ export interface CGroupServiceDeps {
   readonly sleep?: ((delayMs: number) => Promise<void>) | undefined;
   /** 时钟（毫秒）; 缺省取 cSync 的 `now`, 再退回 `Date.now`。 */
   readonly now?: (() => number) | undefined;
+  /** 拉起后等上报的上限（毫秒; 缺省 30000）。 */
+  readonly spawnWaitMs?: number | undefined;
+  /** 拉起后等上报的轮询间隔（毫秒; 缺省 200）。 */
+  readonly spawnIntervalMs?: number | undefined;
 }
 
 /** 组名归一: 去空白后为空即非法。 */
@@ -306,27 +310,115 @@ export class CGroupService {
     return viewOf(this.#store.create(name, refs, this.now()));
   }
 
-  /** `add-member`: 解析成员并校验在线后加入组。 */
+  /** `add-member`: 解析成员并校验在线后加入组（`spawn: true` 时先拉起）。 */
   async addMember(
     input: MemberInput,
   ): Promise<{ group: GroupView; member: MemberView }> {
     const group = this.#store.require(groupNameOf(input.group));
     assertOpen(group, "add-member");
-    const resolved = await this.resolve(input.member, group);
-    if (group.members.has(resolved.sessionId)) {
+    // 解析不到（还没拉起、别名尚不存在）时，带 spawn 的调用不算错：转拉起路径
+    let resolved: ResolvedMember | undefined;
+    try {
+      resolved = await this.resolve(input.member, group);
+    } catch (error) {
+      if (input.spawn !== true) throw error;
+    }
+    if (resolved !== undefined && group.members.has(resolved.sessionId)) {
       throw new GroupError(
         "conflict",
         `成员 ${describe(resolved)} 已在组「${group.name}」中`,
       );
     }
-    if (!resolved.online) {
+    if (resolved !== undefined && resolved.online) {
+      const member = addMember(group, toRef(resolved), this.now());
+      return { group: viewOf(group), member: memberViewOf(member) };
+    }
+    // 拉起即入组：成员不在线（或尚未存在）时经 cSpawn 拉起，等它经 cSync 上报后再入组
+    if (input.spawn !== true) {
+      const offline = resolved ?? { sessionId: input.member, online: false };
       throw new GroupError(
         "offline",
-        `成员 ${describe(resolved)} 不在线, 不能加入组「${group.name}」; 等它登记后再加, 或由 cSpawn 拉起`,
+        `成员 ${describe(offline)} 不在线, 不能加入组「${group.name}」; 等它登记后再加, 或由 cSpawn 拉起（add-member 带 spawn: true）`,
       );
     }
-    const member = addMember(group, toRef(resolved), this.now());
+    const spawned = await this.#spawnAndWait(input);
+    const member = addMember(group, toRef(spawned), this.now());
     return { group: viewOf(group), member: memberViewOf(member) };
+  }
+
+  /**
+   * 拉起一个常驻会话并等它上报（`add-member` 的 `spawn: true` 分支）。
+   *
+   * 先记下别名表基线，再调 `cSpawn.spawn`，然后按 `spawnIntervalMs` 轮询 `cSync.aliasList`，
+   * 取基线之外新出现的会话 id；`spawnWaitMs` 内等不到即回 `unavailable`（写明 tab 已开）。
+   * 任何一步缺面都回明确错误，不静默退化。
+   */
+  async #spawnAndWait(input: MemberInput): Promise<ResolvedMember> {
+    const spawn = this.#deps.getSpawn();
+    if (spawn === undefined || typeof spawn.spawn !== "function") {
+      throw new GroupError(
+        "unavailable",
+        "cSpawn 服务面不可用, 无法拉起成员（改为先手动拉起再 add-member）",
+      );
+    }
+    const sync = this.#deps.getSync();
+    if (sync === undefined || typeof sync.aliasList !== "function") {
+      throw new GroupError(
+        "unavailable",
+        "cSync 服务面不可用, 拉起后无法判定就绪（成员靠 cSync 别名表上报）",
+      );
+    }
+    const baseline = new Set(
+      aliasEntriesOf(await safeCall(() => sync.aliasList())).map(
+        (entry) => entry.sessionId,
+      ),
+    );
+    let tabId: string | undefined;
+    try {
+      const receipt = await spawn.spawn({
+        ...(input.model === undefined ? {} : { model: input.model }),
+        ...(input.permission === undefined
+          ? {}
+          : { permission: input.permission }),
+        ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+        ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
+      });
+      tabId = tabIdOf(receipt);
+    } catch (error) {
+      throw new GroupError(
+        "unavailable",
+        `拉起成员失败：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    const deadline = this.now() + this.#spawnWaitMs();
+    while (true) {
+      const entries = aliasEntriesOf(await safeCall(() => sync.aliasList()));
+      const fresh = entries.find((entry) => !baseline.has(entry.sessionId));
+      if (fresh !== undefined) {
+        return {
+          sessionId: fresh.sessionId,
+          ...(fresh.alias === undefined ? {} : { alias: fresh.alias }),
+          online: true,
+        };
+      }
+      if (this.now() >= deadline) {
+        throw new GroupError(
+          "unavailable",
+          `已拉起${tabId === undefined ? "" : `（tab ${tabId}）`}但没等到它上报, 成员未入组; 稍后用 add-member 再加`,
+        );
+      }
+      await this.#sleep(this.#spawnIntervalMs());
+    }
+  }
+
+  /** 拉起等待上限（毫秒）。 */
+  #spawnWaitMs(): number {
+    return this.#deps.spawnWaitMs ?? 30000;
+  }
+
+  /** 拉起等待的轮询间隔（毫秒）。 */
+  #spawnIntervalMs(): number {
+    return this.#deps.spawnIntervalMs ?? 200;
   }
 
   /** `remove-member`: 解析成员后移除（一并摘掉它的连接, 记录保留）。 */
@@ -712,4 +804,45 @@ function normalizeWaitMs(value: number | undefined): number | undefined {
   if (!Number.isFinite(value)) return undefined;
   const rounded = Math.round(value);
   return Number.isInteger(rounded) && rounded > 0 ? rounded : undefined;
+}
+
+/** 别名表条目（`cSync.aliasList` 回执里的形状子集）。 */
+interface AliasEntryLike {
+  readonly sessionId: string;
+  readonly alias?: string | undefined;
+}
+
+/** 别名表回执归一（非数组 / 条目形状不符一律跳过）。 */
+function aliasEntriesOf(raw: unknown): AliasEntryLike[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AliasEntryLike[] = [];
+  for (const entry of raw) {
+    if (entry === null || typeof entry !== "object") continue;
+    const record = entry as { sessionId?: unknown; alias?: unknown };
+    if (typeof record.sessionId !== "string" || record.sessionId === "")
+      continue;
+    out.push({
+      sessionId: record.sessionId,
+      ...(typeof record.alias === "string" && record.alias !== ""
+        ? { alias: record.alias }
+        : {}),
+    });
+  }
+  return out;
+}
+
+/** 拉起回执里的 tab id（形状不符回 undefined）。 */
+function tabIdOf(raw: unknown): string | undefined {
+  if (raw === null || typeof raw !== "object") return undefined;
+  const tabId = (raw as { tabId?: unknown }).tabId;
+  return typeof tabId === "string" && tabId !== "" ? tabId : undefined;
+}
+
+/** 受保护调用：抛错一律回 `undefined`（拉起/等待路径的读取用）。 */
+async function safeCall(run: () => unknown): Promise<unknown> {
+  try {
+    return await Promise.resolve(run());
+  } catch {
+    return undefined;
+  }
 }

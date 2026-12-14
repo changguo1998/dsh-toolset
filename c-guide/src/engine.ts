@@ -59,6 +59,7 @@ export class GuideEngine implements CGuide {
       cascade,
       (node, event, args) => this.#handle(node, event, args),
       warn,
+      ctx,
     );
     // 缺面只告警一次, 服务面照常挂出(PLAN.md 第 5 节第 1 与第 2 条)
     if (cascade === undefined) {

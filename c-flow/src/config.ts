@@ -42,6 +42,24 @@ function positiveInt(
   return fallback;
 }
 
+/** 非负整数归一（0 合法）: 非数、负值或非有限一律回退缺省。 */
+function nonNegativeInt(
+  value: unknown,
+  fallback: number,
+  warner: Warner,
+  key: string,
+): number {
+  if (value === undefined) return fallback;
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return Math.floor(value);
+  }
+  warner.warnOnce(
+    `bad-${key}`,
+    `${key} 配置不合法（收到 ${String(value)}），已按缺省 ${fallback} 处理`,
+  );
+  return fallback;
+}
+
 /** 归一配置: 非法值回退缺省, 不抛错。 */
 export function resolveConfig(
   config?: FlowConfig,
@@ -89,10 +107,32 @@ export function resolveConfig(
       );
     }
   }
+  // 只读阶段放行的只读命令名白名单：非字符串或空串一律跳过；形状不对告警一次
+  const rawAllow = config?.readonlyShellAllow;
+  const readonlyShellAllow: string[] = [];
+  if (rawAllow !== undefined) {
+    if (Array.isArray(rawAllow)) {
+      for (const name of rawAllow) {
+        if (typeof name === "string" && name.trim() !== "") {
+          readonlyShellAllow.push(name.trim());
+        }
+      }
+    } else {
+      sink.warnOnce(
+        "bad-readonlyShellAllow",
+        `readonlyShellAllow 配置不合法（收到 ${String(rawAllow)}），已按不启用白名单处理`,
+      );
+    }
+  }
+  const stagesKeep = nonNegativeInt(config?.stagesKeep, 0, sink, "stagesKeep");
+  const logsKeep = nonNegativeInt(config?.logsKeep, 0, sink, "logsKeep");
   return {
     maxRetries,
     commandTimeoutMs,
     pushMessage,
     subagentProvider,
+    readonlyShellAllow,
+    stagesKeep,
+    logsKeep,
   };
 }

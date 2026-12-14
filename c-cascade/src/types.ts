@@ -45,6 +45,12 @@ export type CascadeCallback = CascadeNotifyCallback | CascadeHookCallback;
 export interface SubscribeOptions {
   /** 仅 hook 生效：置前注册（对应宿主 `prepend`）。 */
   prepend?: boolean;
+  /**
+   * 调用方 ctx（可选）：给了且它带 `effect` 时，本包把注销挂到该 ctx 上 ——
+   * 插件卸载即自动撤销订阅（`IMPLEMENTATION.md` 5.5 第 4 条「订阅随调用方 ctx 释放」）。
+   * 不给仍返回注销函数（向后兼容）。
+   */
+  ctx?: unknown;
 }
 
 /** 服务面；语义见 `docs/new-generation/IMPLEMENTATION.md` 5.5 与 PLAN.md。 */

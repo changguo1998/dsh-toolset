@@ -65,7 +65,10 @@ export interface CommandSpecLike {
 
 /** `cCommand` 服务面的消费侧结构类型。 */
 export interface CommandFaceLike {
-  register(spec: CommandSpecLike): () => void;
+  register(
+    spec: CommandSpecLike,
+    options?: { readonly ctx?: unknown },
+  ): () => void;
 }
 
 /** 单行呈现的正文预览长度。 */
@@ -292,7 +295,9 @@ export function registerMemoryCommand(input: RegisterCommandInput): () => void {
   }
   let dispose: (() => void) | undefined;
   try {
-    dispose = face.register(buildMemoryCommand(input.memory));
+    dispose = face.register(buildMemoryCommand(input.memory), {
+      ctx: input.ctx,
+    });
   } catch (error) {
     warn(
       "command-register",

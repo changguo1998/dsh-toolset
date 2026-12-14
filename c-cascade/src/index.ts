@@ -32,6 +32,33 @@ export type {
 /** bundle 条目 id（与 cordis.patch.yml / profile 层一致）。 */
 export const name = "c-cascade";
 
+/**
+ * 把注销函数挂到调用方 ctx 上（`ctx.effect` 语义：`effect(() => disposer)`）。
+ *
+ * 调用方没给 ctx、或 ctx 没有 `effect` 时不做；`effect` 抛错只告警一次，
+ * 注销函数仍照常返回给调用方（双路径幂等）。
+ */
+function bindToCallerCtx(
+  caller: unknown,
+  dispose: () => void,
+  warnOnce: (message: string) => void,
+): void {
+  if (caller === null || caller === undefined) return;
+  if (typeof caller !== "object" && typeof caller !== "function") return;
+  const effect = (caller as { effect?: unknown }).effect;
+  if (typeof effect !== "function") return;
+  try {
+    (effect as (execute: () => () => void) => unknown).call(
+      caller,
+      () => dispose,
+    );
+  } catch (error) {
+    warnOnce(
+      `调用方 ctx.effect 挂载失败（${String(error)}）：注销函数仍需调用方自行调用`,
+    );
+  }
+}
+
 /** 服务面挂载声明：其他包经 `ctx.get("cCascade")` 取用。 */
 export const provide = ["cCascade"];
 
@@ -83,10 +110,15 @@ class CascadeService implements CCascade {
     }
     const registration = this.registry.add(spec.event, prepend, callback);
     this.ensureListener(spec, prepend);
-    return () => {
+    const dispose = (): void => {
       if (!this.registry.remove(registration)) return;
       this.releaseListener(spec, prepend);
     };
+    // 可选：把注销挂到调用方 ctx（「订阅随调用方 ctx 释放」；不给 ctx 时行为不变）
+    bindToCallerCtx(options?.ctx, dispose, (message) =>
+      this.warnOnce("effect:ctx", message),
+    );
+    return dispose;
   }
 
   /** 服务实例销毁：摘除全部宿主监听并清空订阅表。 */

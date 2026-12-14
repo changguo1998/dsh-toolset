@@ -85,7 +85,10 @@ export interface FlowCommandSpec {
 /** `cCommand` 的结构面（只取 `register`; 与 `CCommand` 结构兼容）。 */
 export interface CommandFace {
   /** 登记一条命令声明。 */
-  register(spec: FlowCommandSpec): unknown;
+  register(
+    spec: FlowCommandSpec,
+    options?: { readonly ctx?: unknown },
+  ): unknown;
 }
 
 /** 五个命令背后的服务动作（由入口装配实现, 便于用例替换）。 */
@@ -391,7 +394,7 @@ export function registerFlowCommands(
   const disposers: Array<() => void> = [];
   try {
     for (const spec of buildCommandSpecs(api)) {
-      disposers.push(asDisposer(registrar.register(spec)));
+      disposers.push(asDisposer(registrar.register(spec, { ctx })));
     }
   } catch (error) {
     for (const dispose of disposers.splice(0)) dispose();

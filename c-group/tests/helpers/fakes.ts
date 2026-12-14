@@ -73,13 +73,21 @@ export class FakeSync implements SyncLike {
   }
 }
 
-/** 假 cSpawn: 批次 6 只探测可用性, 拉起不落地。 */
+/** 假 cSpawn: 记拉起调用, 回执带 tab id; `onSpawn` 可模拟拉起后上报 alias。 */
 export class FakeSpawn implements SpawnLike {
   readonly calls: unknown[] = [];
+  /** 拉起后要回执的 tab id。 */
+  tabId = "tab-1";
+  /** 拉起失败开关。 */
+  fail = false;
+  /** 拉起成功后的回调（模拟被拉起会话经 cSync 上报）。 */
+  onSpawn: ((options: unknown) => void) | undefined;
 
   async spawn(options?: unknown): Promise<unknown> {
     this.calls.push(options);
-    return { ok: true };
+    if (this.fail) throw new Error("c-spawn: 通道不可用（用例造）");
+    this.onSpawn?.(options);
+    return { tabId: this.tabId };
   }
 }
 

@@ -130,6 +130,7 @@ interface CascadeFace {
     event: "turn/end",
     kind: "notify",
     callback: (...args: unknown[]) => void,
+    options?: { readonly ctx?: unknown },
   ): unknown;
 }
 
@@ -255,7 +256,10 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
     if (memory === undefined) return undefined;
     if (memory !== cachedMemory) {
       cachedMemory = memory;
-      cachedStore = createStore(memory as Parameters<typeof createStore>[0]);
+      cachedStore = createStore(memory as Parameters<typeof createStore>[0], {
+        stagesKeep: resolved.stagesKeep,
+        logsKeep: resolved.logsKeep,
+      });
     }
     return cachedStore;
   };
@@ -915,10 +919,15 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
     try {
       disposers.push(
         asDisposer(
-          cascade.subscribe("turn/end", "notify", (...args: unknown[]) => {
-            noteSession(sessionIdOf(args));
-            engine.onTurnEnd(args);
-          }),
+          cascade.subscribe(
+            "turn/end",
+            "notify",
+            (...args: unknown[]) => {
+              noteSession(sessionIdOf(args));
+              engine.onTurnEnd(args);
+            },
+            { ctx },
+          ),
         ),
       );
     } catch (error) {
@@ -950,6 +959,7 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
         }
       },
       warner,
+      readonlyShellAllow: resolved.readonlyShellAllow,
     }),
   );
 

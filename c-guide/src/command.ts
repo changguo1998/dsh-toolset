@@ -48,7 +48,10 @@ export interface CommandSpecLike {
 
 /** `cCommand` 服务面的消费侧结构类型。 */
 export interface CommandFaceLike {
-  register(spec: CommandSpecLike): () => void;
+  register(
+    spec: CommandSpecLike,
+    options?: { readonly ctx?: unknown },
+  ): () => void;
 }
 
 /** 正文预览长度。 */
@@ -119,7 +122,7 @@ export function registerGuideCommand(
     ],
   };
   try {
-    const stop = command.register(spec);
+    const stop = command.register(spec, { ctx: options.ctx });
     let disposed = false;
     return () => {
       if (disposed) return;

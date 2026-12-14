@@ -179,11 +179,12 @@ export function apply(ctx: unknown, config?: PushConfig): () => void {
     );
   } else {
     try {
-      disposers.push(subscribeActiveFlag(cascade, { state, warner }));
+      disposers.push(subscribeActiveFlag(cascade, { state, warner, ctx }));
       disposers.push(
         subscribeTurnEnd(cascade, {
           state,
           warner,
+          ctx,
           runCycle: (trigger) => Promise.resolve(cycle(trigger)),
         }),
       );

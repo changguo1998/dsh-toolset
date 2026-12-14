@@ -8,7 +8,7 @@
 
 import { readFileSync } from "node:fs";
 
-import { commandlineStructure } from "./commandline.ts";
+import { commandlineWithFallback } from "./commandline-tree.ts";
 import { ParseCache, fileStamp } from "./cache.ts";
 import { detectLanguageFromInput, normalizeLanguage } from "./detect.ts";
 import { createParser, type ParseLanguage } from "./loader.ts";
@@ -108,6 +108,8 @@ export interface CommandlineStructureResult {
   commands: readonly CommandPosition[];
   truncated?: boolean;
   reason?: string;
+  /** 失败或降级时的下一步提示（解析不出时给「可用模型解析」）。 */
+  hint?: string;
 }
 
 /** `structure` 的返回：按 `kind` 判别。 */
@@ -410,17 +412,40 @@ class CParseService implements CParse {
           reason: resolved.reason,
         };
       }
-      const parsed = commandlineStructure(resolved.text);
+      // 结构后端优先走 tree-sitter 的 bash 语法树；拿不到语法或树里没有命令位时回落词法版
+      const parsed = commandlineWithFallback(resolved.text, () => {
+        const loaded = createParser("shell");
+        return loaded.ok
+          ? { ok: true as const, parser: loaded.parser }
+          : { ok: false as const, reason: loaded.reason };
+      });
       const limit = MAX_STRUCTURE_NODES;
       const truncated =
-        parsed.truncated === true || parsed.words.length > limit;
+        parsed.result.truncated === true || parsed.result.words.length > limit;
+      if (parsed.result.commands.length === 0 && resolved.text.trim() !== "") {
+        return {
+          language: detected === "unknown" ? "shell" : detected,
+          kind: "commandline",
+          nodes: [],
+          commands: [],
+          reason: "empty-structure",
+          hint: "解析不出命令行结构，可用模型解析",
+        };
+      }
       return {
         // 词法只有一处归属（shell 方言），识别不出时按 shell 报，便于消费方判断能力
         language: detected === "unknown" ? "shell" : detected,
         kind: "commandline",
-        nodes: truncated ? parsed.words.slice(0, limit) : parsed.words,
-        commands: parsed.commands,
+        nodes: truncated
+          ? parsed.result.words.slice(0, limit)
+          : parsed.result.words,
+        commands: parsed.result.commands,
         ...(truncated ? { truncated: true } : {}),
+        ...(parsed.backend === "lexer"
+          ? {
+              hint: "tree-sitter bash 语法不可用，已按词法版解析（结构可能不完整）",
+            }
+          : {}),
       };
     }
     const context = buildContext(resolved, detected);
