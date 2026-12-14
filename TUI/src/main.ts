@@ -80,15 +80,38 @@ interface AgentsFace {
  *
  * 真实方法名是 `listSessions(): Promise<SessionRecord[]>`（`@deepseek-ai/dsh-session-query`），
  * 每条记录是 `{ header, live, persisted }`，会话 id 在 `header.id`、启动目录在 `header.cwd`；
- * 回执按宿主保证的「newest-first」顺序给。读不到就新建会话。
+ * 回执按宿主保证的「newest-first」顺序给（创建时间序，非编辑时间序，见 `lastEventTime`）。
  */
 interface SessionQueryFace {
   listSessions?(): Promise<readonly SessionRecordFace[]>;
+  /** 轻量逐事件记录（编辑时间取末条 `time`；缺失回退 `createdAt`）。 */
+  listEvents?(sessionId: string): Promise<readonly unknown[]>;
 }
 
 /** 会话记录（宿主 `SessionRecord` 的结构面：只取本包用到的字段）。 */
 interface SessionRecordFace {
-  header?: { id?: unknown; cwd?: unknown } | undefined;
+  header?: { id?: unknown; cwd?: unknown; createdAt?: unknown } | undefined;
+  /** 该会话当前是否活在 `ctx.sessions` 里：活着的会话不能 resume（别处正占着）。 */
+  live?: unknown;
+  /** 该会话是否已被持久化后端登记：未登记的会话重启后无从恢复。 */
+  persisted?: unknown;
+}
+
+/**
+ * `ctx.cPath` 的结构面（`-c` 的回落列举用）。
+ *
+ * `sessionQuery` 始终未挂载或读不出记录时改读会话目录：`cPath.listSessions({ cwd })`
+ * 只读磁盘、按目录 mtime 倒序（2026-12-14 真机复现后的回落路径）。
+ */
+interface CPathFace {
+  listSessions?(options?: {
+    readonly cwd?: string | undefined;
+  }): Promise<readonly SessionDirEntryFace[]>;
+}
+
+/** 一个会话目录条目（`cPath.listSessions` 的回执）。 */
+interface SessionDirEntryFace {
+  sessionId?: unknown;
 }
 
 /** 会话句柄（`agents.create` / `agents.resume` 的返回）。 */
@@ -229,7 +252,7 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     } else {
       warnOnce(
         "continue-unavailable",
-        "-c / --continue：拿不到最近会话（sessionQuery.listSessions 不可用或无记录），改为新建会话",
+        "-c / --continue：拿不到最近会话（sessionQuery 与 cPath 会话目录都不可用或无记录），改为新建会话",
       );
     }
   }
@@ -434,6 +457,37 @@ const AGENT_FACTORY_WAIT_MS = 3000;
 const AGENT_FACTORY_POLL_MS = 50;
 
 /**
+ * `-c` 决策前等待宿主服务的上限（ms）与轮询步进。
+ *
+ * 服务随插件树**并发装载**：本包 `inject` 只含 `agents` 等四项，`sessionQuery` / `cPath`
+ * 可能在 apply 入口尚未挂载。早读拿不到 provider 会把「本可恢复」误判成「无记录」并静默
+ * 新建会话（旧代 TUI#19 同款缺陷，根因与修法见 `docs/archived/2026-12-14-tui-continue-dir-fallback.md`）。
+ */
+const CONTINUE_SERVICE_WAIT_MS = 3000;
+const CONTINUE_SERVICE_POLL_MS = 50;
+/** 编辑时间探测的并发上限（只对同目录候选做，数量通常个位数）。 */
+const CONTINUE_PROBE_CONCURRENCY = 8;
+
+/**
+ * 有界等待宿主服务挂载：`read()` 读到即返回；超时仍读不到 → undefined。
+ *
+ * 只跨过「并发装载窗口」，不阻断启动：始终未挂载时调用方按缺面降级。
+ */
+export async function waitForHostService<T>(
+  read: () => T | undefined,
+  timeoutMs: number,
+  stepMs = CONTINUE_SERVICE_POLL_MS,
+): Promise<T | undefined> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const service = read();
+    if (service !== undefined) return service;
+    if (Date.now() >= deadline) return undefined;
+    await new Promise((resolve) => setTimeout(resolve, stepMs));
+  }
+}
+
+/**
  * 等宿主 agent 工厂就绪后再建/恢复会话。
  *
  * 宿主 `agents.create` 在工厂未注册时抛 `no agent factory registered`，而插件与
@@ -485,33 +539,174 @@ async function resumeSession(
 }
 
 /**
- * `-c` / `--continue`：取最近一条会话 id。
+ * `-c` / `--continue`：取「当前目录下最近退出的会话」id。
  *
- * 宿主 `sessionQuery.listSessions()` 已按「newest-first」排序，故取第一条；同目录（当前 cwd）
- * 会话优先——跨项目继续上一个会话没有意义（与 `/continue` 面板路径同口径）。
- * 服务缺失 / 形状不符 / 抛错都回 undefined（调用方回落新建会话并告警一次）。
+ * 口径照旧代 `pickRecentSession`（旧代 TUI#19，根因与修法见本仓追踪文档）：
+ * 同 cwd + 已持久化 + 非活跃 + 编辑时间最新。跨项目继续没有意义，故不做全局回落。
+ * 两个来源都随插件树并发装载（本包 `inject` 只含 agents 等四项），故先有界等待服务就绪；
+ * 都读不到 → undefined（调用方回落新建会话并告警一次）。
  */
 async function recentSessionId(
   ctx: unknown,
   cwd: string,
 ): Promise<string | undefined> {
-  const query = readService<SessionQueryFace>(ctx, "sessionQuery");
-  if (query === undefined || typeof query.listSessions !== "function") {
-    return undefined;
+  const deadline = Date.now() + CONTINUE_SERVICE_WAIT_MS;
+  const query = await waitForHostService(
+    () => readableSessionQuery(ctx),
+    CONTINUE_SERVICE_WAIT_MS,
+  );
+  if (query !== undefined) {
+    const fromQuery = await recentSessionIdFromQuery(query, cwd);
+    if (fromQuery !== undefined) return fromQuery;
   }
+  // 回落会话目录：sessionQuery 始终未挂载 / 后端读不出记录时的唯一来源
+  const paths = await waitForHostService(
+    () => readableCPath(ctx),
+    Math.max(0, deadline - Date.now()),
+  );
+  return paths === undefined
+    ? undefined
+    : await recentSessionIdFromDir(paths, cwd);
+}
+
+/** `sessionQuery` 可用面（缺服务或方法形状不符 → undefined）。 */
+function readableSessionQuery(ctx: unknown): SessionQueryFace | undefined {
+  const service = readService<SessionQueryFace>(ctx, "sessionQuery");
+  return typeof service?.listSessions === "function" ? service : undefined;
+}
+
+/** `cPath` 可用面（缺服务或方法形状不符 → undefined）。 */
+function readableCPath(ctx: unknown): CPathFace | undefined {
+  const service = readService<CPathFace>(ctx, "cPath");
+  return typeof service?.listSessions === "function" ? service : undefined;
+}
+
+/**
+ * 第一条路：宿主 `sessionQuery.listSessions()` 里挑「最近退出」的一条。
+ *
+ * 过滤三条：同 cwd（跨项目继续无意义）、已持久化（否则重启后无从恢复）、非活跃
+ * （活着的会话被别的窗口占着，resume 会失败）；排序按编辑时间（末条事件 `time`，
+ * 缺失回退 `createdAt`）从晚到早。
+ */
+async function recentSessionIdFromQuery(
+  query: SessionQueryFace,
+  cwd: string,
+): Promise<string | undefined> {
   let records: readonly SessionRecordFace[];
   try {
-    records = await query.listSessions();
+    records = (await query.listSessions?.()) ?? [];
   } catch {
     return undefined;
   }
   if (!Array.isArray(records)) return undefined;
-  const usable = records.filter(
-    (record): record is { header: { id: string; cwd?: unknown } } =>
-      typeof record?.header?.id === "string" && record.header.id !== "",
+  const candidates: ContinueCandidate[] = [];
+  for (const record of records) {
+    const id = record?.header?.id;
+    if (typeof id !== "string" || id === "") continue;
+    if (record.header?.cwd !== cwd) continue;
+    if (record.persisted !== true) continue;
+    if (record.live === true) continue;
+    const createdAt = finiteNumber(record.header?.createdAt);
+    candidates.push({ id, createdAt, updatedAt: createdAt });
+  }
+  if (candidates.length === 0) return undefined;
+  const times = await mapLimit(candidates, CONTINUE_PROBE_CONCURRENCY, (item) =>
+    lastEventTime(query, item.id),
   );
-  const sameCwd = usable.find((record) => record.header.cwd === cwd);
-  return (sameCwd ?? usable[0])?.header.id;
+  for (let index = 0; index < candidates.length; index++) {
+    const time = times[index];
+    const candidate = candidates[index];
+    if (candidate !== undefined && time !== undefined)
+      candidate.updatedAt = time;
+  }
+  candidates.sort(byUpdatedDesc);
+  return candidates[0]?.id;
+}
+
+/**
+ * 第二条路：`cPath.listSessions({ cwd })` 读会话目录（按目录 mtime 倒序）。
+ *
+ * 目录面判不出「活跃 / 已持久化」，故只取第一条；`cPath` 读不出内容时回 `undefined`。
+ */
+async function recentSessionIdFromDir(
+  paths: CPathFace,
+  cwd: string,
+): Promise<string | undefined> {
+  let entries: readonly SessionDirEntryFace[];
+  try {
+    entries = (await paths.listSessions?.({ cwd })) ?? [];
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(entries)) return undefined;
+  for (const entry of entries) {
+    const id = entry?.sessionId;
+    if (typeof id !== "string" || id === "") continue;
+    return id;
+  }
+  return undefined;
+}
+
+/** 续接候选（编辑时间用于排序；`createdAt` 兜底）。 */
+interface ContinueCandidate {
+  id: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** 编辑时间降序、并列创建时间降序、id 兜底（同旧代 `byUpdatedDesc`）。 */
+function byUpdatedDesc(a: ContinueCandidate, b: ContinueCandidate): number {
+  return (
+    b.updatedAt - a.updatedAt ||
+    b.createdAt - a.createdAt ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+/** 会话编辑时间：`listEvents` 末条事件 `time`；无事件 / 读取失败 / 缺面 → undefined。 */
+async function lastEventTime(
+  query: SessionQueryFace,
+  id: string,
+): Promise<number | undefined> {
+  if (typeof query.listEvents !== "function") return undefined;
+  try {
+    const events = await query.listEvents(id);
+    if (!Array.isArray(events)) return undefined;
+    let last: number | undefined;
+    for (const event of events) {
+      const time = (event as { time?: unknown } | null | undefined)?.time;
+      if (typeof time === "number" && Number.isFinite(time)) last = time;
+    }
+    return last;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 有界并发映射：上百份会话日志顺序读会拖慢启动，探测编辑时间按 8 路并发。 */
+async function mapLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let cursor = 0;
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const index = cursor++;
+      const item = items[index];
+      if (item === undefined) return;
+      out[index] = await fn(item);
+    }
+  };
+  const workers = Math.min(limit, items.length);
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+  return out;
+}
+
+/** 有限数取值：非法 / 缺失一律 0（排序兜底，不影响判据）。 */
+function finiteNumber(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
 /** 新会话 id 后缀（不引入额外依赖：时间戳 + 随机串足够唯一）。 */
