@@ -74,3 +74,6 @@
 | 55 | c-flow：阶段记录与变更日志的归档或清理 | 同上 | 配置增 `stagesKeep` / `logsKeep`（0 = 不清理）；`archiveOverflow` 把超额最早条目搬 P 级 `c-flow-archive`，失败不阻塞 |
 | 56 | 文档回写：`coagent` 的 `list` 读本进程登记 | 同上 | `PACKAGES.md` 第 7 节与 `IMPLEMENTATION.md` 5.7 改为「list 只列本进程拉起的常驻会话，跨进程寻址经 cSync 别名表」 |
 | 57 | 文档回写：`cFlow.select` 的口径是「按类型列模式」 | 同上 | `PACKAGES.md` 第 15 节、`IMPLEMENTATION.md` 5.15 第 7 条与 `select` 接口行改为「唯一候选选定、多候选回清单」，模式切换由 `switch` + 待用模式承担 |
+| 58 | TUI：`/task` 面板只列未完成节点，整树完成后面板为空 | `c7e11bb5`（追踪文档 `docs/archived/2026-12-14-tui-task-panel-tree.md`） | 数据源改 `status.tree` 整树先序，已完成节点也列出；行形如「缩进 + 一个状态符号 + 节点短名 + 目标」（`●` 进行中 / `•` 待办 / `✓` 完成 / `✗` 失败与阻塞）；行不给 status 与 detail，避免符号与状态词重复。真机确认版式与去掉 done 后缀 |
+| 59 | TUI：切换会话时也清理空会话 | `1f01399e`（追踪文档同上第 5 节） | 时机从「启动 / 退出」扩为「启动 / 切换 / 退出」；判空改由 `listSessionRecords` 产出（原先读宿主原始 `listSessions` 拿不到 `isEmpty`，清单恒为空）；切换/新建完成后（旧句柄已释放）再清一次，避免刚丢掉的会话仍算 live |
+| 60 | TUI：状态列 Jobs 块改用 bash 工具参数里的 `description` 作展示标签 | `efd7b9af`（追踪文档 `docs/archived/2026-12-14-tui-jobs-description.md`） | 宿主 `JobView` 无 description，改从 `tool/call` 参数记「命令原文 → description」映射（上限 200 条、切会话清空）；状态列 Jobs 块与 `/jobs` 面板同字段，命中即显示 description。真机确认：后台 bash 作业显示「后台长任务：等 40 秒」 |
