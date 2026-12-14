@@ -120,9 +120,9 @@ test("/task：打开拉取任务树、移动、翻页、主操作详情", async 
   assert.equal(panel?.rows.length, 2);
   assert.equal(panel?.index, 0);
   assert.equal(panel?.loading, undefined);
-  // 行文本：当前节点带 ▶ 前缀，副文本为节点状态
-  assert.match(panel?.rows[0]?.title ?? "", /▶ root\/a1/);
-  assert.equal(panel?.rows[0]?.detail, "running");
+  // 行文本：缩进 + 一个状态符号 + 节点短名 + 目标，副文本为节点状态
+  assert.equal(panel?.rows[0]?.title, "● a1  子目标");
+  assert.equal(panel?.rows[0]?.detail, undefined, "状态词不再重复写进副文本");
 
   press("down");
   assert.equal(app.state.commandPanel?.index, 1);

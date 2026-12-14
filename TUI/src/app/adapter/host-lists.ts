@@ -129,21 +129,6 @@ function str(value: unknown): string | undefined {
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
-/** c-flow 节点状态 → 面板状态符号语义（未知状态不画符号）。 */
-function flowRowStatus(status: string | undefined): string | undefined {
-  switch (status) {
-    case "running":
-      return "running";
-    case "failed":
-    case "blocked":
-      return "failed";
-    case "done":
-      return "done";
-    default:
-      return undefined;
-  }
-}
-
 // ── 任务树（cFlow.status） ──────────────────────────────────
 
 /** `cFlow.status()` 回执的结构面（只读本面板用到的字段）。 */
@@ -195,13 +180,18 @@ function flowNodeDetail(
 }
 
 /**
- * 任务树行（只列**未完成**节点，先序 = 推进顺序；当前节点额外带循环状态）。
+ * 任务树行（`tree` 为整树先序，按 id 层级缩进；`tree` 缺省时退回只列未完成节点）。
  *
- * 全部完成时 `pending` 为空 → 返回空行集（面板显示「（无任务）」空态，不是错误）。
+ * 行形如 `  ✓ a4  批1 修复类…`：缩进按层级、随后一个状态符号、再是节点短名（末段）与目标。
+ * 符号口径：`●` 当前进行中 / `•` 待办 / `✓` 完成 / `✗` 失败与阻塞；符号已含状态，行不再给
+ * `status`（面板不补画符号）与 `detail`（不重复写「done」这类状态词），详情在 `payload` 里。
  */
 export function normalizeFlowRows(status: unknown): CommandPanelRow[] {
   const data = faceOf(status) as FlowStatusLike | undefined;
   if (data === undefined) throw new Error("cFlow.status 回执不成形");
+  const tree = Array.isArray(data.tree)
+    ? (data.tree as readonly unknown[])
+    : undefined;
   const pending = Array.isArray(data.pending)
     ? (data.pending as readonly unknown[])
     : [];
@@ -216,8 +206,9 @@ export function normalizeFlowRows(status: unknown): CommandPanelRow[] {
       loopLines.push(`循环：${state}${paused ? "（暂停）" : ""}`);
     if (message !== undefined) loopLines.push(`状态行：${message}`);
   }
+  const source = tree ?? pending;
   const rows: CommandPanelRow[] = [];
-  for (const raw of pending) {
+  for (const raw of source) {
     const node = faceOf(raw) as FlowNodeLike | undefined;
     if (node === undefined) continue;
     const id = str(node.id);
@@ -225,16 +216,38 @@ export function normalizeFlowRows(status: unknown): CommandPanelRow[] {
     const goal = str(node.goal) ?? "（无目标）";
     const status = str(node.status);
     const isCurrent = currentNodeId !== undefined && id === currentNodeId;
+    // 缩进只在整树模式下出现：旧回执的形状保持原样，避免夹具与用例漂移
+    const indent = tree === undefined ? "" : "  ".repeat(depthOfId(id));
     rows.push({
-      title: clip(`${isCurrent ? "▶ " : ""}${id}  ${firstLine(goal)}`),
-      detail: status ?? "",
-      ...(flowRowStatus(status) === undefined
-        ? {}
-        : { status: flowRowStatus(status) as string }),
+      title: clip(
+        `${indent}${flowNodeMark(status, isCurrent)} ${shortIdOf(id)}  ${firstLine(goal)}`,
+      ),
       payload: flowNodeDetail(node, { loop: loopLines, isCurrent }),
     });
   }
   return rows;
+}
+
+/** 节点 id 的层级（`root` 为 0，`root/a1` 为 1，逐段加一）。 */
+function depthOfId(id: string): number {
+  const parts = id.split("/").filter((part) => part !== "");
+  return Math.max(parts.length - 1, 0);
+}
+
+/** 节点短名：取 id 末段（`root/a4` → `a4`，`root` → `root`）。 */
+function shortIdOf(id: string): string {
+  const parts = id.split("/").filter((part) => part !== "");
+  return parts[parts.length - 1] ?? id;
+}
+
+/**
+ * 行首状态符号：当前进行中 `●`，待办 `•`（与状态列同口径的小实心圆点），
+ * 完成 `✓`，失败与阻塞 `✗`；当前节点已成终态时按终态显示，不画 `●`。
+ */
+function flowNodeMark(status: string | undefined, isCurrent: boolean): string {
+  if (status === "done") return "✓";
+  if (status === "failed" || status === "blocked") return "✗";
+  return isCurrent ? "●" : "•";
 }
 
 // ── 守卫（cBoundary + cConstrain + cGuide） ─────────────────

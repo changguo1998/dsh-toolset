@@ -91,6 +91,10 @@ export function statusMark(status: string): {
   }
   // 宿主 dsh-jobs 的终态枚举是 `killed`（view.d.ts）；`cancelled/canceled` 是旧代与共享面板
   // 的写法，一并按已取消处理（灰、不加删除线）。
+  // 任务树待办行（`/task` 面板）：与状态列同口径，用小实心圆点
+  if (status === "pending") {
+    return { symbol: "•", color: undefined };
+  }
   if (status === "killed" || status === "cancelled" || status === "canceled") {
     return { symbol: "○", color: "gray" };
   }
