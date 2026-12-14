@@ -44,7 +44,8 @@ function formatTokens(n: number): string {
   return String(n);
 }
 
-/** state.usage → 状态行 contextLen/cacheHit 段（total<=0 或无用量时 undefined，保留占位） */
+/** state.usage → 状态行 contextLen/cacheHit 段（无用量时 undefined，保留占位）。
+ *  分母 `input + cacheRead` 为 0 时命中率按规划给 `n/a`（`PACKAGES.md` 第 21 节 cache 段口径）。 */
 function usageStatus(u: {
   input: number;
   output: number;
@@ -52,7 +53,7 @@ function usageStatus(u: {
   contextWindow?: number | undefined;
 }): { ctx: string; cache: string } | undefined {
   const total = u.input + u.cacheRead;
-  if (total <= 0) return undefined;
+  if (total <= 0) return { ctx: `ctx ${formatTokens(0)}`, cache: "cache n/a" };
   const pct = Math.round((u.cacheRead / total) * 100);
   // 上下文占用百分比 = total / 模型上下文窗口（窗口未知/未披露时省略，保持仅绝对大小）
   const win = u.contextWindow;

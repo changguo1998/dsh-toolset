@@ -172,6 +172,22 @@ test("ensure：已存在目录也被设为 0700", async () => {
   });
 });
 
+test("ensureDir：任意目录建出 0700、幂等，空路径抛明示例外", async () => {
+  await withRoot(async (root) => {
+    const ctx = fakeCtx(sessionsWith({ s1: { header: { cwd: "/home/x" } } }));
+    apply(ctx, { root });
+    const service = ctx.services.get("cPath") as CPath;
+    const dir = join(root, "external", "memory");
+    assert.equal(await service.ensureDir(dir), dir);
+    assert.equal(existsSync(dir), true);
+    assert.equal(await modeOf(dir), 0o700);
+    // 连跑两次幂等：权限与路径不变
+    assert.equal(await service.ensureDir(dir), dir);
+    assert.equal(await modeOf(dir), 0o700);
+    await assert.rejects(service.ensureDir(""), /目录路径不能为空/);
+  });
+});
+
 test("ensure：_no-cwd 桶可建出且权限 0700", async () => {
   await withRoot(async (root) => {
     const ctx = fakeCtx(sessionsWith({ s1: { header: {} } }));

@@ -75,6 +75,8 @@ export interface StoreSetOptions {
   readonly limit: number;
   /** 现取 cPath 服务面（`ctx.get` 可能随宿主就绪变化，故按次读）。 */
   readonly getCPath: () => CPathLike | undefined;
+  /** 告警一次（缺面 / 降级用）；不传即静默。 */
+  readonly warn?: ((key: string, message: string) => void) | undefined;
 }
 
 /** 等级校验：只接受 G / P / S（失败抛明示例外）。 */
@@ -437,10 +439,37 @@ export class StoreSet {
     const cached = this.#handles.get(key);
     if (cached !== undefined) return cached;
     const path = await this.#pathFor(level, sessionId, create);
-    const db = await openDatabase(path, { level, create });
+    const ensureDir = this.#ensureDirFace(create);
+    const db = await openDatabase(path, {
+      level,
+      create,
+      ...(ensureDir === undefined ? {} : { ensureDir }),
+    });
     if (db === undefined) return undefined;
     this.#handles.set(key, db);
     this.#opened.push({ level, path });
     return db;
+  }
+
+  /**
+   * 建目录入口：取 cPath 的 `ensureDir`（0700、幂等，唯一写盘入口）。
+   *
+   * 旧版 cPath 无该方法时返回 `undefined`，由 `openDatabase` 回落本包 `mkdir` 并告警一次
+   * （`PACKAGES.md` 第 2 节「库路径定位与建目录经 cPath」的兜底）。
+   */
+  #ensureDirFace(
+    create: boolean,
+  ): ((dir: string) => Promise<unknown>) | undefined {
+    if (!create) return undefined;
+    const cPath = this.#options.getCPath();
+    const face = cPath?.ensureDir;
+    if (typeof face !== "function") {
+      this.#options.warn?.(
+        "cpath-ensure-dir",
+        "cPath.ensureDir 不可用，库目录回落到本包 mkdir（cPath 需升级到带 ensureDir 的版本）",
+      );
+      return undefined;
+    }
+    return (dir: string) => face.call(cPath, dir);
   }
 }

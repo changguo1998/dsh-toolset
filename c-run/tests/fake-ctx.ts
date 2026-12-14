@@ -160,6 +160,11 @@ export class FakePath implements CPath {
   async projectCwd(): Promise<string> {
     return this.root;
   }
+
+  async ensureDir(dir: string): Promise<string> {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return dir;
+  }
 }
 
 /** 假 ctx 的可选面开关(缺省全部可用)。 */

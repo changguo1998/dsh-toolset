@@ -33,12 +33,14 @@ export const SESSION_DB_FILE = "session.db";
 
 /**
  * cPath 服务面的消费侧结构类型（`ctx.get("cPath")`）。
- * 三条方法都是 `Promise<string>`；`projectCwd` 在会话无 `header.cwd` 时抛明示例外。
+ * 四条方法都是 `Promise<string>`；`projectCwd` 在会话无 `header.cwd` 时抛明示例外。
+ * `ensureDir` 是可选面：旧版 cPath 没有它时，建目录回落到本包 `mkdir`（告警一次）。
  */
 export interface CPathLike {
   resolve(sessionId: string): Promise<string>;
   ensure(sessionId: string): Promise<string>;
   projectCwd(sessionId: string): Promise<string>;
+  ensureDir?: ((dir: string) => Promise<string>) | undefined;
 }
 
 /** 三库路径。 */

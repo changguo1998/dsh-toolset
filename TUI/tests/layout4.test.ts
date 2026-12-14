@@ -1986,13 +1986,10 @@ test("renderStatusLine: token 缩写 k/M（12.4k / 1.5M），零总量回占位"
     output: 0,
     cacheRead: 0,
   });
-  assert.ok(
-    zero
-      .map((l) => rowAnsi(l))
-      .join("\n")
-      .includes("—"),
-    "总量为 0 回占位",
-  );
+  const zeroText = zero.map((l) => rowAnsi(l)).join("\n");
+  // 分母为 0 时命中率给 `n/a`（规划口径），不再回占位
+  assert.ok(zeroText.includes("cache n/a"), "总量为 0 命中率给 n/a");
+  assert.ok(zeroText.includes("ctx 0"), "总量为 0 上下文为 0");
 });
 
 test("buildFrame: 工具调用/结果行（*/+/x，失败着红）", () => {

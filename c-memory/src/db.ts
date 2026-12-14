@@ -52,6 +52,11 @@ export interface OpenDatabaseOptions {
   readonly level: MemoryLevel;
   /** 是否允许建库（写路径 true，读 / 删路径 false：读不该在磁盘上留新文件）。 */
   readonly create: boolean;
+  /**
+   * 建目录入口：传了就走它（`cPath.ensureDir`，0700 幂等），不传才在本包 `mkdir`。
+   * 落地「库路径定位与建目录经 cPath」（`PACKAGES.md` 第 2 节）。
+   */
+  readonly ensureDir?: ((dir: string) => Promise<unknown>) | undefined;
 }
 
 /** 仅创建缺失的库文件，权限 0600；已存在则保留内容。 */
@@ -103,7 +108,12 @@ export async function openDatabase(
   const { level, create } = options;
   if (!create && !existsSync(path)) return undefined;
   if (create) {
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    const dir = dirname(path);
+    if (options.ensureDir === undefined) {
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+    } else {
+      await options.ensureDir(dir);
+    }
     await createDatabaseFile(path);
     await chmod(path, 0o600);
   }

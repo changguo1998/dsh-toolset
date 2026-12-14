@@ -190,10 +190,10 @@ test("命令登记：lived-sessions 交声明与回调", async (t) => {
     const service = ctx.services.get("cSync") as CSync;
     const alias = await service.report("sess-cmd");
     const result = (await spec?.execute(undefined)) as {
-      ok?: boolean;
+      kind?: string;
       text?: string;
     };
-    assert.equal(result.ok, true);
+    assert.equal(result.kind, "success");
     assert.match(result.text ?? "", /alias\tsession\tstate/);
     assert.match(result.text ?? "", new RegExp(`${alias}\\tsess-cmd\\tonline`));
     await service.aliasClear({ sessionId: "sess-cmd" });

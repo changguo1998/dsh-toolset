@@ -105,9 +105,11 @@ export class CMemoryService implements CMemory {
 
   constructor(ctx: unknown, config?: CMemoryConfig) {
     this.#config = resolveConfig(config);
+    const warn = createWarnOnce();
     this.#store = new StoreSet({
       limit: this.#config.limit,
       getCPath: () => readService<CPathLike>(ctx, "cPath"),
+      warn,
       ...(this.#config.root === undefined ? {} : { root: this.#config.root }),
     });
   }

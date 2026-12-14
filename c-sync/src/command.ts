@@ -19,7 +19,10 @@ export const LIVED_SESSIONS = "lived-sessions";
 
 /** 命令登记面（`ctx.get("cCommand")` 的 duck type）。 */
 export interface CommandRegistrar {
-  register(spec: LivedSessionsCommand): () => void;
+  register(
+    spec: LivedSessionsCommand,
+    options?: { readonly ctx?: unknown },
+  ): () => void;
 }
 
 /** 受保护读取 `ctx.get` 的服务面（缺面 / 抛错都回 undefined）。 */
@@ -68,10 +71,11 @@ export function buildLivedSessionsCommand(
         service.aliasList(),
         service.status({ kind: "session" }),
       ]);
+      // 回执形状按 cCommand 的 `{kind:"success"|"error"}` 约定（`c-command/src/route.ts`
+      // 的归一函数只认这两态，其余一律当不合约定）；别名明细已在正文里，不再单列字段。
       return {
-        ok: true,
+        kind: "success",
         text: renderLivedSessions(aliases, status.resources),
-        aliases,
       };
     },
   };
@@ -98,7 +102,9 @@ export function registerLivedSessions(
     return { registered: false, reason: "missing" };
   }
   try {
-    const dispose = registrar.register(buildLivedSessionsCommand(service));
+    const dispose = registrar.register(buildLivedSessionsCommand(service), {
+      ctx,
+    });
     return {
       registered: true,
       dispose: typeof dispose === "function" ? dispose : () => {},

@@ -34,6 +34,12 @@ export interface CPath {
   /** 唯一写盘入口：0700、幂等。 */
   ensure(sessionId: string): Promise<string>;
   /**
+   * 唯一写盘入口的通用形态：把一个目录建成 0700（幂等），回同一路径。
+   * 供需要「非会话目录」的消费方用（如 `c-memory` 的 G / P 库目录），
+   * 使「建目录」这一步统一落在本包，而不是各消费方自己 `mkdir`。
+   */
+  ensureDir(dir: string): Promise<string>;
+  /**
    * 只算不建：按会话 id 取项目工作目录（宿主 `header.cwd`）。
    * 供需要「项目目录」而非「会话目录」的消费方用（如 `c-memory` 的 P 库落在
    * `<项目目录>/.dsh/memory`）；会话没有 `header.cwd` 时抛明示例外，不回落到 `_no-cwd` 桶。
@@ -61,6 +67,13 @@ export class CPathService implements CPath {
 
   async ensure(sessionId: string): Promise<string> {
     const dir = await this.resolve(sessionId);
+    return await this.ensureDir(dir);
+  }
+
+  async ensureDir(dir: string): Promise<string> {
+    if (dir.length === 0) {
+      throw new Error("cPath.ensureDir: 目录路径不能为空");
+    }
     await mkdir(dir, { recursive: true, mode: 0o700 });
     // 已存在的目录（如宿主建好的会话目录）也归一到同一权限口径；chmod 幂等。
     await chmod(dir, 0o700);
