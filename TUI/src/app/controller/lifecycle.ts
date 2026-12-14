@@ -15,7 +15,16 @@ import {
   restartHandoffPath,
   writeRestartHandoff,
 } from "../adapter/exit-guards.ts";
-import { deleteSessionDir } from "../adapter/session-records.ts";
+import {
+  asSessionQuery,
+  asSessionStore,
+  readHistoryMessages,
+} from "../adapter/host-history.ts";
+import {
+  deleteSessionDir,
+  listSessionRecords,
+} from "../adapter/session-records.ts";
+import type { SessionInfo } from "../adapter/types.ts";
 import { startupCleanableIds } from "../state.ts";
 import type { AppState, StateAction } from "../state.ts";
 import type { NoticeTone } from "../adapter/types.ts";
@@ -43,7 +52,7 @@ export interface LifecycleDeps {
     approve(id: string, allow: boolean): void;
     cancel(id: string): void;
   };
-  /** `session.autoCleanEmpty`：启动与优雅退出时清理空会话。 */
+  /** `session.autoCleanEmpty`：启动、会话切换与优雅退出时清理空会话。 */
   readonly autoCleanEmpty: boolean;
   /** 已进入收尾（退出链中途不再继续）。 */
   disposed(): boolean;
@@ -210,18 +219,29 @@ function collectHostCommands(
 /**
  * 空会话清理（旧代同口径）：判据 `startupCleanableIds`（已持久化 + 非 live + 非当前 +
  * 无用户消息），删除用 `deleteSessionDir`（单段 id + realpath 包含性校验）。
- * 启动阶段结果走 notice；退出阶段先渲染提示再等清理完成。
+ * 三个时机都用同一套判据：启动、会话切换、优雅退出。启动与切换结果走 notice；
+ * 退出阶段先渲染提示再等清理完成（清完还要退出，不能等到收尾才上屏）。
  */
 export async function cleanEmptySessions(
   deps: LifecycleDeps,
-  phase: "startup" | "exit",
+  phase: "startup" | "switch" | "exit",
 ): Promise<void> {
-  const query = deps.sessionQuery?.() as
-    { listSessions?: () => Promise<readonly unknown[]> } | undefined;
-  if (query === undefined || typeof query.listSessions !== "function") return;
-  let records: readonly { id?: string }[];
+  const query = asSessionQuery(deps.sessionQuery?.());
+  if (query === undefined) return;
+  // 空会话判定要靠适配层探针（`isEmpty` 只有 `listSessionRecords` 会算）：
+  // 直接用宿主原始 `listSessions` 会拿不到该字段，清理清单恒为空。
+  const store = asSessionStore(deps.sessions?.());
+  let records: readonly SessionInfo[];
   try {
-    records = (await query.listSessions()) as readonly { id?: string }[];
+    records = await listSessionRecords({
+      sessionQuery: query,
+      readMessages: (id) =>
+        readHistoryMessages({
+          sessionQuery: query,
+          ...(store === undefined ? {} : { sessionStore: store }),
+          sessionId: id,
+        }),
+    });
   } catch {
     return;
   }

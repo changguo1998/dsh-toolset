@@ -308,7 +308,7 @@ export interface AppDependencies {
   notifyIdleThresholdMs?: number | undefined;
   /** profile 目录（宽度符号列表落盘位置；缺省空串 = 不落盘，仅进程内实测） */
   profileDir?: string | undefined;
-  /** `session.autoCleanEmpty`：启动与优雅退出时清理空会话（缺省关闭） */
+  /** `session.autoCleanEmpty`：启动、会话切换与优雅退出时清理空会话（缺省关闭） */
   autoCleanEmpty?: boolean | undefined;
   /** 启动即恢复（`-c` / `--resume`）：首帧后补一次历史重放（既有消息与工具记录逐条上屏） */
   resumedAtLaunch?: boolean | undefined;
@@ -398,7 +398,7 @@ export class App {
     | undefined;
   /** 列表面板保鲜间隔（ms；0 = 关闭） */
   readonly #panelRefreshMs: number;
-  /** `session.autoCleanEmpty`：启动与优雅退出时清理空会话 */
+  /** `session.autoCleanEmpty`：启动、会话切换与优雅退出时清理空会话 */
   readonly #autoCleanEmpty: boolean;
   /** profile 目录（宽度符号列表落盘位置；空串 = 不落盘） */
   readonly #profileDir: string;
@@ -731,6 +731,10 @@ export class App {
       // 否则新会话要等第一条事件才更正标题栏与状态列
       this.#resetSessionDisplayFacts();
       this.#restoreSessionModel();
+      // 切换后按配置清一次空会话（启动与退出之外的第三个时机；启动识别那一次不算切换）
+      if (this.#autoCleanEmpty && prev.activeSessionId !== null) {
+        this.#cleanAfterSwitch();
+      }
     } else if (!this.#restoring && localSwitchesChanged(prev, next)) {
       this.#sessionState.schedule(next.activeSessionId, next);
     }
@@ -1581,11 +1585,25 @@ export class App {
   /** 切到持久化会话（`controller/session-switch.ts`）。 */
   async #resumeHostSession(id: string): Promise<void> {
     await resumeHostSession(this.#sessionSwitchDeps(), id);
+    this.#cleanAfterSwitch();
   }
 
   /** 新建会话（`controller/session-switch.ts`）。 */
   async #createHostSession(): Promise<{ id: string }> {
-    return createHostSession(this.#sessionSwitchDeps());
+    const created = await createHostSession(this.#sessionSwitchDeps());
+    this.#cleanAfterSwitch();
+    return created;
+  }
+
+  /**
+   * 切换完成后清一次空会话（等旧句柄释放完再清：此前旧会话仍算 live 会被跳过）。
+   *
+   * 与 `dispatch` 里那次是同一入口的两次调用：dispatch 那次在切换中途触发，
+   * 刚被丢掉的那个会话此刻可能还在 live 列表里；这里再清一次把它带走。
+   */
+  #cleanAfterSwitch(): void {
+    if (!this.#autoCleanEmpty) return;
+    void this.#cleanEmptySessions("switch");
   }
 
   #start(): void {
@@ -1646,7 +1664,9 @@ export class App {
   }
 
   /** 空会话清理（`controller/lifecycle.ts`）。 */
-  async #cleanEmptySessions(phase: "startup" | "exit"): Promise<void> {
+  async #cleanEmptySessions(
+    phase: "startup" | "switch" | "exit",
+  ): Promise<void> {
     await cleanEmptySessions(this.#lifecycleDeps(), phase);
   }
 

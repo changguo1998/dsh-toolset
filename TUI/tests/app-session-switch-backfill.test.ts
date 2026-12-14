@@ -119,23 +119,21 @@ test("切换会话：日志里的 goal/change clear 走 clear 分支（被清 go
 
 test("退出确认「退出」：清理进度进回合区，随后退出", async () => {
   const exits: number[] = [];
+  // 宿主原始记录形状（`isEmpty` 由适配层探针算出，这里给「只有系统事件」的回执）
   const records = [
     {
-      id: "empty-1",
-      title: "",
-      cwd: process.cwd(),
-      createdAt: 1,
-      updatedAt: 1,
-      isEmpty: true,
+      header: { id: "empty-1", cwd: process.cwd(), createdAt: 1 },
       persisted: true,
       live: false,
-      current: false,
     },
   ];
   const { app, press, contentText } = createTestApp({
     exit: (code) => exits.push(code),
     autoCleanEmpty: true,
-    sessionQuery: () => ({ listSessions: async () => records }),
+    sessionQuery: () => ({
+      listSessions: async () => records,
+      readSurface: async () => ({ events: [] }),
+    }),
   });
   typeLine(press, "/cleanquit");
   press("enter");
