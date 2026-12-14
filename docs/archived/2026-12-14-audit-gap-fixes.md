@@ -212,21 +212,21 @@
 
 | 编号 | 断言                                         | 处置         | 降级口径                                                                                                                                                                                                                                                                   |
 | ---- | -------------------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | c-boundary 四路判定转交                      | 延后         | 以 `c-boundary` 单测（63 例，含四路时机与判定转交）作为代理证据                                                                                                                                                                                                            |
+| 1    | c-boundary 四路判定转交                      | 部分真机确认 | `/guard` 面板列出判别者 `c-run:interpreter`（用途 judge、时机 pre-execute）；`python3 -c …` 直调被该判别者判 deny，说明「执行前拦」一路真机生效；送审、审批否决、执行后拦三种时机未触发，仍以 63 例作代理证据                                                              |
 | 2    | c-constrain 工具执行前拦截                   | 延后         | `c-constrain` 62 例覆盖名单命中与提示拼接                                                                                                                                                                                                                                  |
-| 3    | c-run 拦截宿主 bash 直调解释器               | 延后         | `c-run` 130 例覆盖判别注册与命中回 deny；宿主 bash 当前默认不开放，属「保留备用」                                                                                                                                                                                          |
-| 4    | c-spawn 的 herdr / 就绪差集 / kill           | 延后         | `c-spawn` 98 例 + `tests/live.test.ts`（缺 herdr 时整组跳过）；跨进程上报由假 cSync 守                                                                                                                                                                                     |
-| 5    | c-flow 的 subagent / workflow 后端与语义验收 | 延后         | `c-flow` 182 例以假 subagents / workflow 覆盖三分派；真机联调按 PLAN 归批次 8                                                                                                                                                                                              |
+| 3    | c-run 拦截宿主 bash 直调解释器               | 已真机确认   | 在本会话 bash 里执行 `python3 -c "print('c-run 拦截探针')"` 被拦，回「改用 `c_run` 执行(python / node): 需按工作目录选解释器并做语法检查」，该文案出自 `c-run/src/guard.ts:44`                                                                                             |
+| 4    | c-spawn 的 herdr / 就绪差集 / kill           | 部分真机确认 | `coagent spawn` 回 tab `w18M:t13` 与 pid 1101199，`coagent list` 列出该记录（state `starting`）；4 分钟内子会话未上报就绪、也未建会话目录；`coagent kill` 后 `list` 回「本会话没有拉起记录」，进程退出通路可用                                                             |
+| 5    | c-flow 的 subagent / workflow 后端与语义验收 | 受阻         | 本会话树 `root` 与 `root/a1`–`a13` 全部 `done`，`c_flow_run new` 拒绝覆盖已有树（`c-flow/src/index.ts:382`），建不了新后端的节点；需 `/flow rollback root` 清树或换新会话后才能补测（用户 2026-12-14 未授权清树），仍以 182 例作代理证据                                   |
 | 6    | c-cascade 18 个事件实际订阅                  | 部分真机确认 | `/guard` 面板真机可打开并显示判别条目；本会话内 `turn/end`、`compaction/start`、`compaction/end` 等事件实际触发并被消费；其余事件仍以 `c-cascade` 60 例作代理证据                                                                                                          |
 | 7    | c-memory 重启读回与跨压缩保持                | 已真机确认   | 重启后 S 级分类原样读回（`flow-log` 56 / `flow-meta` 1 / `flow-node` 14 / `flow-stage` 36），c-flow 任务树随之恢复；本会话多轮 `/compact` 之后，保持位段 `[c-memory] 跨压缩保持项（1 条；本会话内一直有效）：` 仍随装配重现，已揭示的 `c_flow_status` 无需重新揭示即可调用 |
-| 8    | c-push 回合末与定时注入                      | 延后         | `c-push` 72 例用 `ManualClock` 覆盖两种时机                                                                                                                                                                                                                                |
+| 8    | c-push 回合末与定时注入                      | 受阻         | 任务树全部完成时 `c_flow_status` 的 `loop.state` 停在 `idle`、文案「推进已暂停，本次回合末不推进」，无未完成任务即不产生注入，无法观察；需清树或有未完成任务后再测，仍以 72 例作代理证据                                                                                   |
 | 9    | c-tool 影子短说明与条件工具移出              | 延后         | `c-tool` 89 例覆盖短说明、静态移出与撤销恢复原状；`scope=all` 新增 3 例                                                                                                                                                                                                    |
 
-结论：第 6 项部分、第 7 项已真机确认；其余七项（1–5、8、9）仍**未真机确认**，代理证据为各包单测全过，部署窗口恢复后按第 5 节逐项补测并把结论回填此表。
+结论：第 3、7 项已真机确认；第 1、4、6 项部分确认；第 5、8 项因会话树已全部完成而受阻（需清树或换新会话）；第 2 项缺登记方、第 9 项未触发，仍以各包单测作代理证据。
 
 ## 5. 真机验证清单（待用户执行）
 
-部署被沙箱拒绝（`~/.dsh` 不在可写范围），需用户在仓库内执行以下步骤后再逐项确认。
+部署已由用户于 2026-12-14 执行（`~/.dsh` 此前不在可写范围）；下表留作复核方法，结论列已按本轮真机结果回填。
 
 ```sh
 sh scripts/install.sh --profile fff --sync   # 把本轮改动装进 profile（用户执行）
@@ -235,14 +235,14 @@ sh scripts/install.sh --profile fff --sync   # 把本轮改动装进 profile（�
 
 | 编号 | 断言                                                             | 验证方法                                                        | 结论                                        |
 | ---- | ---------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------- |
-| 1    | c-boundary 四路判定转交（执行前拦 / 送审、审批时否决、执行后拦） | 用未揭示工具触发判别；`/guard` 面板看到判别者与顺序             | 待验证                                      |
+| 1    | c-boundary 四路判定转交（执行前拦 / 送审、审批时否决、执行后拦） | 用未揭示工具触发判别；`/guard` 面板看到判别者与顺序             | △ 部分确认（执行前拦与面板已见）            |
 | 2    | c-constrain 工具执行前拦截                                       | 临时登记一个禁用工具后调用，应回设定提示                        | 待验证                                      |
-| 3    | c-run 拦截宿主 bash 直调解释器                                   | 宿主 bash 开放时执行解释器直调，应被判别拦下                    | 待验证                                      |
-| 4    | c-spawn 的 herdr 开 tab / 就绪差集 / kill                        | `coagent spawn` 后 `coagent list` 看到记录与别名，`kill` 后消失 | 待验证                                      |
-| 5    | c-flow 的 subagent 与 workflow 后端、语义验收                    | 建一个 `backend: subagent` 与一个 `workflow` 节点并推进一回合   | 待验证                                      |
+| 3    | c-run 拦截宿主 bash 直调解释器                                   | 宿主 bash 开放时执行解释器直调，应被判别拦下                    | ✓ 已确认                                    |
+| 4    | c-spawn 的 herdr 开 tab / 就绪差集 / kill                        | `coagent spawn` 后 `coagent list` 看到记录与别名，`kill` 后消失 | △ 部分确认（拉起与 kill 已见，就绪未上报）  |
+| 5    | c-flow 的 subagent 与 workflow 后端、语义验收                    | 建一个 `backend: subagent` 与一个 `workflow` 节点并推进一回合   | 受阻（会话树已满, 需清树）                  |
 | 6    | c-cascade 18 个事件实际订阅                                      | 触发 turn / tool / approval / compaction 各一次，看守卫面板反应 | △ 部分确认（面板与 turn / compaction 已见） |
 | 7    | c-memory 重启读回与跨压缩保持                                    | 写 S 级条目 → 重启 → 读回；压缩后保持位仍在                     | ✓ 已确认                                    |
-| 8    | c-push 回合末与定时注入                                          | `/push on` 后空回合看是否注入；`schedule` 后等一次定时          | 待验证                                      |
+| 8    | c-push 回合末与定时注入                                          | `/push on` 后空回合看是否注入；`schedule` 后等一次定时          | 受阻（任务树全完成后 loop 停 idle）         |
 | 9    | c-tool 影子短说明与条件工具移出                                  | 看模型面工具说明是否为短说明；条件工具不在列表里                | 待验证                                      |
 
 ## 6. c-flow 记账现状（环境约束）
@@ -295,7 +295,12 @@ sh scripts/install.sh --profile fff --sync   # 把本轮改动装进 profile（�
 | 9    | `/task` 整树与会话切换清理     | ✓ 真机确认 | 详见 `docs/archived/2026-12-14-tui-task-panel-tree.md` 第 6 节                                                    |
 | 10   | Jobs 块显示 bash `description` | ✓ 真机确认 | 详见 `docs/archived/2026-12-14-tui-jobs-description.md` 第 5 节                                                   |
 
-尚未复核两项，留待下次部署窗口：
+| 11 | c-run 拦截 bash 直调解释器 | ✓ 真机确认 | `python3 -c …` 被拦并提示改用 `c_run`（文案出自 `c-run/src/guard.ts:44`） |
+| 12 | `/guard` 面板列出判别者 | ✓ 真机确认 | 面板出现 `c-run:interpreter` 一行（judge · pre-execute） |
+| 13 | c-spawn 拉起与 kill | △ 部分确认 | `coagent spawn` 回 tab `w18M:t13`、pid 1101199；`list` 见 `starting`；`kill` 后记录清空；就绪未上报 |
+| 14 | c-tool 揭示授权跨重启读回 | ✓ 真机确认 | 揭示后 S 级立即写入 `c-tool` / `revealed-tools`，再重启后查询回 `already-revealed`（修法见 `f28d153f`） |
+| 15 | c-sync `lived-sessions` 列对齐 | ✓ 真机确认 | 安装副本含 `alignColumns`，用户复核「lived-sessions 没有问题」（修法见 `046b8bce`） |
 
-1. `c-tool` 揭示授权跨重启读回：授权在会话释放或卸载时才写 S 级，本会话 S 级库当前只有 `flow-*` 分类（`flow-log` 56 / `flow-meta` 1 / `flow-node` 14 / `flow-stage` 36），需再重启一次才能观察读回。
-2. `c-sync` `lived-sessions` 列对齐：改动尚在工作区未安装，安装重启后按第 5 节做法复看。
+上述 14、15 两项此前列为「待复核」，现均已通过：`c-tool` 的根因是退出时机才落盘，改为首次揭示即写 S 级后跨重启读回正常（追踪文档 `docs/archived/2026-12-14-c-tool-reveal-persist.md`）。
+
+受阻两项的恢复条件：`/flow rollback root` 清掉已完成的会话树，或换新会话后重建带 `subagent` / `workflow` 后端与未完成节点的树，即可补测 c-flow 后端分派与 c-push 回合末/定时注入。
