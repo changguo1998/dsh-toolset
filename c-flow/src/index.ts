@@ -174,6 +174,7 @@ function normalizeStages(
       typeof decl.order === "number" && Number.isFinite(decl.order)
         ? Math.floor(decl.order)
         : index + 1;
+    const note = decl.note?.trim() ?? "";
     return {
       name: stageName.trim(),
       order,
@@ -184,6 +185,7 @@ function normalizeStages(
       ...(typeof decl.accept === "string" && decl.accept.length > 0
         ? { accept: decl.accept }
         : {}),
+      ...(note.length === 0 ? {} : { note }),
     };
   });
 }
@@ -460,6 +462,8 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
     engine.setMessage(
       `已建根 ${root.id}，推进已暂停（c_flow_run continue 开启）`,
     );
+    // 进入根节点: 投一条进入提示（用户 2026-12-14 裁定, 投递补齐建树这一处）
+    engine.announceEntry(created, root);
     return { rootId: root.id, parentId: null, nodes: created };
   };
 
@@ -509,6 +513,8 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
     await store.commit({ log, nodes: created, meta }, sessionId);
     const nodesAfter = [...tree.nodes, ...created];
     await refreshChecklist(store, { meta, nodes: nodesAfter }, warner);
+    // 进入首个子节点: 投一条进入提示（用户 2026-12-14 裁定, 投递补齐分解这一处）
+    if (first !== undefined) engine.announceEntry(nodesAfter, first);
     return { rootId: meta.rootId, parentId: parent.id, nodes: created };
   };
 

@@ -113,9 +113,13 @@ test("回滚置中止位后回合末跳过, continue 清中止位并恢复推进
   assert.match(resumed.loop.message, /推进已开启/u);
   assert.equal(resumed.loop.paused, false);
 
-  // 回合末恢复推进: 自由根 skipped 视为通过, 整树完成
+  // 回合末恢复推进: 回滚后自由根又变回叶子, 既无执行内容也无验收口径 → 判异常停住
   app.turnEnd();
   await waitFor(
-    async () => (await statusOf(app.service, app.sessionId, "root")) === "done",
+    async () =>
+      (await statusOf(app.service, app.sessionId, "root")) === "blocked",
   );
+  const blocked = await app.service.status({ sessionId: app.sessionId });
+  assert.equal(blocked.loop.paused, true, "异常停住要暂停推进");
+  assert.match(blocked.loop.message, /异常停住/u);
 });

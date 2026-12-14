@@ -23,6 +23,7 @@ import type { Warner } from "./log.ts";
 import type { FlowStore, FlowTree } from "./store.ts";
 import {
   advanceCurrent,
+  childrenOf,
   currentTaskOf,
   findNode,
   rootNode,
@@ -129,6 +130,8 @@ export interface FlowEngine {
   onTurnEnd(args: readonly unknown[]): void;
   /** 推进一个节点（引擎内部与用例直调）。 */
   advance(sessionId: string, parent: unknown): Promise<AdvanceResult>;
+  /** 投一条进入节点提示（建树后首节点、分解后首子节点用; 形态由子节点数现判）。 */
+  announceEntry(nodes: readonly FlowNode[], node: FlowNode): void;
 }
 
 /** 组装一条变更日志。 */
@@ -160,20 +163,65 @@ function replaceNode(
   return nodes.map((item) => (item.id === node.id ? node : item));
 }
 
-/** 进入节点的提示文案（目标、阶段、执行规划首条、验收口径摘要）。 */
-export function enterNote(node: FlowNode): string {
-  const lines = [
-    `进入节点 ${node.id}${node.stage === undefined ? "" : `（阶段 ${node.stage.name}）`}：${node.goal}`,
-  ];
-  const first = node.plan[0];
-  if (first !== undefined) lines.push(`执行规划首条：${first}`);
+/** 节点进入形态: 叶子（可再拆分）与父节点验收轮（子任务已全部完成, 该做验收）。 */
+export type EntryRole = "leaf" | "parent";
+
+/**
+ * 进入节点的提示文案（用户 2026-12-14 裁定）: 目标 + 阶段文案 + 验收口径 + 分支行。
+ *
+ * 阶段名与执行规划首条都不再进提示; 阶段文案来自模式声明（`FlowNodeStage.note`, 纯静态串,
+ * 不做占位符替换）, 无阶段归属的自由分解节点不出这段。
+ */
+export function enterNote(node: FlowNode, role: EntryRole): string {
+  const lines = [`进入节点 ${node.id}：${node.goal}`];
+  const stageNote = node.stage?.note?.trim() ?? "";
+  if (stageNote.length > 0) lines.push(stageNote);
   if (node.acceptCommand !== undefined) {
     lines.push(`验收命令：${node.acceptCommand}`);
   }
   if (node.acceptCriteria !== undefined) {
     lines.push(`验收标准：${node.acceptCriteria}`);
   }
+  lines.push(role === "leaf" ? LEAF_ENTRY_LINE : PARENT_ENTRY_LINE);
   return lines.join("\n");
+}
+
+/** 叶子分支行: 先判断能否拆分, 不能拆分才按验收口径执行。 */
+export const LEAF_ENTRY_LINE =
+  "先判断本节点能否拆分：能拆分就用 c_flow_decompose 拆分当前节点；不能拆分就按上面的验收口径执行。";
+
+/** 父节点验收轮分支行: 子任务已全部完成, 现在做验收工作。 */
+export const PARENT_ENTRY_LINE =
+  "本节点的子任务已全部完成，现在做验收：按验收命令/验收标准逐条核对（需要的检查自己执行）。";
+
+/** 异常节点的停住说明（既不拆分也无执行内容、也没有验收口径）。 */
+export const ABNORMAL_ENTRY_LINE =
+  "本节点既未拆分也无执行内容（无命令、无验收口径），推进已停住：请用 c_flow_decompose 拆分当前节点，或给它补执行/验收口径后用 c_flow_run continue 重跑一次。";
+
+/** 按子节点数判进入形态: 无子节点即叶子, 有子节点（子任务已全完成）即父节点验收轮。 */
+export function entryRoleOf(
+  nodes: readonly FlowNode[],
+  node: FlowNode,
+): EntryRole {
+  return childrenOf(nodes, node.id).length === 0 ? "leaf" : "parent";
+}
+
+/**
+ * 异常判据: 叶子（无子节点）+ `command` 后端无脚本 + 验收方式 `skipped` 且无验收标准。
+ *
+ * 这种节点既没有可拆分的机会（不会自己去拆）, 也没有执行内容与验收口径, 旧实现会按
+ * `skipped` 静默判过; 用户 2026-12-14 裁定「要么拆分、要么执行, 否则属异常」→ 判 `blocked`。
+ * 有子节点的节点是被分解过的（子任务全部完成后回到父节点做验收）, 不算异常。
+ */
+export function isAbnormalLeaf(
+  nodes: readonly FlowNode[],
+  node: FlowNode,
+): boolean {
+  if (childrenOf(nodes, node.id).length > 0) return false;
+  if (node.acceptKind !== "skipped") return false;
+  if (node.acceptCriteria !== undefined) return false;
+  const script = node.backend.script?.trim() ?? "";
+  return node.backend.kind === "command" && script.length === 0;
 }
 
 /** 执行后端出口的阶段记录（结果按失败或阻塞记）。 */
@@ -377,7 +425,7 @@ export function createEngine(deps: EngineDeps): FlowEngine {
         return { kind: "advanced", nodeId: node.id, nextNodeId: null };
       }
       message = `节点 ${node.id} 已通过（${outcome.kind}），当前节点 ${nextNode.id}`;
-      deliverNote(enterNote(nextNode));
+      deliverNote(enterNote(nextNode, entryRoleOf(nodesAfter, nextNode)));
       return {
         kind: "advanced",
         nodeId: node.id,
@@ -587,6 +635,57 @@ export function createEngine(deps: EngineDeps): FlowEngine {
         return { kind: "failed", nodeId: current.id, reason: summary };
       }
 
+      // 异常节点（用户 2026-12-14 裁定「要么拆分、要么执行, 否则属异常」）:
+      // 叶子既无执行内容也无验收口径, 旧实现按 skipped 静默判过, 这里判 blocked 停住。
+      if (isAbnormalLeaf(tree.nodes, current)) {
+        const at = deps.now();
+        const reason = "叶子节点既未拆分也无执行内容（无命令、无验收口径）";
+        const record = backendRecord(
+          current,
+          tree.meta,
+          at,
+          "blocked",
+          reason,
+          undefined,
+        );
+        const nodeBlocked = withStatus(current, "blocked");
+        const log = changeLog(
+          tree.meta.nextLogSeq,
+          at,
+          "advance",
+          current.id,
+          ["status", "blockedReason"],
+          `status=${current.status}`,
+          `status=blocked,reason=${reason}`,
+        );
+        const metaAfter: FlowMeta = {
+          ...tree.meta,
+          currentNodeId: current.id,
+          nextStageSeq: tree.meta.nextStageSeq + 1,
+          nextLogSeq: tree.meta.nextLogSeq + 1,
+        };
+        const persisted = await persist(
+          store,
+          sessionId,
+          record,
+          log,
+          [nodeBlocked],
+          metaAfter,
+        );
+        if (persisted === "aborted") {
+          return { kind: "aborted", reason: abortReason };
+        }
+        await refreshChecklist(
+          store,
+          { meta: metaAfter, nodes: replaceNode(tree.nodes, nodeBlocked) },
+          warner,
+        );
+        message = `节点 ${current.id} 异常停住：${reason}`;
+        pausePush();
+        deliverNote(`${enterNote(current, "leaf")}\n${ABNORMAL_ENTRY_LINE}`);
+        return { kind: "blocked", nodeId: current.id, reason };
+      }
+
       // 验收
       const acceptDeps: AcceptDeps = {
         run: deps.getRun(),
@@ -708,6 +807,9 @@ export function createEngine(deps: EngineDeps): FlowEngine {
     ): Promise<AdvanceResult> => {
       if (inFlight) return { kind: "skipped", reason: "推进任务正在跑" };
       return runOnce(sessionId, parent);
+    },
+    announceEntry: (nodes: readonly FlowNode[], node: FlowNode): void => {
+      deliverNote(enterNote(node, entryRoleOf(nodes, node)));
     },
   };
 }

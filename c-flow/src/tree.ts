@@ -23,12 +23,14 @@ import type {
   FlowTreeStatus,
 } from "./types.ts";
 
-/** 阶段声明的节点归属（只读属性缺省为假）。 */
+/** 阶段声明的节点归属（只读属性缺省为假；阶段文案有才抄一份随节点落盘）。 */
 export function toNodeStage(decl: FlowStageDecl): FlowNodeStage {
+  const note = decl.note?.trim() ?? "";
   return {
     name: decl.name,
     order: decl.order,
     readonly: decl.readonly === true,
+    ...(note.length === 0 ? {} : { note }),
   };
 }
 

@@ -43,6 +43,13 @@ export interface FlowStageDecl {
   readonly gate?: string | undefined;
   /** 验收口径（模式声明的文字口径, 不参与机械验收）。 */
   readonly accept?: string | undefined;
+  /**
+   * 阶段文案（进入该阶段节点时随一次性提示下发, 纯静态串, 不做占位符替换）。
+   *
+   * 空串与省略等价（该阶段节点不加这段文案）; 用户 2026-12-14 裁定「阶段不写进提示,
+   * 改为按阶段发不同文案」，文案归模式包, c-flow 不硬编码阶段名。
+   */
+  readonly note?: string | undefined;
 }
 
 /** 节点的阶段归属（来自模式声明的阶段表; 自由分解的节点省略）。 */
@@ -53,6 +60,8 @@ export interface FlowNodeStage {
   readonly order: number;
   /** 是否只读。 */
   readonly readonly: boolean;
+  /** 阶段文案（建节点时从阶段声明抄一份, 模式改名或卸载后旧节点仍按原文投递）。 */
+  readonly note?: string | undefined;
 }
 
 /** 执行后端: command 走 `cRun.exec`, subagent / workflow 走宿主可选面（PLAN 第 7.7 节）。 */

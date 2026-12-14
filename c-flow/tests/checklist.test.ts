@@ -2,13 +2,15 @@
  * c-flow 任务清单用例: 只拼当前任务、记号取值、逐字同文本与保持位刷新。
  *
  * 覆盖: `buildChecklist` 只写当前节点与执行规划条目（不下发完整任务树）, 同树同文本;
- *   `refreshChecklist` 写 `memorize("c-flow", 清单)`、无树写空串撤销、写入失败只告警不抛。
+ *   `refreshChecklist` 写 `memorize("c-flow", 清单)`、无活跃工作（无树 / 整树完成）时写
+ *   「开始任务时优先建任务树」、写入失败只告警不抛。
  */
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  NO_TREE_CHECKLIST,
   buildChecklist,
   refreshChecklist,
   refreshChecklistFor,
@@ -131,13 +133,17 @@ test("无执行规划时写「无」, 全部通过时仍只写当前任务", () 
   assert.equal(text.split("\n").length, 3);
 });
 
-test("无阶段归属时当前节点行不写阶段", () => {
-  const root: FlowNode = { ...ROOT, stage: undefined };
+test("阶段名不进清单: 有阶段归属也不写阶段", () => {
+  const root: FlowNode = {
+    ...ROOT,
+    stage: { name: "规划", order: 1, readonly: true, note: "读代码与文档。" },
+  };
   const text = buildChecklist({
     meta: META,
     nodes: [root],
   });
   assert.equal(text.split("\n")[1], "当前节点 root: 把流程包实现完");
+  assert.ok(!text.includes("阶段 "), "阶段名与阶段文案都不进保持位");
 });
 
 test("刷新写 memorize('c-flow', 清单)", async () => {
@@ -150,12 +156,29 @@ test("刷新写 memorize('c-flow', 清单)", async () => {
   assert.equal(memory.memorizeCalls[0]?.text, buildChecklist(sampleTree()));
 });
 
-test("无树时写空串撤销保持位", async () => {
+test("无树与整树完成时都写「开始任务时优先建任务树」", async () => {
   const memory = new FakeMemory();
   const store = createStore(memory);
   const warner = createWarner(() => {});
+  // 从未建树
   await refreshChecklist(store, undefined, warner);
-  assert.deepEqual(memory.memorizeCalls, [{ owner: "c-flow", text: "" }]);
+  assert.deepEqual(memory.memorizeCalls.at(-1), {
+    owner: "c-flow",
+    text: NO_TREE_CHECKLIST,
+  });
+  // 活跃树已整棵完成（没有未完成节点, 也没有活可干）
+  const allDone = {
+    meta: META,
+    nodes: [ROOT, CHILD, FAILED, BLOCKED].map((node) => ({
+      ...node,
+      status: "done" as const,
+    })),
+  };
+  await refreshChecklist(store, allDone, warner);
+  assert.deepEqual(memory.memorizeCalls.at(-1), {
+    owner: "c-flow",
+    text: NO_TREE_CHECKLIST,
+  });
 });
 
 test("写入失败只告警一次, 不抛", async () => {
@@ -174,9 +197,12 @@ test("refreshChecklistFor 现读树后刷新", async () => {
   const memory = new FakeMemory();
   const store = createStore(memory);
   const warner = createWarner(() => {});
-  // 无树时写空串
+  // 无活跃工作（无树）时写「开始任务时优先建任务树」
   await refreshChecklistFor(store, "s-1", warner);
-  assert.deepEqual(memory.memorizeCalls.at(-1), { owner: "c-flow", text: "" });
+  assert.deepEqual(memory.memorizeCalls.at(-1), {
+    owner: "c-flow",
+    text: NO_TREE_CHECKLIST,
+  });
   // 有树时写清单
   await store.saveMeta(sampleTree().meta, "s-1");
   for (const node of sampleTree().nodes) await store.saveNode(node, "s-1");

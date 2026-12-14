@@ -10,7 +10,7 @@
 
 import type { Warner } from "./log.ts";
 import type { FlowStore, FlowTree } from "./store.ts";
-import { currentTaskOf, preorder } from "./tree.ts";
+import { currentTaskOf, preorder, unfinished } from "./tree.ts";
 import type { FlowNode } from "./types.ts";
 
 /** 清单标题里的模式口径: 无模式名时写 `free`（自由分解）。 */
@@ -54,9 +54,8 @@ export function buildChecklist(tree: FlowTree): string {
   if (current === undefined) {
     lines.push("当前节点: 无（树为空）");
   } else {
-    const stage =
-      current.stage === undefined ? "" : `（阶段 ${current.stage.name}）`;
-    lines.push(`当前节点 ${current.id}${stage}: ${current.goal}`);
+    // 阶段名不进清单（用户 2026-12-14 裁定：模型不必知道阶段, 只按提示词干活）
+    lines.push(`当前节点 ${current.id}: ${current.goal}`);
     if (current.plan.length === 0) {
       lines.push("执行规划: 无");
     } else {
@@ -70,9 +69,18 @@ export function buildChecklist(tree: FlowTree): string {
 }
 
 /**
+ * 没有活跃工作的会话在保持位里放的一句提示（用户 2026-12-14 裁定）。
+ *
+ * 两种情形写它：从未建树（`tree === undefined`），以及活跃树已整棵完成（未完成清单为空,
+ * 树仍留在 S 级但不占推进名额）。有活跃工作时保持位写任务清单本身。
+ */
+export const NO_TREE_CHECKLIST = "开始任务时优先建任务树";
+
+/**
  * 刷新保持位。
  *
- * `tree` 为 `undefined` 时写空串撤销（该会话没有树）; 写入失败只告警一次。
+ * `tree` 为 `undefined` 或整树没有未完成节点时写 {@link NO_TREE_CHECKLIST}（该会话没有
+ * 活跃工作, 提示先建树）; 否则写当前任务清单。写入失败只告警一次。
  */
 export async function refreshChecklist(
   store: FlowStore | undefined,
@@ -80,7 +88,10 @@ export async function refreshChecklist(
   warner: Warner,
 ): Promise<void> {
   if (store === undefined) return;
-  const text = tree === undefined ? "" : buildChecklist(tree);
+  const active =
+    tree !== undefined && unfinished(tree.nodes, tree.meta.rootId).length > 0;
+  const text =
+    tree === undefined || !active ? NO_TREE_CHECKLIST : buildChecklist(tree);
   try {
     await store.memorizeChecklist(text);
   } catch (error) {
