@@ -10,13 +10,27 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Size } from "../../renderer/index.ts";
 import type { ThemeId } from "../../renderer/theme.ts";
-import { buildOsc52, INIT_PROMPT, resolveModelSpec } from "../commands.ts";
+import {
+  buildOsc52,
+  INIT_PROMPT,
+  matchEffort,
+  modelRouteError,
+  parseModelSpecArg,
+  resolveModelSpec,
+} from "../commands.ts";
 import {
   asHostCommands,
   executeHostCommand,
   type HostCommandResult,
 } from "../adapter/host-command.ts";
-import { readModelCatalog, selectAgentModel } from "../adapter/host-model.ts";
+import {
+  readModelCatalog,
+  readModelReasoning,
+  selectAgentModel,
+  thinkingSuffix,
+} from "../adapter/host-model.ts";
+import type { ModelSelection } from "../adapter/types/model.ts";
+import type { StartupModelApplyArgs } from "../runtime/startup-model.ts";
 import {
   readPermissionCatalog,
   setApprovalPolicy as writeApprovalPolicy,
@@ -90,6 +104,8 @@ export interface CommandActions {
   sendInitPrompt(): void;
   reprobeCharWidth(): void;
   selectModelSpec(spec: string): void;
+  /** 启动参数模型落地（`--provider` / `--model` / `--effort` 的目录校验与归一）。 */
+  applyStartupModel(args: StartupModelApplyArgs): Promise<void>;
   renameSession(title: string): Promise<void>;
   openPermissionPanel(): void;
   applyPolicy(policy: "ask" | "never"): Promise<void>;
@@ -200,6 +216,93 @@ export function createCommandActions(deps: CommandDeps): CommandActions {
       },
       () => deps.notice("模型目录不可用，无法直切", "warn"),
     );
+  }
+
+  /**
+   * 启动参数模型落地（`--provider` / `--model` / `--effort`）：按宿主模型目录校验并归一
+   * （旧代 `applyStartupModel` 同口径）。首个请求已由 `main.ts` 的同步预置赶在 steer 注入
+   * 触发的回合之前落地，这里是校验与回显：
+   *  - 组合不存在 → 告警并保留命令行路由（不回退默认路由）；
+   *  - `--model` 拆分失败 → 告警 `invalid --model`；
+   *  - effort 未命中 → 回退该模型最低等级（用户 2026-10-27 裁定）；
+   *  - 成功 → 写宿主 `Agent.model.select`，回显状态行与 `model-selection`。
+   * 只改指定字段：`--provider` 保留 model / effort；`--model` 带 provider 段同时改 provider；
+   * 裸 model 用当前 route 的 provider。`pinned` 是预置时的最终选择，优先作为缺字段来源——
+   * 不能用会随会话恢复回填的 `catalog.current`，否则恢复会话的记录选择会被默认值盖掉。
+   */
+  async function applyStartupModel(args: StartupModelApplyArgs): Promise<void> {
+    try {
+      const catalog = await readModelCatalog({
+        llm: deps.services.llm?.(),
+        defaultModel: deps.services.agentDefaultModel?.(),
+        agent: deps.services.agent(),
+      });
+      const current = args.pinned ?? catalog.current;
+      if (!current?.provider || !current?.model) {
+        deps.notice("startup model: no current model route", "warn");
+        return;
+      }
+      const parsed =
+        args.model === undefined ? undefined : parseModelSpecArg(args.model);
+      if (args.model !== undefined && parsed === undefined) {
+        deps.notice(`startup model: invalid --model "${args.model}"`, "warn");
+        return;
+      }
+      const provider = parsed?.provider ?? args.provider ?? current.provider;
+      const model = parsed?.model ?? current.model;
+      const error = modelRouteError(catalog, provider, model);
+      if (error !== undefined) {
+        deps.notice(
+          `startup model: ${error}; keeping ${provider}/${model} from the command line`,
+          "warn",
+        );
+        return;
+      }
+      const reasoning = await readModelReasoning(
+        deps.services.llm?.(),
+        provider,
+        model,
+      );
+      const efforts = reasoning?.efforts;
+      const requested =
+        parsed?.effort ?? args.effort ?? current.reasoningEffort;
+      let effort: string | undefined;
+      if (requested !== undefined) {
+        const hit = matchEffort(efforts, requested);
+        if (hit !== undefined) {
+          effort = hit;
+        } else {
+          effort = efforts?.[0]?.id;
+          deps.notice(
+            `startup effort "${requested}" not available for ${provider}/${model}; using ${effort ?? "default"}`,
+            "warn",
+          );
+        }
+      }
+      const selection: ModelSelection = {
+        provider,
+        model,
+        ...(effort === undefined ? {} : { reasoningEffort: effort }),
+      };
+      selectAgentModel(deps.services.agent(), selection);
+      deps.dispatch({
+        type: "status",
+        status: {
+          model: modelLabel(selection),
+          modelThinking: thinkingSuffix(reasoning, effort),
+        },
+      });
+      deps.dispatch({
+        type: "model-selection",
+        sessionId: deps.getState().activeSessionId ?? "",
+        provider,
+        model,
+        ...(effort === undefined ? {} : { reasoningEffort: effort }),
+      });
+      deps.notice(`current model -> ${modelLabel(selection)}`, "success");
+    } catch (error) {
+      deps.notice(`startup model failed: ${String(error)}`, "error");
+    }
   }
 
   /**
@@ -368,6 +471,7 @@ export function createCommandActions(deps: CommandDeps): CommandActions {
     sendInitPrompt,
     reprobeCharWidth,
     selectModelSpec,
+    applyStartupModel,
     renameSession,
     openPermissionPanel,
     applyPolicy,

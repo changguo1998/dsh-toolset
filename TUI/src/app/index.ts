@@ -78,6 +78,7 @@ import {
   type CommandActions,
   type CommandDeps,
 } from "./controller/command-actions.ts";
+import type { StartupModelApplyArgs } from "./runtime/startup-model.ts";
 import {
   historyPanelHost,
   listPanelHost,
@@ -693,6 +694,11 @@ export class App {
 
   start(): void {
     this.#lifecycle.start();
+  }
+
+  /** 启动参数模型落地（`--provider` / `--model` / `--effort` 的目录校验与回显）。 */
+  applyStartupModel(args: StartupModelApplyArgs): Promise<void> {
+    return this.#actions.applyStartupModel(args);
   }
 
   /** 幂等收尾：`exit: false` = 只恢复终端（宿主卸载 / 插件重载） */

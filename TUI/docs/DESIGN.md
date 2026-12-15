@@ -56,12 +56,13 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 ## 5. 会话恢复与本地能力
 
 - 启动恢复：`--resume <id>` / `-c` 经 `agents.resume({ resumeSessionId })`；恢复后由 `runtime/session-replay.ts` 逐条重放历史（读口链：live 内存事件 → `readSurface` → `readSession`），`thinking` 不还原、纯空白丢弃。
+- 启动模型参数：`--provider` / `--model` / `--effort` 经 `runtime/lifecycle.ts` 的 `parseStartupArgs` 解析（两种写法、空值忽略、未知参数忽略）；`runtime/startup-model.ts` 的 `planStartupRoute` 并入初始路由（命令行 > 宿主 `agentDefaultModel`，`--model` 拆 provider / model / effort 三段），`main.ts` 在会话句柄就绪后同步 `planStartupSelection` + `Agent.model.select`（首请求即生效；恢复会话缺字段按记录选择补齐），`app.start()` 后由 `App.applyStartupModel`（`controller/command-actions.ts`）按模型目录校验、effort 未命中回退最低等级并回显状态行与 notice；组合不存在只告警并保留命令行路由。
 - 显示开关（主题、状态列显隐、下半区、符号统一）落 `<会话目录>/tui-state.json`，400ms 合并写，切换会话与 `dispose` 前 flush。
 - `>` 走 `steer`、`<` 走 `followup` 排队、`!` 打断并发送、`$` 本地 shell：`sh -c` 非交互、30 秒超时、单流 2 万字符截断、`guard.inspectCommand` 复查 fail-open；命令与输出写会话目录 `shell.log`（1 MiB 轮转为 `.1`），notice 给路径与行区间，模型经 `c_log` 工具按来源读取。
 
 ## 6. 装配与降级
 
-- 入口 `inject = ["agents", "cmdlineArgs"]`；`agents.create` 与 `agents.resume` 前用 `withAgentFactory` 有界等宿主 `dsh-agent-loop` 注册工厂（仅对 `no agent factory` 重试 50ms × 至 3000ms）。
+- 入口 `inject = ["agents", "cmdlineArgs", "sessionTitle", "llm"]`；`agents.create` 与 `agents.resume` 前用 `withAgentFactory` 有界等宿主 `dsh-agent-loop` 注册工厂（仅对 `no agent factory` 重试 50ms × 至 3000ms）。
 - 装配失败直写 stderr：宿主 boot 期会把 `ctx.logger` 的 warn 收进 `startupLogs`，成功启动时不输出，只写 logger 等于故障不可见。
 - 所有宿主面一律 `ctx.get`（严格模式下读未 `inject` 的属性会抛错），缺面时降级告警一次。
 

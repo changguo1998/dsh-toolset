@@ -4,9 +4,10 @@
 // dispose 幂等——宿主卸载与用户退出可能先后各调一次，重复调用只生效第一次。
 
 import type { Renderer } from "../../renderer/index.ts";
+import type { StartupModelFlags } from "./startup-model.ts";
 
 /** TUI 自有启动参数（只读不消费；未知参数一律忽略）。 */
-export interface StartupArgs {
+export interface StartupArgs extends StartupModelFlags {
   /** `--resume <id>` / `--resume=<id>`：启动即恢复指定会话 */
   resume?: string | undefined;
   /** `-c` / `--continue`：启动即加载最近退出的会话 */
@@ -15,11 +16,18 @@ export interface StartupArgs {
 
 /**
  * 解析 TUI 自有启动参数（纯函数）：多插件共享同一内层参数列表，本函数只读取不消费。
- * `--resume` 与 `-c` 同时给出时 `--resume` 优先（更具体）。
+ *  - `--resume <id>` / `--resume=<id>`（缺值 / 空值视为未提供）；
+ *  - `-c` / `--continue`；
+ *  - `--provider <name>` / `--model <spec>` / `--effort <level>`（两种写法，空值忽略）；
+ *  - `--resume` 与 `-c` 同时给出时 `--resume` 优先（更具体）；
+ *  - 未知参数一律忽略。
  */
 export function parseStartupArgs(args: readonly string[]): StartupArgs {
   let resume: string | undefined;
   let continueLatest = false;
+  let provider: string | undefined;
+  let model: string | undefined;
+  let effort: string | undefined;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i] ?? "";
     const eq = arg.indexOf("=");
@@ -38,6 +46,21 @@ export function parseStartupArgs(args: readonly string[]): StartupArgs {
       case "--continue":
         continueLatest = true;
         break;
+      case "--provider":
+      case "--model":
+      case "--effort": {
+        const value = inline ?? args[i + 1];
+        if (value !== undefined && value !== "" && !value.startsWith("-")) {
+          const trimmed = value.trim();
+          if (trimmed !== "") {
+            if (flag === "--provider") provider = trimmed;
+            else if (flag === "--model") model = trimmed;
+            else effort = trimmed;
+          }
+          if (inline === undefined) i++;
+        }
+        break;
+      }
       default:
         break;
     }
@@ -45,6 +68,9 @@ export function parseStartupArgs(args: readonly string[]): StartupArgs {
   return {
     ...(resume === undefined ? {} : { resume }),
     continueLatest,
+    ...(provider === undefined ? {} : { provider }),
+    ...(model === undefined ? {} : { model }),
+    ...(effort === undefined ? {} : { effort }),
   };
 }
 

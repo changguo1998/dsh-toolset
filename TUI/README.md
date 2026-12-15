@@ -12,6 +12,7 @@ DSH（DeepSeek Harness）进程内集成终端界面包，按批次 7 的 7a / 7
 dsh --profile <profile>            # profile 里已挂载本包条目
 dsh --profile <profile> --resume <会话 id>   # 启动即恢复指定会话
 dsh --profile <profile> -c                   # 启动即加载最近会话
+dsh --profile <profile> --model <provider>/<model>:high   # 启动即切模型与思考等级
 ```
 
 宿主能力一律经 `ctx.get(名字)` 读取（`agents` / `cmdlineArgs` / `cBoundary` / `sessionQuery` /
@@ -19,15 +20,25 @@ dsh --profile <profile> -c                   # 启动即加载最近会话
 
 ## 参数
 
-插件 config（profile patch 的 `config` 段）与启动参数同义，命令行优先：
+插件 config（profile patch 的 `config` 段）与启动参数同义，命令行优先；模型三项（`--provider` / `--model` / `--effort`）只有启动参数，基线取宿主 `agent-default-model`：
 
-| 编号 | 参数                                          | 说明                                                                      |
-| ---- | --------------------------------------------- | ------------------------------------------------------------------------- |
-| 1    | `--resume <id>` / `config.resume`             | 恢复指定会话；失败告警后改为新建                                          |
-| 2    | `-c` / `--continue` / `config.continueLatest` | 取 `sessionQuery.listSessions()` 同目录最新一条恢复；拿不到列表时改为新建 |
-| 3    | `config.cwd`                                  | 新建会话的 cwd（缺省 `process.cwd()`）                                    |
-| 4    | `config.approvalTimeoutMs`                    | 审批超时（缺省 60s，到点按拒绝裁定）                                      |
-| 5    | `config.frameIntervalMs`                      | 跨帧帧率上限（0/缺省 = 立即出帧）                                         |
+| 编号 | 参数                                                              | 说明                                                                                                |
+| ---- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 1    | `--resume <id>` / `config.resume`                                 | 恢复指定会话；失败告警后改为新建                                                                    |
+| 2    | `-c` / `--continue` / `config.continueLatest`                     | 取 `sessionQuery.listSessions()` 同目录最新一条恢复；拿不到列表时改为新建                           |
+| 3    | `--provider <名>`                                                 | 启动时只改 provider（保留当前 model / effort）                                                      |
+| 4    | `--model <provider>/<model>[:<effort>]` 或裸 `<model>[:<effort>]` | 启动时改模型；带 provider 段同时改 provider；裸 model 用当前 provider；`:effort` 后缀同时设思考等级 |
+| 5    | `--effort <等级>`                                                 | 启动时设思考等级；未命中回退该模型最低等级                                                          |
+| 6    | `config.cwd`                                                      | 新建会话的 cwd（缺省 `process.cwd()`）                                                              |
+| 7    | `config.approvalTimeoutMs`                                        | 审批超时（缺省 60s，到点按拒绝裁定）                                                                |
+| 8    | `config.frameIntervalMs`                                          | 跨帧帧率上限（0/缺省 = 立即出帧）                                                                   |
+
+启动模型参数口径：
+
+1. 写法：`--flag value` 与 `--flag=value` 均可；缺值、空值、以 `-` 开头的值忽略；重复项取最后一个；未知参数忽略；`--resume` 优先于 `-c`。
+2. 优先级：命令行 > 宿主默认模型（profile 的 `agent-default-model`）；三项在会话创建 / 恢复前并入初始路由（`agentOptions`），句柄就绪后同步写入宿主 `Agent.model.select`，**首个请求即生效**；恢复会话缺的字段按记录选择补齐。
+3. 启动后校验：按宿主模型目录校验——`--model` 拆分失败或目录组合不存在 → 告警并保留命令行路由（不回退默认）；effort 未命中 → 回退该模型最低等级并告警；成功后状态行与提示回显 `current model -> <provider>/<model>[:<effort>]`。
+4. 只有 `--provider` / `--effort` 且拿不到完整 provider / model 路由时：告警「启动参数未构成完整模型路由」或 `startup model: no current model route`，不猜。
 
 ## 配置（tui.config.json 与 profile patch）
 

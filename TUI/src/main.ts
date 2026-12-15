@@ -17,6 +17,7 @@ import {
   registerTitleProvider,
 } from "./app/adapter/title-provider.ts";
 import { asAgentLike } from "./app/adapter/host-session.ts";
+import { readAgentSelection } from "./app/adapter/host-model.ts";
 import {
   loadTuiConfig,
   mergeTuiConfig,
@@ -32,6 +33,12 @@ import {
   readService,
 } from "./app/runtime/context.ts";
 import { parseStartupArgs } from "./app/runtime/lifecycle.ts";
+import {
+  planStartupRoute,
+  planStartupSelection,
+  presetAgentModel,
+  type StartupModelRoute,
+} from "./app/runtime/startup-model.ts";
 import { createRenderer, type Renderer } from "./renderer/index.ts";
 import { resolveThemes, type ResolvedThemes } from "./renderer/theme-config.ts";
 
@@ -170,7 +177,7 @@ interface ModelSelectionFace {
 export function resolveModelRoute(
   ctx: unknown,
   warnOnce?: (key: string, message: string) => void,
-): Record<string, unknown> {
+): StartupModelRoute {
   const service = readService<AgentDefaultModelFace>(ctx, "agentDefaultModel");
   let selection: ModelSelectionFace | undefined;
   try {
@@ -230,11 +237,29 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
   const startup = parseStartupArgs(readCmdlineArgs(ctx));
   const resumeId = startup.resume ?? config.resume;
   const wantContinue = startup.continueLatest || config.continueLatest === true;
-  // 初始模型路由：必须显式传给 agents.create / agents.resume（见 resolveModelRoute 注释）
-  const agentOptions: Record<string, unknown> = resolveModelRoute(
+  // 初始模型路由：基线取宿主 `agentDefaultModel`；启动参数（`--provider` / `--model` /
+  // `--effort`）在基线之上覆盖（命令行 > 基线），见 `planStartupRoute`。
+  // 显式给了模型参数时，缺路由告警按合并后的路由判定（避免「--model 已给全」仍报空路由）。
+  const hasStartupModel =
+    startup.provider !== undefined ||
+    startup.model !== undefined ||
+    startup.effort !== undefined;
+  const baseRoute = resolveModelRoute(
     ctx,
-    warnOnce,
+    hasStartupModel ? undefined : warnOnce,
   );
+  const startupPlan = planStartupRoute(baseRoute, startup);
+  const agentOptions: Record<string, unknown> = { ...startupPlan.route };
+  if (
+    hasStartupModel &&
+    (startupPlan.route.provider === undefined ||
+      startupPlan.route.model === undefined)
+  ) {
+    warnOnce(
+      "model-route-empty",
+      "启动参数未构成完整模型路由（缺 provider / model）：agent 将无法发起请求（宿主 pre-step 会报 has no provider/model）",
+    );
+  }
   const cwd = config.cwd ?? process.cwd();
 
   let handle: unknown;
@@ -268,6 +293,14 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
 
   const agent = (handle as { agent?: unknown } | undefined)?.agent;
   const sessionId = asAgentLike(agent)?.session.id;
+  // 启动模型预置（同步，早于 App 启动与任何后续 await）：会话开局 / 恢复的 `session-start`
+  // steer 注入会立刻起回合并发请求，等 App 启动后再切只对第二个请求生效；恢复会话的记录
+  // 选择会压过 agentOptions，必须显式 select。缺字段按宿主当前选择补齐。
+  const startupPinned = planStartupSelection(
+    readAgentSelection(agent),
+    startupPlan.override,
+  );
+  presetAgentModel(agent, startupPinned, warnOnce);
   const renderer =
     options.renderer ?? createRenderer({ themes: themeConfig.themes });
   const app = new App({
@@ -396,6 +429,15 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
   );
 
   app.start();
+  // 启动参数模型落地：目录校验、effort 回退与状态行 / notice 回显（异步，不阻塞首帧）
+  if (hasStartupModel) {
+    void app.applyStartupModel({
+      ...(startup.provider === undefined ? {} : { provider: startup.provider }),
+      ...(startup.model === undefined ? {} : { model: startup.model }),
+      ...(startup.effort === undefined ? {} : { effort: startup.effort }),
+      ...(startupPinned === undefined ? {} : { pinned: startupPinned }),
+    });
+  }
   // 模型面工具 `c_log`（$ 命令记录 / 宿主 notice 历史）：经 cTool 登记，缺面只告警一次
   const disposeCLogTool = registerCLogTool({
     ctx,
