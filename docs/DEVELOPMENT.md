@@ -14,7 +14,7 @@ pnpm run build   # 全部子包编译到 dist/（并行；按 scripts/pkg-order.
 pnpm run test    # 全部子包测试并行运行（scripts/test-parallel.sh：GNU parallel 为主、xargs 兜底，node --test）
 pnpm run test:tui          # TUI 单包测试（开发迭代常用，避免全包并行）
 pnpm run check:docs        # 文档与注释标准检查（dev/standard/；改动文档后跑，--strict 警告也算失败）
-pnpm run test:e2e          # 真宿主端到端用例（scripts/test-e2e.sh；新代用例随批次补齐）
+pnpm run test:e2e          # 真宿主端到端用例（scripts/test-e2e.sh；子进程形态，见 e2e/README.md）
 pnpm run test:smoke        # 真机 smoke（scripts/run-smoke.sh；包名显式传入，缺省不跑）
 sh scripts/run-new-gen.sh  # 人工验收：临时 DSH_HOME + 临时 profile 里起新代 TUI（不碰 ~/.dsh）
 ```

@@ -2,7 +2,7 @@
 
 ## 定位
 
-DSH（DeepSeek Harness）进程内插件：会话目录 —— 复刻宿主目录编码，按会话 id 取 `header.cwd` 推导目录，`ensure` 是唯一写盘入口。目标是让「宿主把会话目录放在哪」在仓内只有一处事实源，后续包不再各自推导路径。
+DSH（DeepSeek Harness）进程内插件：会话目录 —— 复刻宿主目录编码，按会话 id 取 `header.cwd` 推导目录，`ensure` 是唯一写盘入口，另提供只读的会话目录列举 `listSessions`。目标是让「宿主把会话目录放在哪」在仓内只有一处事实源，后续包不再各自推导路径。
 
 ## 状态
 
@@ -10,13 +10,14 @@ DSH（DeepSeek Harness）进程内插件：会话目录 —— 复刻宿主目�
 
 ## 服务面
 
-经 `ctx.get("cPath")` 取用，三条方法（`docs/new-generation/IMPLEMENTATION.md` 5.0.1 / 5.8；`projectCwd` 为批次 2 按用户裁定增补）：
+经 `ctx.get("cPath")` 取用，四条方法（`docs/new-generation/IMPLEMENTATION.md` 5.0.1 / 5.8；`projectCwd` 为批次 2 按用户裁定增补，`listSessions` 为 2026-12-14 增补）：
 
-| 编号 | 方法         | 入参    | 返回     | 语义                                                                                     |
-| ---- | ------------ | ------- | -------- | ---------------------------------------------------------------------------------------- |
-| 1    | `resolve`    | 会话 id | 目录路径 | 只算不建：经宿主 `sessions` 取 `header.cwd`，算 `<root>/<项目桶>/<编码 id>`              |
-| 2    | `ensure`     | 会话 id | 目录路径 | 唯一写盘入口：同路径 `mkdir -p` + `chmod 0700`，幂等                                     |
-| 3    | `projectCwd` | 会话 id | 项目目录 | 只算不建：返回该会话的 `header.cwd`，供需要「项目目录」的消费方用（如 c-memory 的 P 库） |
+| 编号 | 方法           | 入参               | 返回                                               | 语义                                                                                     |
+| ---- | -------------- | ------------------ | -------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| 1    | `resolve`      | 会话 id            | 目录路径                                           | 只算不建：经宿主 `sessions` 取 `header.cwd`，算 `<root>/<项目桶>/<编码 id>`              |
+| 2    | `ensure`       | 会话 id            | 目录路径                                           | 唯一写盘入口：同路径 `mkdir -p` + `chmod 0700`，幂等                                     |
+| 3    | `projectCwd`   | 会话 id            | 项目目录                                           | 只算不建：返回该会话的 `header.cwd`，供需要「项目目录」的消费方用（如 c-memory 的 P 库） |
+| 4    | `listSessions` | `{ cwd? }`（可选） | `{ sessionId, dir, mtimeMs }[]`，按 `mtimeMs` 倒序 | 只读列举磁盘上存在的会话目录（按桶或全部桶）；给 `cwd` 只列该项目桶；不建目录、不读内容  |
 
 判据与失败语义：
 
@@ -24,6 +25,7 @@ DSH（DeepSeek Harness）进程内插件：会话目录 —— 复刻宿主目�
 2. 会话无 `header.cwd` 时 `resolve` 落宿主的 `_no-cwd` 桶；`projectCwd` 则抛明示例外，不回落到 `_no-cwd`（P 级库不该落进该桶）；`cwd` 指向不存在的目录也不失败（本包不探盘）。
 3. 空会话 id / 宿主 `sessions` 缺失 / 会话取不到，一律抛明示例外且不建目录。
 4. `dirname(resolve(id))` 是会话侧项目桶目录；项目工作目录用 `projectCwd(id)` 取；全局库路径不由本包给。
+5. `listSessions` 只认真正装着会话日志的目录（含 `session*.jsonl` / `.zstd` / `.gz` 文件）；目录名解不回来或 `stat` 失败的单条跳过，根或桶不存在回空数组；`cwd` 给定时按 `projectKey(cwd)` 定桶。
 
 ## 配置
 
@@ -49,6 +51,7 @@ cd c-path && npm test        # node --test 'tests/*.test.ts'
 2. `tests/root.test.ts`：根归一三条路径与宿主服务守护读。
 3. `tests/service.test.ts`：假 ctx 五态、`resolve` 只算不建、`ensure` 的 0700 与幂等。
 4. `tests/host-parity.test.ts`：真宿主对照 —— 临时 `DSH_HOME` 起 `dsh-base` + 本包，断 `dirname(sessionPersistence.stat(id).location.path)` 等于 `resolve(id)`。**该用例按 `main` 加载 `dist/src/index.js`，先 `npm run build`**；`dist` 不在位或宿主起不来时判 skip 并打印原因。
+5. `tests/list-sessions.test.ts`：`listSessions` 分桶、`mtime` 倒序、`cwd` 过滤、坏目录跳过与只读性。
 
 宿主升级后必跑第 4 项；编码漂移即回本包改 `src/encode.ts` 并重录样本（`PLAN.md` 第 5 节第 1 条）。
 

@@ -4,9 +4,9 @@
 
 DSH（DeepSeek Harness）进程内集成插件集: 一组以 cordis bundle 形式挂进 DSH 会话进程的 TypeScript 插件。它提供跨会话底座(同步、记忆、事件、边界、工具与命令注册)、组合与执行层(通信、注入引导、约束、自主推进、脚本执行)、带固定分解模式的流程引擎、文件与编排工具面, 以及自研终端界面(TUI)——Web UI 与命令行之外的第三种交互方式。
 
-当前分支是**新代**: 旧代 41 个包已删除, 21 个包已从空树按批次重建完成。方案来源是 `docs/new-generation/`(`PACKAGES.md` 定需求, `IMPLEMENTATION.md` 定接口与批次); 本文件按新代已建成的形态描述。
+当前版本是**新代**: 旧代 41 个包已删除, 21 个包已从空树按批次重建完成。方案来源是 `docs/new-generation/`(`PACKAGES.md` 定需求, `IMPLEMENTATION.md` 定接口与批次); 本文件按新代已建成的形态描述。
 
-进度: 批次 0 至 7 已完成, 21 个包目录全部落地(即下文七个层); 批次 8 做收尾(全量验收与文档回写)。已通过批次见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`。
+进度: 批次 0 至 8 均已完成, 21 个包目录全部落地(即下文七个层), 全量验收与文档回写已通过。已通过批次见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`。
 
 面向 agent 的协作规范见根 `AGENTS.md`; DSH 契约对照见 `docs/host/DSH-CTX-API.md`(只读参考, 最新一次对照是 `docs/host/HOST-UPGRADE-0.2.2-rc.5.md`)。
 
@@ -36,7 +36,7 @@ DSH（DeepSeek Harness）进程内集成插件集: 一组以 cordis bundle 形�
 | L5   | **c-flow-pipeline8**                | 八段固定模式(目标 / 调研 / 决策 / 规划 / 任务 / 执行 / 验收 / 收尾, 模式名 `pipeline8`)                                                                                           |
 | L6   | **c-file**                          | 文件语义: 结构、搜索与引用三类模型工具(经 c-parse); 宿主 `read` / `edit` 不包装, 原地读写仍走宿主原名与行为                                                                       |
 | L6   | **c-group**                         | 多智仆群组编排的单工具入口: 建组、加成员、建连接、发指令与等待回报、广播、结算、移除与关闭                                                                                        |
-| L7   | **preference-analysis**             | 从用户输入提取偏好的后台分析(本分支只建骨架, 功能暂缓)                                                                                                                            |
+| L7   | **preference-analysis**             | 从用户输入提取偏好的后台分析(当前只建骨架, 功能暂缓)                                                                                                                              |
 
 各包 `package.json` 带 `dsh.bundle` 集成契约与 `cordis.patch.yml`; 各包详细用法见其 `README.md`, 全量清单见 `docs/PACKAGES.md`。
 
@@ -48,8 +48,8 @@ dsh-toolset/
 ├── c-sync/ c-boundary/ ...     # 20 个插件包, 一包一目录(见 docs/PACKAGES.md)
 ├── profiles/                   # profile 配置示例(example: 清单 + 用户层 patch + pnpm 配置)
 ├── scripts/                    # install.sh(一键安装); 测试调度; pkg-order.sh(拓扑构建序)
-├── e2e/                        # 真宿主端到端用例(随批次重建)
-├── docs/                       # 状态表、待办、变更流程、开发手册、包清单、宿主面知识
+├── e2e/                        # 真宿主端到端用例(子进程形态, 见 e2e/README.md)
+├── docs/                       # 待办、变更流程、开发手册、包清单、宿主面知识
 ├── docs/new-generation/        # 新代方案来源(需求 + 接口与批次)
 ├── archive/                    # 归档的已完成任务清单与历史调研
 ├── AGENTS.md                   # 面向 agent 的协作规范
@@ -114,7 +114,7 @@ scripts/install.sh --help          # --profile/--profile-test/--no-test-profile/
 - `docs/GLOSSARY.md` — 术语: 口径选择与替换表(包 / 插件、追踪文档、符号、界面名)。
 - `docs/DEVELOPMENT.md` — 面向 agent 的开发手册: 命令全量、一键安装、构建与部署到 profile。
 - `docs/PACKAGES.md` — 包清单: 21 个包的一句话职责、TUI 目录要点与 `DESIGN.md` 口径。
-- `docs/implementation/`, `docs/archived/` — 跨包任务的追踪文档(进行中 / 已关闭), 以及旧代快照(状态表、复用审计、路线图进度、待办完成索引, 只作历史对照)。
+- `docs/implementation/`, `docs/archived/` — 跨包任务的追踪文档(进行中在 `docs/implementation/`, 关闭后归档到 `docs/archived/`), 以及旧代快照与历史资料(状态表、复用审计、路线图进度、待办完成索引, 只作历史对照)。
 
 **宿主面(`docs/host/`, 不参与变更流程, 升宿主后必复核)**
 
@@ -124,16 +124,16 @@ scripts/install.sh --help          # --profile/--profile-test/--no-test-profile/
 - `docs/host/HOST-PACKAGES.md` — 官方宿主包与服务词典(生成物; 升宿主后重生成)。
 - `docs/host/HOST-UPGRADE-0.2.2-rc.5.md` — 当前升级对照与实装状态。
 - `docs/host/AGENT-COMPOSITION.md` — 当前 agent 面组合及其官方依据。
-- `docs/host/AGENT-ARCHITECTURE-ANALOGY.md` — 官方 agent 架构与接口对照。
 
-**模块级(`TUI/docs/`, `<包>/docs/`)**
+**模块级(包根与 `TUI/docs/`)**
 
 - `TUI/README.md`, `<包>/README.md` — 模块入口: 用法、配置、契约、边界。
-- `<包>/docs/DESIGN.md` — 架构设计与机制取舍(仅重包; 判定见 `docs/PACKAGES.md`); TUI 的是 `TUI/docs/DESIGN.md`, 渲染与折行的逐条算法在 `TUI/docs/SPEC.md`。
+- `<包>/DESIGN.md` — 架构设计与机制取舍(重包; 清单见 `docs/PACKAGES.md`); TUI 的是 `TUI/docs/DESIGN.md`, 渲染与折行的逐条算法在 `TUI/docs/SPEC.md`。
 - `<包>/PLAN.md`, `<包>/TASKS.md` — 单包开发计划与可机械验证的任务清单(按批次写)。
 
 **协作与历史**
 
 - `AGENTS.md` — 面向 agent 的协作规范(语言、符号、格式化、变更流程、结构指针、Git)。
 - 根 `archive/` — 根级历史; 模块历史进 `<模块>/docs/archived/`。
+- `docs/archived/2026-12-15-agent-architecture-analogy-old-gen-snapshot.md` — 旧代 41 包时期的架构讨论(历史参考)。
 - 不维护 `CHANGELOG.md`: 变更记录在 `git log`(Conventional Commits)与 `docs/host/HOST-UPGRADE-*.md`。

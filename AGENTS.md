@@ -53,7 +53,7 @@ pnpm run check:docs   # 文档与注释标准检查（改动文档后跑；--str
 - 文档索引以根 `README.md` 的 `Documentation` 一节为**唯一来源**，本文件不重复列清单；结构：`docs/`（项目级）→ `docs/host/`（宿主面知识，升宿主后必复核，不参与变更流程）→ `dev/`（开发期辅助工具与规范，不参与构建与发布）→ `<模块>/docs/`（模块自管）→ 各包 `README.md`（模块契约）→ 根 `archive/`（根级历史，仅作历史，不是现状来源）。
 - 包清单与各包一句话职责：`docs/PACKAGES.md`（含 TUI 目录要点与 `DESIGN.md` 轻重包口径）；各包详细用法 / 配置见其 `README.md`。
 - 缺陷与待办写对应层 `BACKLOG.md`（模块 → `<模块>/docs/BACKLOG.md`；跨包 → `docs/BACKLOG.md`）；新代状态表（`STATUS.md`）尚未重建，重建后由用户择时更新，勿自动改（旧代快照见 `docs/archived/2026-12-05-status-old-gen-snapshot.md`）。
-- 模块文档归模块自管；设计机制讨论沉淀在对应模块 `docs/DESIGN.md`（TUI 为 `TUI/docs/DESIGN.md`，渲染规格篇待补，见 `docs/BACKLOG.md`）。
+- 模块文档归模块自管；设计机制讨论沉淀在对应模块 `docs/DESIGN.md`（TUI 为 `TUI/docs/DESIGN.md`，渲染规格见 `TUI/docs/SPEC.md`）。
 - DSH 集成契约以各包 `cordis.patch.yml` + `package.json` 的 `dsh.bundle` 为准；宿主契约对照见 `docs/host/DSH-CTX-API.md`（只读参考，勿改动）。
 
 ## Git

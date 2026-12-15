@@ -5,11 +5,13 @@
 > 过期条件：契约变化时复核（只读参考；仅人工控制下更新）
 
 > 来源：官方 `deepseek-harness` clone（`~/GithubRepos/deepseek-harness`），当前研读基线 `dsh-v0.1.7-rc.2` = commit `477b4f42`（2026-09-25 逐条复核；旧基线 `dsh-v0.1.5-rc.3` = commit `a4c74a91e0`，两版接口差异与判定见 `docs/host/HOST-UPGRADE-0.1.7-rc.2.md`）。
-> 用途：供 dsh-toolset 各插件（TUI、herdr-integration、knowledge-base、task-engine）在与 DSH 宿主集成时对齐契约；本文件为研读沉淀，只读参考，非实现。
-> 版本口径：以 `dsh-v0.1.7-rc.2` 为准。源码若演进，以仓库为准。
+> 用途：供 dsh-toolset 各包（TUI 与 20 个 `c-*` 插件）在与 DSH 宿主集成时对齐契约；本文件为研读沉淀，只读参考，非实现。
+> 版本口径：正文逐条研读基线为 `dsh-v0.1.7-rc.2`；此后各版增量与复核结论见下方复核行与对应 `HOST-UPGRADE-*.md`。
 > 2026-10-27 rc.3 复核：`dsh-v0.2.1-rc.2..dsh-v0.2.1-rc.3` 对进程内接口面（ctx 服务 / 事件 / patch DSL / 启动契约 / 我们挂载的官方配置 schema）**零变更**——`packages/core` / `host` / `session` / `boot` / `interaction` / `compaction` 只有版本号变化，`bundle/base` patch 未变；唯一行为变更在 LLM 路由（官方 `/models` 列表，见 `HOST-UPGRADE-0.2.1-rc.3.md`）。故本文正文未改版，仍以 `dsh-v0.1.7-rc.2` 为逐条研读基线。
 > 2026-11-04 rc.5 复核：`dsh-v0.2.1-rc.3..dsh-v0.2.1-rc.5` 同样**零接口面变更**（工具面 / 事件 / 服务面 / `bundle/base` patch 全无改动；非 manifest 变更只落在 web 客户端槽契约与 ACP / MCP 的 stdout 纪律），正文研读基线不变；见 `HOST-UPGRADE-0.2.1-rc.5.md`。
 > 2026-11-07 rc.1 复核：`dsh-v0.2.1-rc.5..dsh-v0.2.2-rc.1` 是**首个有实质接口面变更的区间** —— 工具执行器拆分与 `ToolRuntime` → `ToolsService`（别名保留）、`agent/request` 弃用与 `Agent.model` 新增、`sessionProjections.stateOf` / `cachedSnapshot` 弃用、`fs-observation-policy` 在 base 缺省关闭 + 新增 `apply_patch`。正文逐条研读基线仍为 `dsh-v0.1.7-rc.2`（未逐条改版）；增量与影响判定见 `HOST-UPGRADE-0.2.2-rc.1.md`。
+> 2026-11-16 rc.3 复核：`dsh-v0.2.2-rc.1..dsh-v0.2.2-rc.3` 有接口面增量（事件新增、工具面新增 `wait_agent` / `office_*` / `user_terminal_*`、`subagents` 服务再删若干方法等）；正文未逐条改版，增量与影响判定见 `HOST-UPGRADE-0.2.2-rc.3.md`。
+> 2026-11-19 rc.5 复核：`dsh-v0.2.2-rc.3..dsh-v0.2.2-rc.5` **无结构性接口面变更**（包零增删；仅 `ctx.web` 选择语义、`llm-deepseek` 的 `safetyCheck` 与 refusal 处理等宿主侧行为），正文不变；见 `HOST-UPGRADE-0.2.2-rc.5.md`。
 >
 > 复核范围：正文宿主事实已按 rc.2 逐条核对；§6 的 TUI 实现建议与 §8 表的 TUI 列属本仓内部契约，不在宿主核对范围内。
 

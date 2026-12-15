@@ -6,6 +6,7 @@
 
 > 结论一句话：**本项目只用 TUI，agent 面由 profile 的全局组合（`dsh-base` + 本项目 bundles + `cordis.patch.yml`）提供，不配置、不加载 agent preset。**
 > 核对时间 2026-09-25；官方仓库 `~/GithubRepos/deepseek-harness` `master` `477b4f4205`（= tag `dsh-v0.1.7-rc.2`）；本项目运行基线 `dsh 0.1.7-rc.2`。
+> 2026-12-15 复核：结论仍成立——新代 21 包的 `profiles/example/` 与 `profiles/new-gen-batch7/` 均无 `agent-presets` 行；宿主 0.2.2-rc.3 / rc.5 的升级记录未涉及 preset 机制变更（见 `docs/host/HOST-UPGRADE-0.2.2-rc.5.md`）。下文第 1、2 节为 2026-09-25 的历史核对记录，未重跑。
 
 ## 1. 官方设计：TUI 是"没有 preset 的单组合面"
 
@@ -20,7 +21,7 @@
 - `dsh --profile fff --dump-config` 无 `agent-presets` 行；对照 `dsh --profile web --dump-config` 有该行（`default: standard`）。
 - 新会话首轮工具目录（会话日志 `request/header`）= base 官方 agent 面 + 本项目插件工具共 37 个；缺 preset 独有工具（如官方 `standard` 的 `present`），也缺自定义 preset 里的工具（如 liangshen 的 `skill_search`/`skill_load`）。
 - 系统提示为宿主默认 persona（composed tree 里 `personaPrefix: ''`），不是 preset 内 persona 行的前缀/后缀。
-- 因此目录式 preset 配置（`$DSH_HOME/.agent-presets/<id>/` 与 `settings.yaml` 的 `agent-presets.default`）在本 profile 下是空配置：该 settings 命名空间没有 provider。TUI 的 `/preset` 提示「agent 预设服务不可用」是 fail-safe 正常路径（装配证据见 `../TUI/docs/DESIGN.md`）。
+- 因此目录式 preset 配置（`$DSH_HOME/.agent-presets/<id>/` 与 `settings.yaml` 的 `agent-presets.default`）在本 profile 下是空配置：该 settings 命名空间没有 provider。TUI 的 `/preset` 提示「agent 预设服务不可用」是 fail-safe 正常路径（装配证据见 `../../TUI/docs/DESIGN.md`）。
 
 ## 3. 落点：要改 agent 面就改 profile
 
@@ -35,7 +36,7 @@ preset 机制在官方 `0.1.7-alpha.1` 被重写（commit `d1e22a7e24`，"feat(p
 
 - `dsh-v0.1.5-rc.3`（当时运行基线）是**目录式** roster：`@deepseek-ai/dsh-agent-presets` 扫 `$DSH_HOME/.agent-presets`，默认值取自 `settings.agent-presets.default`。
 - `dsh-v0.1.7-rc.2` 只剩 `agent-preset-registry` / `agent-preset` / `persona`：preset 改为 profile YAML 里的 `@deepseek-ai/dsh-agent-preset` 声明行（web-app 以 `presets/<id>.patch.yml` 分发），用户默认值是 registry 条目的 `selectedDefault`，编辑结果写回 `$DSH_HOME/profiles/<p>/cordis.patch.yml`；目录机制连同其 package 已删除（旧决策归档于官方 `.agents/notes/archived/architecture/2026-08-03-per-session-agent-presets.*`）。
-- 结论不变：TUI 仍然不用 preset。仅当将来确实需要"同一 TUI 进程内不同会话用不同组合"时，才按 web-app 模式自建（挂 registry、声明 preset 行、禁用 base 的 agent 面行）；评估项见 `BACKLOG.md` #37。
+- 结论不变：TUI 仍然不用 preset。仅当将来确实需要"同一 TUI 进程内不同会话用不同组合"时，才按 web-app 模式自建（挂 registry、声明 preset 行、禁用 base 的 agent 面行）；评估项曾记在旧代 BACKLOG 的 #37（旧代 BACKLOG 已归档，不再现行）。
 - 同一断层还包含配置后端更换：`packages/settings/settings-file` 整包删除、settings 命名空间改 profile 条目 id；`agent-presets` 段不在迁移映射表内（旧段直接丢弃），对本项目无影响。
 
 ## 5. 清理记录

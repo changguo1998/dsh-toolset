@@ -144,4 +144,4 @@
 - `git diff ... -- packages/session/session-projection/src/index.ts` (`stateOf` / `cachedSnapshot` 弃用)、`packages/session/session-stats/**`。
 - `git diff ... -- packages/interaction/user-questions/**`、`packages/interaction/user-approval/src/index.ts`、`packages/fs/fs/src/index.ts`、`packages/fs/tool-fs/src/apply-patch.ts`。
 - `git diff --stat ... -- packages/session/session-persistence-jsonl/src/format.ts` = 空 (无漂移)。
-- 过程记录: `docs/implementation/2026-11-07-host-rc-interface-review.md`。
+- 过程记录: `docs/archived/2026-11-07-host-rc-interface-review.md`。

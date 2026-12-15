@@ -8,11 +8,11 @@
 
 新代按层构建（`docs/new-generation/IMPLEMENTATION.md` 第 3 节）：L1 底座甲（`c-parse` / `c-command` / `c-path` / `c-cascade` / `c-boundary` / `c-sync`）→ L2 底座乙（`c-tool` / `c-memory` / `c-spawn`）→ L3 组合与执行（`c-constrain` / `c-run` / `c-channel` / `c-guide` / `c-push`）→ L4 流程（`c-flow`）→ L5 固定模式（`c-flow-plan` / `c-flow-pipeline8`）→ L6 工具面（`c-file` / `c-group`）→ L7 业务级（`preference-analysis` / `TUI`）。层内允许互相引用，依赖只向下或同层。
 
-构建进度：21 个包目录已全部落地（批次 0 至 7 的登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`），批次 8 做收尾。
+构建进度：21 个包目录已全部落地，批次 0 至 8 已完成（批次与后续条目登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`）。
 
 ## TUI
 
-`TUI/src/app/` 状态与纯函数层（state/layout），`TUI/src/app/controller/` 控制器可拆件（panels / lifecycle / restore，各自只经结构面工作），`TUI/src/renderer/` 终端渲染层，`TUI/src/app/adapter/` 插拔适配层，`TUI/demo/` mock demo。
+`TUI/src/app/` 状态与纯函数层（state/layout），`TUI/src/app/controller/` 控制器可拆件（panels / lifecycle / restore / session-switch / command-actions，各自只经结构面工作），`TUI/src/renderer/` 终端渲染层，`TUI/src/app/adapter/` 插拔适配层。
 
 ## 插件（20 个）
 
@@ -37,8 +37,8 @@
 | c-flow-pipeline8    | 八段固定模式（目标-调研-决策-规划-任务-执行-验收-收尾，模式名 `pipeline8`）的注册与入口                                             |
 | c-group             | 编排合作：多智仆组合的单工具管理（建组 / 加成员 / 建连接 / 发指令与等待回报 / 广播 / 结算 / 关闭），只负责组合与投递                |
 | c-run               | 脚本执行：bash 与其它解释器的统一执行入口（解释器选择、语法检查、审批方式、输出溢写），单次执行不保状态                             |
-| preference-analysis | 内容分析：订阅用户输入，在后台用一次性子代理提取偏好并落候选待审（本分支只建骨架，功能暂缓）                                        |
+| preference-analysis | 内容分析：订阅用户输入，在后台用一次性子代理提取偏好并落候选待审（当前只建骨架，功能暂缓）                                          |
 
 ## DESIGN.md 口径
 
-有独立架构与机制沉淀的包必须有 `DESIGN.md`（跨组件协议 / 状态机 / 时序契约这类内容），**轻量包只留 `README.md`（`BACKLOG.md` 按需）**。新代按包判定：`c-sync` / `c-memory` / `c-boundary` / `c-tool` / `c-flow` / `TUI` 为**重包**（必有 `DESIGN.md`）；其余 15 个包为轻量包，机制变厚时再补。各包在开工批次写 `PLAN.md` 与 `TASKS.md`，批次完成后按需沉淀 `DESIGN.md`。
+有独立架构与机制沉淀的包必须有 `DESIGN.md`（跨组件协议 / 状态机 / 时序契约这类内容），**轻量包只留 `README.md`（`BACKLOG.md` 按需）**。新代现行：`c-sync` / `c-memory` / `c-boundary` / `c-tool` / `c-flow` / `c-file` / `c-group` / `TUI` 已备 `DESIGN.md`；其余 13 个包为轻量包，机制变厚时再补。各包在开工批次写 `PLAN.md` 与 `TASKS.md`，批次完成后按需沉淀 `DESIGN.md`。

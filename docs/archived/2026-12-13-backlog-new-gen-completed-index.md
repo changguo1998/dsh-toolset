@@ -1,7 +1,7 @@
 # 新代已完成索引（归档）
 
 > **已归档**（2026-12-13）：本文件是 `docs/BACKLOG.md` §1「已完成索引」的原文快照，内容为归档时的完成登记（编号仅供阅读，每次整理按当前顺序重排，勿作跨引用）。
-> 归档原因：已完成项长期留在维护中的待办清单里会干扰扫读；未完成项见 `docs/BACKLOG.md` §2。
+> 归档原因：已完成项长期留在维护中的待办清单里会干扰扫读；未完成项见 `docs/BACKLOG.md` §1。
 
 ## 1. 已完成索引
 
@@ -84,3 +84,4 @@
 | 65 | c-flow：进入节点的提示按阶段文案与节点形态分流，未拆分未执行的叶子判停住 | 本次提交 `feat(c-flow)` / `feat(c-flow-plan,c-flow-pipeline8)`（追踪文档 `docs/archived/2026-12-14-c-flow-entry-prompt.md`） | 阶段文案由模式声明给（`FlowStageDecl.note`，建节点抄进 `FlowNodeStage.note` 随树落盘），进入提示 = 目标 + 阶段文案 + 验收命令/标准 + 分支行（叶子「先判断本节点能否拆分」，父节点验收轮「现在做验收」），阶段名与执行规划首条不再进提示；投递补建树后根节点与分解后首子节点两处；异常叶子（无子节点 + `command` 后端无脚本 + 验收 `skipped` 且无标准）判 `blocked`、写阶段记录与日志、停 `cPush`；长驻状态在无活跃工作时写「开始任务时优先建任务树」，列表当前节点行不再带「（阶段 X）」；`c-flow-plan` 3 段、`c-flow-pipeline8` 8 段各给阶段文案。机械验收：c-flow 195 → 201 例、两个模式包各 13 例、`pnpm run check` / `build` 21 包、`check:docs` 0 错。真机：五点全部确认（进入提示形态、两种保持位、建树提示、异常停 `blocked`、父节点验收轮） |
 | 66 | c-flow：`/flow` 加 `set` 子命令，人工指定节点状态 | 本次提交 `feat(c-flow)`（追踪文档 `docs/archived/2026-12-14-c-flow-flow-set.md`） | `flow set <node-id> <state>`，状态取 `pending` / `done` / `failed` / `blocked`；越过自动判据（有未完成子节点也能置 `done`，回执注明未核验）；追加 `source=manual` 的 `advance` 日志、不写阶段记录、置 `pending` 清重试、置 `failed` / `blocked` 同时暂停推进、刷新清单、不动 `currentNodeId`；无树 / 节点不存在 / 状态非法 / 缺参数各回明确错误。机械验收：c-flow 201 例（新增 6 例）、`check` / `build` 21 包、`check:docs` 0 错。真机：三条 `/flow set … done` 落 `source=manual` 日志并让卡住的树收尾，整树完成后保持位回到无活跃文案 |
 | 67 | TUI：状态行 TTFB 与解码速率（`t/s`）未接入采集端 | 本次提交 `feat(tui)`（追踪文档 `docs/archived/2026-12-15-tui-status-perf-wiring.md`） | 根因：新代重建只迁了显示链路（`performance` 事件类型 / action / reducer / 状态行槽位），旧代 `perf.ts` 与 `dsh-events.ts` 采集在 `bac4883b` 删除旧适配层后未迁回，状态行恒显示 `0ms 0 t/s`。修法：按旧代最终口径在 `adapter/host-events.ts` 采集——`step/start` 记 TTFB 起点、首块到达即投 1s 节流读数、正文 / 思考 / 工具调用参数与结果计入 1s 窗口速率、`assistant/message` 收尾归零、切会话清空；纯函数抽到 `adapter/perf.ts`（`dt <= 0` 速率 0，非法时间戳兜底当前时刻）；`tool-call-delta` 与 `tool/call` 双路计入沿用旧代。机械验收：TUI 1242 例（新增 15 例）、`check` / `build` 21 包、`check:docs` 0 错 0 警。真机（`scripts/install.sh --profile fff --sync && dsh --profile fff -c` 重启）：两轮流式步骤状态行依次显示 `504 ms` → `132 / 99.8 / 113 / 33.5 t/s` → `0 ms 0 t/s`、`809 ms` → `111–156 t/s` → `0 ms 0 t/s`（约 1s 刷新） |
+| 68 | 文档：过时内容排查与清理 | 本次提交 `docs:`（追踪文档 `docs/archived/2026-12-15-docs-stale-cleanup.md`） | 归档 6 篇过时 / 未归档文档（5 篇追踪文档 + 旧代架构参考）；更新 26 类现行文档的过时口径（AGENTS / ROADMAP / PACKAGES / DEVELOPMENT / README.md 与 README.zh.md / TUI README、DESIGN、SPEC / 11 个包 README / host 文档 4 篇 / IMPLEMENTATION 注记 / c-flow PLAN 路径）；同步归档后引用与完成登记；未改代码。机械验收：`pnpm run check:docs` 通过（96 篇现行 Markdown / 691 个 .ts，0 错 0 警）；`format` 现行改动文件；`git diff` 自查仅文档改动。 |

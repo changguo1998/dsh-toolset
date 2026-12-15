@@ -4,9 +4,9 @@ English | [中文](README.zh.md)
 
 An in-process plugin toolset for DSH (DeepSeek Harness): a set of TypeScript plugins mounted into the DSH session process as cordis bundles. It ships the cross-session base layer (sync, memory, events, boundaries, tool and command registration), the composition and execution layer (channels, guidance, constraints, autonomous advance, script execution), a flow engine with fixed decomposition modes, the file/orchestration tool surfaces, and a homegrown terminal UI (TUI) — a third way to interact with DSH alongside the Web UI and the CLI.
 
-The current branch is the **new generation**: the previous 41 packages were removed and 21 packages were rebuilt batch by batch from the empty tree. The plan of record lives in `docs/new-generation/` (`PACKAGES.md` = requirements, `IMPLEMENTATION.md` = interfaces and batches); this README describes the new generation as built.
+The current version is the **new generation**: the previous 41 packages were removed and 21 packages were rebuilt batch by batch from the empty tree. The plan of record lives in `docs/new-generation/` (`PACKAGES.md` = requirements, `IMPLEMENTATION.md` = interfaces and batches); this README describes the new generation as built.
 
-Progress: batches 0–7 are done, so all 21 packages exist today (seven layers below); batch 8 is the wrap-up (full acceptance and documentation write-back). Passed batches are listed in `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`.
+Progress: batches 0–8 are complete, all 21 packages exist today (seven layers below), and full acceptance and documentation write-back have passed. Passed batches are listed in `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`.
 
 For agent-facing collaboration rules, see `AGENTS.md` in the repository root. For DSH contract notes shared across plugins, see `docs/host/DSH-CTX-API.md` (read-only reference; the latest comparison is `docs/host/HOST-UPGRADE-0.2.2-rc.5.md`).
 
@@ -36,7 +36,7 @@ The repository contains the `TUI/` terminal UI package and 20 in-process plugins
 | L5    | **c-flow-pipeline8**                 | Eight-stage fixed mode (goal / research / decision / planning / tasks / execute / accept / wrap-up, mode name `pipeline8`)                                                                                                                                                                 |
 | L6    | **c-file**                           | File semantics: structure, search and reference tools on top of c-parse (host `read` / `edit` stay unwrapped, so plain reads and edits keep the host names and behaviour)                                                                                                                  |
 | L6    | **c-group**                          | Multi-agent group orchestration in one tool: create, add member, connect, instruct with wait, broadcast, settle, remove, close                                                                                                                                                             |
-| L7    | **preference-analysis**              | Preference extraction from user input analysed in the background (skeleton only on this branch, feature deferred)                                                                                                                                                                          |
+| L7    | **preference-analysis**              | Preference extraction from user input analysed in the background (skeleton only at present, feature deferred)                                                                                                                                                                              |
 
 Every package's `package.json` carries the `dsh.bundle` integration contract along with a `cordis.patch.yml`; see each package's `README.md` for feature details and `docs/PACKAGES.md` for the full catalog.
 
@@ -48,8 +48,8 @@ dsh-toolset/
 ├── c-sync/ c-boundary/ ...     # 20 plugin packages, one directory each (see docs/PACKAGES.md)
 ├── profiles/                   # profile config examples (example: manifest + user-layer patch + pnpm config)
 ├── scripts/                    # install.sh (one-shot install); test scheduler; pkg-order.sh (topological build order)
-├── e2e/                        # real-host end-to-end cases (rebuilt batch by batch)
-├── docs/                       # status table, backlog, change flows, development guide, package catalog, host notes
+├── e2e/                        # real-host end-to-end cases (subprocess-based, see e2e/README.md)
+├── docs/                       # backlog, change flows, development guide, package catalog, host notes
 ├── docs/new-generation/        # new-generation plan of record (requirements + interfaces/batches)
 ├── archive/                    # archived completed task lists and historical research
 ├── AGENTS.md                   # collaboration rules for agents
@@ -114,7 +114,7 @@ Two change flows: `docs/WORKFLOW-STANDARD.md` (standard) and `docs/WORKFLOW-FAST
 - `docs/GLOSSARY.md` — terminology: choices and replacement tables (packages / plugins, tracking documents, symbols, UI names).
 - `docs/DEVELOPMENT.md` — agent-facing development guide: full command list, one-shot install, building and deploying to profiles.
 - `docs/PACKAGES.md` — package catalog: one-line responsibility for all 21 packages, the TUI directory layout and the `DESIGN.md` policy.
-- `docs/implementation/`, `docs/archived/` — tracking documents for cross-package items (in progress / closed), plus the previous generation's snapshots (status table, reuse audit, roadmap progress, backlog index) kept for reference only.
+- `docs/implementation/`, `docs/archived/` — tracking documents for cross-package items (in progress under `docs/implementation/`, closed ones archived in `docs/archived/`), plus the previous generation's snapshots and historical material (status table, reuse audit, roadmap progress, backlog index) kept for reference only.
 
 **Host surface (`docs/host/`, outside the change process — always re-check after a host upgrade)**
 
@@ -124,16 +124,16 @@ The home for official interface study notes and upgrade documents.
 - `docs/host/HOST-PACKAGES.md` — dictionary of official host packages and services (generated; regenerate after a host upgrade).
 - `docs/host/HOST-UPGRADE-0.2.2-rc.5.md` — current upgrade comparison and implementation status.
 - `docs/host/AGENT-COMPOSITION.md` — current agent-side composition and its official basis.
-- `docs/host/AGENT-ARCHITECTURE-ANALOGY.md` — official agent architecture and interface comparison.
 
-**Module-level (`TUI/docs/`, `<package>/docs/`)**
+**Module-level (package root and `TUI/docs/`)**
 
 - `TUI/README.md`, `<package>/README.md` — module entry points: usage, configuration, contracts, boundaries.
-- `<package>/docs/DESIGN.md` — architecture design and mechanism tradeoffs (heavy packages only; see `docs/PACKAGES.md`); TUI's is `TUI/docs/DESIGN.md`, and its rendering/wrapping algorithms are in `TUI/docs/SPEC.md`.
+- `<package>/DESIGN.md` — architecture design and mechanism tradeoffs (heavy packages; see `docs/PACKAGES.md`); TUI's is `TUI/docs/DESIGN.md`, and its rendering/wrapping algorithms are in `TUI/docs/SPEC.md`.
 - `<package>/PLAN.md`, `<package>/TASKS.md` — per-package development plan and mechanically verifiable task list (written per batch).
 
 **Collaboration and history**
 
 - `AGENTS.md` — agent-facing collaboration rules (language, symbols, formatting, change process, structural pointers, Git).
 - Root `archive/` — root-level history; module history goes into `<module>/docs/archived/`.
+- `docs/archived/2026-12-15-agent-architecture-analogy-old-gen-snapshot.md` — architecture discussion from the previous 41-package generation (historical reference).
 - No `CHANGELOG.md` is maintained: change records live in `git log` (Conventional Commits) and `docs/host/HOST-UPGRADE-*.md`.

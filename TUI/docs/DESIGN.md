@@ -1,6 +1,6 @@
 # TUI 设计（新代）
 
-> 职责：TUI 包的分层、单向数据流、各层契约与已知边界（新代重写后重写本文件；旧代设计见 `main` 分支 `TUI/docs/DESIGN.md`）
+> 职责：TUI 包的分层、单向数据流、各层契约与已知边界（新代重写后重写本文件；旧代设计见 `tmp/old-tui/TUI/docs/DESIGN.md`，只作历史对照）
 > 不负责：使用说明与命令表（见 `TUI/README.md`）、渲染与折行的逐条算法（见 `TUI/docs/SPEC.md`）
 > 过期条件：分层或数据流改动时随代码维护
 
@@ -14,21 +14,21 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
    └──────────── 按键 ◄── renderer/input ◄───┘
 ```
 
-| 编号 | 层     | 目录                                                      | 职责                                                                                                                                                                                                          |
-| ---- | ------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | 渲染   | `src/renderer/`                                           | 帧缓冲、变化行游程重写、ANSI 键解码、truecolor 主题、宽度实测、raw mode 与退出恢复；不感知宿主                                                                                                                |
-| 2    | 排版   | `src/app/layout/`（含 `pipeline/`）与 `src/app/layout.ts` | 状态 → 带语义样式的行：内容走七段管线（分节 → 解析 → 分流 → 结构 → 测量 → 摊平 → 组装），面板与 chrome 走 Box 链；纯函数                                                                                      |
-| 3    | 状态   | `src/app/state/`                                          | `AppState`（显示状态）、action 联合与纯 reducer；`buildFrame(state, size)` 的唯一输入                                                                                                                         |
-| 4    | 适配   | `src/app/adapter/host-*.ts`                               | 宿主事件与服务的**结构类型封套**：事件归一化、`seq` 守卫、审批与问答应答链、命令表只读投影、会话读写、模型与用量、`$` 落盘                                                                                    |
-| 5    | 运行时 | `src/app/runtime/`                                        | 事件桥、绘制节律、按键分派、命令面、各面板编排、生命周期与探针                                                                                                                                                |
-| 5.1  | 控制件 | `src/app/controller/`                                     | 控制器里可搬出的三块：`panels`（面板宿主出口与列表装载）、`lifecycle`（节拍、命令目录、空会话清理、审批答复、退出链）、`restore`（快照与模型/模式回填、恢复重放）；只经各自 `*Deps` 结构面工作，不 import App |
-| 6    | 入口   | `src/main.ts`                                             | cordis 插件：`inject` 声明、参数解析、建会话、装配 App、订阅事件、卸载                                                                                                                                        |
+| 编号 | 层     | 目录                                                      | 职责                                                                                                                                                                                                                                                                                       |
+| ---- | ------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1    | 渲染   | `src/renderer/`                                           | 帧缓冲、变化行游程重写、ANSI 键解码、truecolor 主题、宽度实测、raw mode 与退出恢复；不感知宿主                                                                                                                                                                                             |
+| 2    | 排版   | `src/app/layout/`（含 `pipeline/`）与 `src/app/layout.ts` | 状态 → 带语义样式的行：内容走七段管线（分节 → 解析 → 分流 → 结构 → 测量 → 摊平 → 组装），面板与 chrome 走 Box 链；纯函数                                                                                                                                                                   |
+| 3    | 状态   | `src/app/state/`                                          | `AppState`（显示状态）、action 联合与纯 reducer；`buildFrame(state, size)` 的唯一输入                                                                                                                                                                                                      |
+| 4    | 适配   | `src/app/adapter/host-*.ts`                               | 宿主事件与服务的**结构类型封套**：事件归一化、`seq` 守卫、审批与问答应答链、命令表只读投影、会话读写、模型与用量、`$` 落盘                                                                                                                                                                 |
+| 5    | 运行时 | `src/app/runtime/`                                        | 事件桥、绘制节律、按键分派、命令面、各面板编排、生命周期与探针                                                                                                                                                                                                                             |
+| 5.1  | 控制件 | `src/app/controller/`                                     | 控制器搬出的五块：`panels`（面板宿主出口与列表装载）、`lifecycle`（节拍、命令目录、空会话清理、审批答复、退出链）、`restore`（快照与模型/模式回填、恢复重放）、`session-switch`（会话切换与新建）、`command-actions`（本地命令动作与面板保鲜）；只经各自 `*Deps` 结构面工作，不 import App |
+| 6    | 入口   | `src/main.ts`                                             | cordis 插件：`inject` 声明、参数解析、建会话、装配 App、订阅事件、卸载                                                                                                                                                                                                                     |
 
 分层纪律：排版层与渲染层是**纯函数 + 无宿主依赖**，可整体单测；一切宿主交互只出现在 `adapter/` 与 `main.ts`，两侧用本地结构类型对接，不 import 其他包的源码。
 
 ## 2. 事件接入
 
-- 直接订阅宿主事件（不经 `c-cascade`）：`session/event` 内的 turn、step、tool、assistant、user、title、goal、todo、sandbox、approval-policy、model-selection、agent-preset、compaction 等；另有 `agent/assistant-stream`、`agent/status`、`goal/activation-changed`、`approval/request`、`user-questions/request`。
+- 直接订阅宿主事件（不经 `c-cascade`）：`session/event` 内的 turn、step、tool、assistant、user、title、goal、todo、sandbox、approval-policy、model-selection、agent-preset、compaction 等；另有 `agent/assistant-stream`、`agent/status`、`subagent/start`、`subagent/end`（即时刷新 Agents 块）、`goal/activation-changed`、`approval/request`、`user-questions/request`。
 - `session/event` 按 `seq` 守卫：`seq <= lastSeq` 丢弃、非当前活跃会话丢弃、间隙接受不补缺。
 - 审批面板以 `cBoundary` 观察者身份注册在 `approval` 时机，**只缓存历史上下文**；面板数据另从 `approval/request` 取；`cBoundary` 缺失时面板照常，只是少了历史上下文。
 - 正文块身份目前按「固定 index + 工具调用后 +1」派生，未采用宿主 `chunk.index`，故同 step 内「正文 → 工具 → 正文」的第二段正文另起块。
@@ -42,7 +42,7 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 
 ## 4. 命令面
 
-- 36 条本地界面命令（含 `cls` / `exit` / `thinking` / `usage` / `context` 五个别名）在 `runtime/local-commands.ts` 实现；命令目录是 `/help` 与补全的单一来源，**不登记**进 `cCommand`（2026-12-12 裁定，宿主命令表只读）。
+- 36 条本地界面命令（含 `cls` / `exit` / `thinking` / `usage` / `context` 五个别名）的目录在 `src/app/commands.ts`、分派在 `runtime/local-commands.ts`；命令目录是 `/help` 与补全的单一来源，**不登记**进 `cCommand`（2026-12-12 裁定，宿主命令表只读）。
 - slash 行三段路由：本地目录 → 宿主命令表 → **fail-close**（未知命令只给提示，绝不把 slash 行当用户消息发给模型）。
 - 本地命令与宿主同名时保留宿主命令（`c-command` 侧告警 `host-name-conflict`）。
 - 补全候选来自命令目录：`cCommand.completions()` 投影（本仓插件登记）与宿主 `commands.list(undefined)` 全局视图（宿主原生命令 `/compact` / `/feedback` / `/goal`，不经 `cCommand`）按序合并，同名只留先到者；本地界面命令在两侧都优先；`@` 文件提及走宿主 `fileReferences`（60ms 去抖 + 在途取消），服务缺失即整特性关闭。
@@ -67,8 +67,8 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 
 ## 7. 已知边界
 
-1. 控制器 `src/app/index.ts` 约 1723 行：面板层、生命周期与退出链、会话恢复三块与命令动作组（`controller/command-actions.ts`）已搬出，剩下的装配面（起停、按键与提交入口、会话切换与新建）仍在 `index.ts`。
+1. 控制器 `src/app/index.ts` 约 1786 行：面板层、生命周期与退出链、会话恢复、会话切换与新建、命令动作组五块已搬出到 `controller/` 下五个模块；剩下的装配面（起停、按键与提交入口、`#runHostCommand`、各 deps 构造器等）仍在 `index.ts`。
 2. 旧代适配层已于 2026-12-13 删除（`dsh.ts` 旧工厂与 10 个分面文件、4 份旧用例；`adapter/types.ts` 保留为纯类型桶）；`adapter/session-ui-state.ts` 是活代码，读写 `tui-state.json`。
-3. 状态列只接 Goal、Todo、Jobs、Agents、Task 五块；Pin、Daemon、Group 三块因新代无对应服务面整块省略。Todo 与 Task 同取 `cFlow.status({ sessionId })`：Todo 列「当前节点 + 同父兄弟」，Task 列「根 → 当前节点」路径。
+3. 状态列接 Goal、Todo、Jobs、Agents、Task 五块与 Memory 块（C 级保持项）；Pin、Daemon、Group 三块因新代无对应服务面整块省略。Todo 与 Task 同取 `cFlow.status({ sessionId })`：Todo 列「当前节点 + 同父兄弟」，Task 列「根 → 当前节点」路径。
 4. `c_log` 的两个来源按需读取：shell 依赖会话目录已落盘（会话尚未持久化时回明确失败），notice 依赖宿主读取面可用（缺失时回明确失败）。
 5. 词条与取舍的由来见 `docs/archived/2026-12-07-new-gen-batch7.md`（批次 7 追踪文档）。

@@ -3,13 +3,14 @@
 > 职责: 记录 `dsh-v0.2.2-rc.3 → dsh-v0.2.2-rc.5` 的接口面增量与本仓影响判定
 > 不负责: 包清单全量 (见 `HOST-PACKAGES.md`)、ctx 接口逐条研读 (见 `DSH-CTX-API.md`)
 > 过期条件: 出现下一版宿主 (0.2.2-rc.5 以后、或 0.2.3 线 tag) 时由新对照文档接替; `HOST-PACKAGES.md` 与 §5「待补」在实装升级后刷新
+> 口径注记（2026-12-15）：本记录写于旧代 41 包时期（2026-11-19）；新代 21 包已于 2026-12-05 至 2026-12-12 按批次 0–8 建成，rc.5 仍为当前宿主基线。文中「本仓 41 包」「四 smoke」为当时口径；§0 本机状态与 §4 的待办已按实装结果更新。
 
 ## 0. 版本与来源
 
 - 对比源: 官方 clone `~/GithubRepos/deepseek-harness`, tag `dsh-v0.2.2-rc.3..dsh-v0.2.2-rc.5`。核对时间 2026-11-19。
 - tag 与提交: `dsh-v0.2.2-rc.4` = `3f321d32bf` (2026-11-17 21:30 +0800)、`dsh-v0.2.2-rc.5` = `9c2670d3bc` (2026-11-18 17:45 +0800)。
 - 发布通道: npm dist-tags 在线查询本次被沙箱拦截未验证 (rc.3 对照口径为 `latest = 0.2.2-rc.1` / `next = 0.2.2-rc.3`); 以源码 tag 为准。
-- 本机状态: 安装树 `@deepseek-ai/dsh` 版本 `0.2.2-rc.3`（2026-11-16 实装; 本任务编排用户执行 install.sh 升 rc.5, 实测数字见 §5）。
+- 本机状态: 2026-11-19 已实装 rc.5（此前为 2026-11-16 实装的 rc.3; 实测数字见 §5）。
 - 增量规模: rc.3 → rc.5 提交集中于 web / llm-deepseek / liveshare 三个域, 其余为全仓版本号 bump。
 - 升级指南: rc.4 / rc.5 各新增一个 `docs/upgrade-guide/` 目录——`v0.2.2-rc.4/web-search-deepseek-model-default` (web 搜索默认模型路由) 与 `v0.2.2-rc.3/deepseek-refusal-code` (DeepSeek 拒绝响应错误码)。
 
@@ -46,7 +47,7 @@
 - `tool-surface/package.json` 依赖 `@deepseek-ai/dsh-tools` → `0.2.2-rc.5` (+ README 说明)。
 - 四个 smoke: `metric-loop` / `goal-contract` / `output-compress` / `security-guard` 的 `REQUIRED_VERSION` 与头部注释 → `0.2.2-rc.5`。
 - README 指针与文档: 根 `README.md` / `README.zh.md` 的对照指针 → 本文; `e2e/README.md` / `goal-contract/README.md` / `metric-loop/README.md` 的 smoke 宿主要求 → `0.2.2-rc.5`; `docs/BACKLOG.md` 头部基线声明 → `0.2.2-rc.5`。
-- pnpm-lock.yaml (根 / tool-surface): 待用户实装安装后重生成 (宿主导, 方法见 §5 注记)。
+- pnpm-lock.yaml (根 / tool-surface): 已随实装重生成到 rc.5（见 §5 第 3 条）。
 
 ## 5. 安装树实测（2026-11-19, 用户执行 install.sh 实装后补写）
 
@@ -58,8 +59,8 @@
    - `dsh --profile fff --dump-config`: **875** 行、**152** 个 `- id:` 行——官方（`@deepseek-ai/*`）**110** 条（其中 `dsh-*` 109 + `cordis-plugin-timer` 1）、本仓（`@dsh-toolset/*`）**42** 条; 无条件 `disabled: true` **9** 条（tool-plugin-manager / hmr / session-title-llm / deepseek-account / fs-observation-policy / plan-mode / tool-executor-ptc / llm-deepseek-account / session-title-all-prompts-llm; 与 rc.3 相比多 `hmr` 一条——install.sh 生成的 hmr-root 区现为无条件 disabled）、条件式 `disabled: !!js` **8** 条 → 官方活跃项 **101** 条（rc.3 为 102）。
    - 组合树健康检查: 官方新老行与本仓 42 包全部在位; 唯一遗留告警为 fff / fff-test patch 里的 `ponytail` 陈旧条目（`patch: entry "ponytail" not found`, 用户按 plan 预留于 user profile 侧清理, 与本仓无关）。
 3. 类型面: 根与 tool-surface 锁文件已重生成到 rc.5 并物化, `pnpm run check` 全绿（**41 包**, 含 tool-surface 对 `dsh-tools@0.2.2-rc.5` 的类型核验）; 离线 `pnpm install` 均 up-to-date。
-4. `HOST-PACKAGES.md` 头部注记已加 rc.5 增量行（安装树计数待下次升宿主时全面刷新）。
-5. 真机验收: 无代码面变更; 四 smoke 的 `REQUIRED_VERSION = 0.2.2-rc.5` 版本门禁已抬高, 待用户跑 smoke 确认。
+4. `HOST-PACKAGES.md` 头部注记已加 rc.5 增量行；2026-12-15 复核已把版本口径更新到 rc.5（rc.4 / rc.5 包零增删，计数沿用 rc.3 实测；§1 / §2 行清单全量重排仍待 §6）。
+5. 真机验收: 无代码面变更; 四 smoke 的 `REQUIRED_VERSION = 0.2.2-rc.5` 版本门禁已抬高（旧代 41 包时期的包，已随新代删除，不再有待跑项）。
 
 ## 6. 依据
 
@@ -67,4 +68,4 @@
 - `git ls-tree -r --name-only <tag> | grep package.json` 全量对比 (383 = 383, 零增删)。
 - `git diff --name-only <rc.3> <rc.5>` 过滤 package.json / 文档后隔离实质代码变更 (web / llm-deepseek / liveshare / tool-cordis / client-ui-web-search)。
 - 服务面: `git diff <rc.3> <rc.5> -- packages/extensions/tool-cordis/src/api-catalog.ts` 反映 `ctx.web` 描述变化; `packages/web/web-search-deepseek/src/{provider,types}.ts`。
-- 追踪文档: `docs/implementation/2026-11-19-host-update-check.md` (关闭后归档)。
+- 追踪文档: `docs/archived/2026-11-19-host-update-check.md`。

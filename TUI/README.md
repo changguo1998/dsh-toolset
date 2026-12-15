@@ -2,7 +2,7 @@
 
 ## 定位
 
-DSH（DeepSeek Harness）进程内集成终端界面包，按批次 7 的 7a / 7b / 7c 三段重建完成，后续按旧代对照补齐到当前形态。
+DSH（DeepSeek Harness）进程内集成终端界面包，按批次 7 的 7a / 7b / 7c 三段重建，后续按旧代对照与各条目补齐到当前形态。
 
 ## 怎么起
 
@@ -69,45 +69,45 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
 
 本地界面命令：
 
-| 编号 | 命令                                         | 说明                                                                                  |
-| ---- | -------------------------------------------- | ------------------------------------------------------------------------------------- |
-| 1    | `/help`                                      | 按键表 + 命令表（含 `cCommand` 登记的插件命令），进会话区                             |
-| 2    | `/quit`                                      | 收尾（恢复终端、注销登记）后以退出码 0 退出进程                                       |
-| 3    | `/theme [dark\|light\|toggle]`               | 无参两主题互切；带参直切；非法参数只出用法提示                                        |
-| 4    | `/clear`                                     | 清空会话区（缓冲 + 节缓存），不动模型上下文                                           |
-| 5    | `/collapse [on\|off]`                        | 回合区详略两态；无参整体切换（on = 各类条目压 1 行）                                  |
-| 6    | `/verbose think\|tool\|step`                 | 回合区输出档位：think 全量 / tool 去思考 / step 去思考且工具块压 1 行                 |
-| 7    | `/verbose [think\|tool\|reply\|all] on\|off` | 按类别开合回合区显示（与档位共用同一套开关）                                          |
-| 8    | `/model`                                     | 模型选择面板：provider / model / effort 三列（↑/↓ 移动、←/→ 或 Tab 切列、Enter 提交） |
-| 9    | `/provider`                                  | 同 `/model`，焦点先落在 provider 列                                                   |
-| 10   | `/effort`                                    | 同 `/model`，焦点先落在 effort 列                                                     |
-| 11   | `/policy [ask\|never]`                       | 无参打开审批策略两态面板（写宿主审批服务）；带参直写                                  |
-| 12   | `/permission [预设名]`                       | 无参打开权限预设面板；带参转发宿主 `/permission <名>`（宿主写路径）                   |
-| 13   | `/session [clean]`                           | 历史会话面板（见「面板」）；`clean` 打开后直入空会话清理确认                          |
-| 14   | `/new`                                       | 新建会话（旧会话留在磁盘上，可经 `/session` 切回）                                    |
-| 15   | `/continue`                                  | 切到当前目录最新会话（已是最新则不切换）                                              |
-| 16   | `/stats`（别名 `/usage` `/context`）         | token 用量双口径：最近一次调用 + 本会话累计、上下文占用与缓存命中率                   |
-| 17   | `/rename <标题>`                             | 重命名当前会话标题（写宿主 `sessionTitle`；标题栏由 `session/title` 事件刷新）        |
-| 18   | `/task [查询词]`                             | 任务树面板（`cFlow` 未完成节点；`Enter` 详情）                                        |
-| 19   | `/guard [查询词]`                            | 守卫面板（边界判别与观察者 / 静态约束 / 注入规则）                                    |
-| 20   | `/agents [查询词]`                           | 编组面板（在线会话与别名）                                                            |
-| 21   | `/memory [查询词]`                           | 记忆面板（`cMemory` 三级条目）                                                        |
-| 22   | `/files [关键词]`                            | 文件查询面板（宿主 `fileReferences`；`Enter` 展示路径）                               |
-| 22a  | `/jobs`                                      | 后台任务面板（宿主 `jobs`；`Enter` 取消选中任务）                                     |
-| 22b  | `/skills [关键词]`                           | 技能目录面板（宿主技能服务；`Enter` 查看正文）                                        |
-| 22c  | `/tools [关键词]`                            | 工具目录面板（宿主工具服务；`Enter` 查看参数 schema）                                 |
-| 22d  | `/search <关键词>`                           | 网页搜索面板（宿主搜索服务；`Enter` 展示链接）                                        |
-| 23   | `/copy`                                      | 最后一条模型回复经 OSC52 写入系统剪贴板（编码前剥离 ANSI）                            |
-| 24   | `/init`                                      | 当前目录无 `AGENTS.md` 时注入初始化指令；已有则提示跳过                               |
-| 25   | `/symbol-unify [on\|off]`                    | 模型输出符号统一开关（无参切换）                                                      |
-| 26   | `/detect-char-width`                         | 重测已知宽度覆盖码点并整帧重绘（需终端支持 CPR 应答）                                 |
-| 27   | `/cleanquit`                                 | 打开退出确认面板，「清理并退出」删本会话记录后退出（不可恢复）                        |
-| 28   | `/restart`                                   | 写交接文件（`DSH_TUI_RESTART_FILE`）后以退出码 75 退出，由启动器重启                  |
-| 29   | `/cls` `/exit` `/thinking`                   | 旧代别名：分别同 `/clear`、`/quit`、`/effort`（别名只在 TUI 内可用）                  |
+| 编号 | 命令                                         | 说明                                                                                             |
+| ---- | -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| 1    | `/help`                                      | 按键表 + 命令表（含 `cCommand` 登记的插件命令），进会话区                                        |
+| 2    | `/quit`                                      | 收尾（恢复终端、注销登记）后以退出码 0 退出进程                                                  |
+| 3    | `/theme [dark\|light\|toggle]`               | 无参两主题互切；带参直切；非法参数只出用法提示                                                   |
+| 4    | `/clear`                                     | 清空会话区（缓冲 + 节缓存），不动模型上下文                                                      |
+| 5    | `/collapse [on\|off]`                        | 回合区详略两态；无参整体切换（on = 各类条目压 1 行）                                             |
+| 6    | `/verbose think\|tool\|step`                 | 回合区输出档位：think 全量 / tool 去思考 / step 去思考且工具块压 1 行                            |
+| 7    | `/verbose [think\|tool\|reply\|all] on\|off` | 按类别开合回合区显示（与档位共用同一套开关）                                                     |
+| 8    | `/model`                                     | 模型选择面板：provider / model / effort 三列（↑/↓ 移动、←/→ 或 Tab 切列、Enter 提交）            |
+| 9    | `/provider`                                  | 同 `/model`，焦点先落在 provider 列                                                              |
+| 10   | `/effort`                                    | 同 `/model`，焦点先落在 effort 列                                                                |
+| 11   | `/policy [ask\|never]`                       | 无参打开审批策略两态面板（写宿主审批服务）；带参直写                                             |
+| 12   | `/permission [预设名]`                       | 无参打开权限预设面板；带参转发宿主 `/permission <名>`（宿主写路径）                              |
+| 13   | `/session [clean]`                           | 历史会话面板（见「面板」）；`clean` 打开后直入空会话清理确认                                     |
+| 14   | `/new`                                       | 新建会话（旧会话留在磁盘上，可经 `/session` 切回）                                               |
+| 15   | `/continue`                                  | 切到当前目录最新会话（已是最新则不切换）                                                         |
+| 16   | `/stats`（别名 `/usage` `/context`）         | token 用量双口径：最近一次调用 + 本会话累计、上下文占用与缓存命中率                              |
+| 17   | `/rename <标题>`                             | 重命名当前会话标题（写宿主 `sessionTitle`；标题栏由 `session/title` 事件刷新）                   |
+| 18   | `/task [查询词]`                             | 任务树面板（`cFlow` 全部树：活跃树展开、已完成树与节点默认折叠；`空格` 展开/折叠、`Enter` 详情） |
+| 19   | `/guard [查询词]`                            | 守卫面板（边界判别与观察者 / 静态约束 / 注入规则）                                               |
+| 20   | `/agents [查询词]`                           | 编组面板（在线会话与别名）                                                                       |
+| 21   | `/memory [查询词]`                           | 记忆面板（`cMemory` 三级条目）                                                                   |
+| 22   | `/files [关键词]`                            | 文件查询面板（宿主 `fileReferences`；`Enter` 展示路径）                                          |
+| 22a  | `/jobs`                                      | 后台任务面板（宿主 `jobs`；`Enter` 取消选中任务）                                                |
+| 22b  | `/skills [关键词]`                           | 技能目录面板（宿主技能服务；`Enter` 查看正文）                                                   |
+| 22c  | `/tools [关键词]`                            | 工具目录面板（宿主工具服务；`Enter` 查看参数 schema）                                            |
+| 22d  | `/search <关键词>`                           | 网页搜索面板（宿主搜索服务；`Enter` 展示链接）                                                   |
+| 23   | `/copy`                                      | 最后一条模型回复经 OSC52 写入系统剪贴板（编码前剥离 ANSI）                                       |
+| 24   | `/init`                                      | 当前目录无 `AGENTS.md` 时注入初始化指令；已有则提示跳过                                          |
+| 25   | `/symbol-unify [on\|off]`                    | 模型输出符号统一开关（无参切换）                                                                 |
+| 26   | `/detect-char-width`                         | 重测已知宽度覆盖码点并整帧重绘（需终端支持 CPR 应答）                                            |
+| 27   | `/cleanquit`                                 | 打开退出确认面板，「清理并退出」删本会话记录后退出（不可恢复）                                   |
+| 28   | `/restart`                                   | 写交接文件（`DSH_TUI_RESTART_FILE`）后以退出码 75 退出，由启动器重启                             |
+| 29   | `/cls` `/exit` `/thinking`                   | 旧代别名：分别同 `/clear`、`/quit`、`/effort`（别名只在 TUI 内可用）                             |
 
 `check`/`build` 通过后可用 `/help` 查看命令目录；`cCommand` 缺失时补全只留本地目录，本地路由照常。
 
-退出链（旧代 `adapter/exit-guards.ts` 口径）：`Ctrl+C` 首按清输入并提示、750ms 内再按打开
+退出链（沿用旧代 `exit-guards.ts` 口径）：`Ctrl+C` 首按清输入并提示、750ms 内再按打开
 退出确认面板；`Ctrl+D` 仅在输入区为空且空闲时打开同一面板；面板选项为「取消 / 退出 dsh /
 清理并退出（/cleanquit）/ 重启 dsh（仅启动器声明交接文件时出现）」。`session.autoCleanEmpty`
 （缺省开启）在启动与优雅退出时清理空会话（判据：已持久化 + 非 live + 非当前 + 无用户消息）。
@@ -139,24 +139,28 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
   删除、`x` 清理空会话、`Enter` 切换（`agents.resume` 后回放历史行）、`Esc` 关闭。可删判据
   （已持久化 + 非 live + 非当前）与陈旧守卫都在状态层，迟到的回执按面板状态丢弃。
   `/new` 走 `agents.create`，`/continue` 取当前目录最新记录切换（恢复路径见 `adapter/host-agents.ts`）。
-- **共享列表面板**（`/task` `/guard` `/agents` `/memory` `/files`）：一个面板组件按 kind 出标题与
-  空态，数据面各自对应 `cFlow` / （`cBoundary` + `cConstrain` + `cGuide`） / `cMemory` / 宿主
-  `sessions` 与 `cSync` / 宿主 `fileReferences`；服务未挂载只提示一次、**不开空面板**。
-  `↑/↓` 移行、`PgUp/PgDn` 整页、`Enter` 主操作（详情）、`Esc` 关闭；命令参数作查询词。
+- **共享列表面板**（`/task` `/guard` `/agents` `/memory` `/files` `/jobs` `/skills` `/tools` `/search`）：
+  一个面板组件按 kind 出标题与空态，数据面各自对应 `cFlow` / （`cBoundary` + `cConstrain` + `cGuide`） /
+  宿主 `sessions` 与 `cSync` / `cMemory` / 宿主 `fileReferences` / 宿主 `jobs` / 宿主技能服务 /
+  宿主工具服务 / 宿主搜索服务；服务未挂载只提示一次、**不开空面板**。
+  `↑/↓` 移行、`PgUp/PgDn` 整页、`Enter` 主操作（按命令分派：`/jobs` 取消任务、`/skills` `/tools` 取详情、
+  `/search` 展示链接、其余展示详情或路径）、`空格` 切换多树面板（`/task`）的展开/折叠、`r` 手动重拉、`Esc` 关闭；
+  命令参数作查询词。
 
 ## 状态列
 
-左侧状态列随状态行 1 秒节拍保鲜（三处数据面各读一次快照，值变化才落状态），共五块：
+左侧状态列随状态行 1 秒节拍保鲜（Task / Todo、Jobs、Agents、Memory 各读一次快照，值变化才落状态），共六块：
 
-| 编号 | 块     | 数据来源                                                                       |
-| ---- | ------ | ------------------------------------------------------------------------------ |
-| 1    | Goal   | 会话事件里的 goal 子集 + `goal/activation-changed`（自动续轮开关）             |
-| 2    | Todo   | `cFlow.status({ sessionId })`：当前节点 + 同父兄弟（同层并列，当前节点标 `●`） |
-| 3    | Jobs   | 宿主 `jobs.list(caller)`                                                       |
-| 4    | Agents | 宿主 `subagents.listDescendants(sessionId)` + `cSync.aliasList()`              |
-| 5    | Task   | 同一份回执的「根 → 当前节点」任务栈（纵向，末位 = 当前帧）                     |
+| 编号 | 块     | 数据来源                                                                              |
+| ---- | ------ | ------------------------------------------------------------------------------------- |
+| 1    | Goal   | 会话事件里的 goal 子集 + `goal/activation-changed`（自动续轮开关）                    |
+| 2    | Todo   | `cFlow.status({ sessionId })`：当前节点 + 同父兄弟（同层并列，当前节点标 `●`）        |
+| 3    | Jobs   | 宿主 `jobs.list(caller)`                                                              |
+| 4    | Agents | 宿主 `subagents.listDescendants(sessionId)` + `cSync.aliasList()`                     |
+| 5    | Task   | 同一份回执的「根 → 当前节点」任务栈（纵向，末位 = 当前帧）                            |
+| 6    | Memory | `cMemory.recall()` 的 C 级保持项（每 owner 一条；块头 `Memory`，条目带 `•` 与 owner） |
 
-Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说明」）。Todo 标题的完成数 / 总数按这批同父兄弟算；Task 标题给未完成数 / 整树节点数，「整树完成」时保留末节点完成态、不出现空态。宿主 `todo/write` 不再进状态列（事件与状态字段仍保留）。
+Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说明」）。Todo 标题的完成数 / 总数按这批同父兄弟算；Task 标题给未完成数 / 整树节点数，「整树完成」时保留末节点完成态、不出现空态。Memory 块空列表去块、读失败保留既有快照。宿主 `todo/write` 不再进状态列（事件与状态字段仍保留）。
 
 折叠按帧高自动分级：L0 不折叠、L1 隐藏已完成条目（Goal 留最近 1 条历史）、L2 只留进行中条目
 （Goal 压成标题行）、L3 进行中条目也压 1 行。`Ctrl+S` 两态：未聚焦则聚焦该列，已聚焦则收起
@@ -178,10 +182,11 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
 - 界面：起界面（备用屏 + raw mode）、输入编辑与提交、流式上屏、工具行、审批面板、状态行、
   标题栏状态符号组（沙箱 / 审批策略 / 符号统一 / 声音 / 定时 / 团队，`•` 右侧 plan 段位与
   flow-track，预设名另起一段）、按键提示行（随状态切换，恒 1 至 2 行）、左侧状态列
-  （Goal / Todo / Jobs / Agents / Task 五块，另带 `Ctrl+S` 两态与折叠四级；Pin / Daemon /
+  （Goal / Todo / Jobs / Agents / Task / Memory 六块，另带 `Ctrl+S` 两态与折叠四级；Pin / Daemon /
   Group 三块因无服务面整块省略）、问答 / 模型选择 / 状态选项 / 历史会话 / 共享列表五类面板。
-- 列表族：`/task` `/guard` `/agents` `/memory` `/files` 打开共享列表面板，数据面缺哪一块就只提示
-  不开面板；面板打开期间按 2 秒间隔保鲜重拉（面板关了定时器自行退场）；`/files` 与 `@` 提及
+- 列表族：`/task` `/guard` `/agents` `/memory` `/files` `/jobs` `/skills` `/tools` `/search` 打开共享列表面板，
+  数据面缺哪一块就只提示不开面板；面板打开期间按 2 秒间隔保鲜重拉（面板关了定时器自行退场）；
+  `/task` 列全部树（活跃树展开、已完成树与节点默认折叠，`空格` 切换），`/files` 与 `@` 提及
   共用宿主 `fileReferences`。
 - 历史会话：`/session` 面板（切换 / 删除 / 批量标记 / 清理空会话）、`/new` 新建、`/continue`
   切最新；三条都走宿主 `agents.create` / `agents.resume`，切换后从会话记录回放历史行。
@@ -191,14 +196,16 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
   goal / todo / sandbox / approval-policy / agent-preset / model-selection / compaction 子集，另有
   `subagent` / `subagent-activity` / `command` / `hook` / `workflow` / `compaction-prune` /
   `feedback` / `retry-started` / `jobs-changed` / `agents-changed` 归一化（`rule-injection` 落一条
-  notice，`inbox-claim` 显式忽略），以及 `agent/assistant-stream`（流式增量与状态行性能读数）、`agent/status`、
+  notice，`inbox-claim` 显式忽略），另有 `subagent/start` 与 `subagent/end`（即时刷新 Agents 块）、
+  `agent/assistant-stream`（流式增量与状态行性能读数）、`agent/status`、
   `goal/activation-changed`、`approval/request` 与 `user-questions/request`（两条 waterfall 应答链）。
 - 服务面：标题栏 plan 段位与 flow-track、状态列 Todo / Task 经 `ctx.get("cFlow")` 的
   `status({ sessionId })` 惰读（未挂载按灰）；命令目录与补全经 `ctx.get("cCommand")`；slash 行派发经
   `ctx.get("commands")`；`@` 提及经 `ctx.get("fileReferences")`；模型面板经 `ctx.get("llm")` 与
   `agentDefaultModel`；`/policy` 写 `ctx.get("approval")`；`/permission` 读
   `ctx.get("permissionPresets")`；列表族与状态列另读 `cBoundary` / `cConstrain` / `cGuide` /
-  `cMemory` / `cSync` / `jobs` / `subagents` / `sessions` / `sessionQuery`（缺面即整块省略或只提示）；
+  `cMemory` / `cSync` / `jobs` / `skills` / `tools` / `web` / `subagents` / `sessions` / `sessionQuery`
+  （缺面即整块省略或只提示）；
   `$` 模式复查读 `ctx.get("guard")`（缺面 fail-open 并告警一次）。
 - 键位：可打印字符、Backspace、Delete、←/→、Home/End；无区域焦点时 ↑/↓ 在输入区按行移光标、
   PgUp/PgDn 跳本行行首行尾；`Tab` 在输入为空时按「会话区 → 回合区 → 状态列 → 无焦点」循环焦点
@@ -238,7 +245,7 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
   `<会话目录>/tui-state.json`（400ms 合并写，切换会话与 dispose 前 flush），启动与切换时回填。
 - 缺面说明：状态列的 Pin / Daemon / Group 三块在本仓暂无服务面，**数据面暂缺，整块省略**。
 
-未做（后续段）：状态列 Pin / Daemon / Group 三块的数据面（本仓暂无服务面，整块省略）。
+按裁定不做：状态列 Pin / Daemon / Group 三块的数据面（本仓暂无服务面，整块省略；挂起项与恢复条件见 `docs/BACKLOG.md` §5）。
 
 ## 模型面工具（`c_log`）
 
@@ -257,11 +264,12 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
 
 ```text
 src/main.ts              插件入口（取宿主服务 → 建 App → 接事件 → 挂卸载）
-src/app/index.ts         App 控制器（装配、生命周期起停、按键与提交入口、会话切换与新建）
+src/app/index.ts         App 控制器（装配、生命周期起停、按键与提交入口等装配面）
 src/app/controller/      控制器的可拆件（各自只经结构面工作, 不 import App）:
                          panels（各面板宿主出口与列表面板数据装载）/
                          lifecycle（运行期节拍、命令目录、空会话清理、审批答复、退出链）/
-                         restore（快照回填、模型与模式回填、恢复会话重放、上下文窗口解析）
+                         restore（快照回填、模型与模式回填、恢复会话重放、上下文窗口解析）/
+                         session-switch（会话切换与新建）/ command-actions（本地命令动作与面板保鲜）
 src/app/runtime/         绘制节律 / 按键 / 事件桥 / 生命周期 / 服务面惰读 / ctx 读取面 /
                          本地界面命令 / slash 路由 / 补全与 `@` 提及调度 / help 文案 /
                          问答面板 / 模型选择面板 / 状态选项面板 / 历史会话面板 /

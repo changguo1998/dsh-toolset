@@ -16,7 +16,7 @@ DSH（DeepSeek Harness）进程内集成插件。向 `c-flow` 注册三段固定
 | 2    | 执行   | 否   | 规划清单逐项实施完成 |
 | 3    | 验收   | 否   | 改动通过验收检查     |
 
-注册入参：`{ name: "plan", description: "规划-执行-验收三段固定模式", stages }`；不给 `build`。`stages` 每项 `{ name, order, readonly, accept }`，顺序即节点顺序；`accept` 是 c-flow 起一次性子代理核验阶段节点时用的判据文本。
+注册入参：`{ name: "plan", description: "规划-执行-验收三段固定模式", stages }`；不给 `build`。`stages` 每项 `{ name, order, readonly, accept, note }`，顺序即节点顺序；`accept` 是 c-flow 起一次性子代理核验阶段节点时用的判据文本；`note` 是进入该阶段节点时随一次性提示下发的阶段文案（纯静态，不做占位符替换），进入提示的分流见 `c-flow/README.md`。
 
 ## 用法
 

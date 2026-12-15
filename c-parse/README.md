@@ -12,11 +12,11 @@ DSH（DeepSeek Harness）进程内插件：解析底座（tree-sitter）——�
 
 `ctx.get("cParse")`，三个方法（契约见 `docs/new-generation/IMPLEMENTATION.md` 5.0.1 与 5.9）：
 
-| 编号 | 方法             | 入参                                       | 返回                                                                                        |
-| ---- | ---------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| 1    | `detectLanguage` | `path?` / `text?`                          | `{ language, confidence }`                                                                  |
-| 2    | `structure`      | `path?` / `text?` / `language?` / `kind?`  | `{ language, kind, nodes, truncated?, reason? }`；`kind` 为 `commandline` 时另给 `commands` |
-| 3    | `extractTargets` | `path?` / `text?` / `symbol` / `language?` | `{ language, targets, truncated?, reason? }`                                                |
+| 编号 | 方法             | 入参                                       | 返回                                                                                                          |
+| ---- | ---------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| 1    | `detectLanguage` | `path?` / `text?`                          | `{ language, confidence }`                                                                                    |
+| 2    | `structure`      | `path?` / `text?` / `language?` / `kind?`  | `{ language, kind, nodes, commands?, truncated?, reason?, hint? }`；`kind` 为 `commandline` 时另给 `commands` |
+| 3    | `extractTargets` | `path?` / `text?` / `symbol` / `language?` | `{ language, targets, truncated?, reason? }`                                                                  |
 
 要点：
 
@@ -24,19 +24,19 @@ DSH（DeepSeek Harness）进程内插件：解析底座（tree-sitter）——�
 2. `language` 可写别名（`typescript` / `python` / `bash` / `yml` …），缺省按扩展名、shebang 与内容嗅探。
 3. 范围一律 1 基行列；节点只带规范化种类名，不暴露语法节点名。
 4. `structure` 的 `kind` 缺省按方言选：`md` → `sections`，`shell` → `commandline`，其余 → `symbols`。
-5. `commandline` 回执：`nodes` 是词段 `{ value, quoted }`（含嵌套脚本里的词，按遍历序铺平），`commands` 是命令位 `{ word, depth, source }`，`word` 指向 `nodes` 下标。
+5. `commandline` 回执：`nodes` 是词段 `{ value, quoted }`（含嵌套脚本里的词，按遍历序铺平），`commands` 是命令位 `{ word, depth, source }`，`word` 指向 `nodes` 下标。命令行结构由 tree-sitter bash 语法树产出（`src/commandline-tree.ts` 的 `commandlineWithFallback`，命令节点边界、管道 / 列表同层深度递进、命令替换与 shell `-c` 递归，词数与深度上限沿用词法版口径）；语法不可用时回落词法版，回执带 `hint` 说明「结构可能不完整」；整体解析不出时回 `reason: "empty-structure"` 与 `hint: "解析不出命令行结构，可用模型解析"`。
 
 ## 方言与结构
 
-| 编号 | 方言    | 扩展名                     | 结构种类      | 内容                                                |
-| ---- | ------- | -------------------------- | ------------- | --------------------------------------------------- |
-| 1    | `ts`    | `.ts` `.mts` `.cts` `.tsx` | `symbols`     | 函数、类、方法、接口、类型、枚举、变量              |
-| 2    | `js`    | `.js` `.mjs` `.cjs` `.jsx` | `symbols`     | 函数、类、方法、变量                                |
-| 3    | `py`    | `.py` `.pyi`               | `symbols`     | 函数、类、方法、赋值                                |
-| 4    | `md`    | `.md` `.markdown` `.mdx`   | `sections`    | 标题层级、代码块、链接                              |
-| 5    | `json`  | `.json` `.jsonc`           | `symbols`     | 键路径、数组项、标量值                              |
-| 6    | `yaml`  | `.yaml` `.yml`             | `symbols`     | 键路径、数组项、标量值                              |
-| 7    | `shell` | `.sh` `.bash` `.zsh`       | `commandline` | 词段、命令位（引号拼接 / 管道 / `$(...)` / 反引号） |
+| 编号 | 方言    | 扩展名                     | 结构种类      | 内容                                                                                        |
+| ---- | ------- | -------------------------- | ------------- | ------------------------------------------------------------------------------------------- |
+| 1    | `ts`    | `.ts` `.mts` `.cts` `.tsx` | `symbols`     | 函数、类、方法、接口、类型、枚举、变量                                                      |
+| 2    | `js`    | `.js` `.mjs` `.cjs` `.jsx` | `symbols`     | 函数、类、方法、变量                                                                        |
+| 3    | `py`    | `.py` `.pyi`               | `symbols`     | 函数、类、方法、赋值                                                                        |
+| 4    | `md`    | `.md` `.markdown` `.mdx`   | `sections`    | 标题层级、代码块、链接                                                                      |
+| 5    | `json`  | `.json` `.jsonc`           | `symbols`     | 键路径、数组项、标量值                                                                      |
+| 6    | `yaml`  | `.yaml` `.yml`             | `symbols`     | 键路径、数组项、标量值                                                                      |
+| 7    | `shell` | `.sh` `.bash` `.zsh`       | `commandline` | 词段、命令位（tree-sitter 语法树；不可用时回落词法版：引号拼接 / 管道 / `$(...)` / 反引号） |
 
 其余语言回 `unknown` 与空结构。
 
@@ -52,8 +52,8 @@ profile 的 `cordis.patch.yml` 在本条目 `c-parse` 下追加 `config`：
 
 ## 降级语义
 
-1. 语法包不可用：`structure` 回空结构并附 `reason: "grammar-unavailable"`，不抛错。
-2. 语法带错：回空结构 / 空目标并附 `reason: "parse-error"`；识别不出回 `unknown` 与 `reason: "unknown-language"`；空文本回 `reason: "empty-input"`。
+1. 语法包不可用：`structure` 回空结构并附 `reason: "grammar-unavailable"`，不抛错；命令行结构改用词法版并带回落 `hint`。
+2. 语法带错：回空结构 / 空目标并附 `reason: "parse-error"`；识别不出回 `unknown` 与 `reason: "unknown-language"`；空文本回 `reason: "empty-input"`；命令行解析不出回 `reason: "empty-structure"` 与 `hint`「解析不出命令行结构，可用模型解析」。
 3. 降级只给明确信号，不自行调模型；需要模型解析时由上层决定。
 4. 缓存失效判据只到文件级（`mtimeMs` 加 `size`）：同尺寸同时间戳的原地改写可能命中旧树。
 

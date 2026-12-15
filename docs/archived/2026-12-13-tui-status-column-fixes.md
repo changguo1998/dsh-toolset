@@ -1,8 +1,10 @@
 # TUI 状态列五块接线修复（2026-12-13）
 
 > 接取条目：`docs/BACKLOG.md` §1「TUI：状态列显示的信息需要更新（五块接线审计：6 处确定缺陷、7 项待验证）」
-> 状态：进行中
+> 状态：关闭（对应条目已于 2026-12-14 由审计缺口条目关闭；2026-12-15 归档整理）
 > 层：项目级（`TUI`）
+
+> 归档说明（2026-12-15）：对应条目 53 已由 `docs/archived/2026-12-14-audit-gap-fixes.md` 关闭并登记完成索引第 72 行；本文件遗留 1 的六项待验证口径已在当轮逐项定稿（三项修掉、三项保留现状）。
 
 ## 1. 目标与判据
 
@@ -100,8 +102,8 @@
 
 ## 7. 遗留
 
-1. 3.3 的六项待验证口径未获裁定，本轮未改：Agents 块头恒 `n/n`、`Agents` 非数组回执误清空、Jobs `total` 单调累积、extras 与 agents 同一单飞互相拖累、状态列隐藏仍每拍探测、`statusColumnScroll` 切会话不复位。条目仍在 BACKLOG §1，未关闭。
-2. 实施中发现、不在本条范围：`adapter/host-history.ts:215` 的 `plan/mode` 折叠只认字符串，而事件契约是 `{ active: boolean }`，布尔的 plan 模式回填不到；`adapter/host-events.ts:493-501` 的 `goal/change` clear 分支丢掉 `clearedAt`。两处未改，需要时另立条目。
+1. （关闭时更新）3.3 的六项待验证口径已由 `docs/archived/2026-12-14-audit-gap-fixes.md` 逐项定稿（Agents 非数组回执、状态列隐藏跳过、`statusColumnScroll` 切会话复位三项修掉；其余三项保留现状），对应条目 53 已关闭（完成索引第 72 行）。
+2. 实施中发现、不在本条范围：`adapter/host-history.ts:215` 的 `plan/mode` 折叠只认字符串，而事件契约是 `{ active: boolean }`，布尔的 plan 模式回填不到（现 `TUI/src/app/adapter/host-history.ts:290` 附近）；`adapter/host-events.ts:493-501` 的 `goal/change` clear 分支丢掉 `clearedAt`（现 `TUI/src/app/adapter/host-events.ts:663` 附近）。两处未改，需要时另立条目。
 3. `StatusColumn.ts` 的 `diagnostic` 分支仍不可达：状态列既有的「只留存活且非诊断」口径未变，`work` / `tps` 两个分支已可达。
 
 ## 8. 验收命令
@@ -114,3 +116,9 @@ pnpm run build
 pnpm run test
 pnpm run check:docs
 ```
+
+## 9. 收尾
+
+1. 对应条目「TUI：状态列显示的信息需要更新（五块接线审计：6 处确定缺陷、7 项待验证）」已由 `docs/archived/2026-12-14-audit-gap-fixes.md` 接续关闭（完成索引第 72 行）；本文件 §7 遗留 2、3 保留为未处理的记录项，本次未改代码。
+2. 归档：本文件由 `docs/implementation/` 移入 `docs/archived/`（2026-12-15）。
+3. 历史记录：本文件第 3 节「决策项（待用户确认）」与第 4.1 节裁定为当时过程记录，最终口径以 2026-12-14 追踪文档为准。

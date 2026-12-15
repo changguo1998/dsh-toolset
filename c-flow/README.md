@@ -2,7 +2,7 @@
 
 DSH（DeepSeek Harness）进程内集成插件。把「任务是什么」做成可存续、可推进、可自动验收、可回滚的一棵树：任务树（目标 / 执行规划 / 验收命令 / 验收标准 / 执行后端）+ 自动验收 + 阶段记录 + 变更日志 + 回滚；固定模式（三段 / 八段）经本包服务面注册。
 
-> 状态: 批次 4 已实现（`TASKS.md` 任务 1 至 14 通过；任务 15 真机联调未执行，前置为宿主 `subagents` 与 `workflowEngine` 已挂载）。
+> 状态: 已实现（批次 4 起，后续按条目补齐多树、进入提示、`flow set`、只读白名单、阶段 / 日志归档与 `/task` 整树；2026-12-14 起真机验证记录见 `docs/archived/` 下各追踪文档）。
 
 ## 用途与边界
 
@@ -13,33 +13,38 @@ DSH（DeepSeek Harness）进程内集成插件。把「任务是什么」做成�
 
 服务面 `cFlow`（其他包经 `ctx.get("cFlow")` 取用）:
 
-1. `register({ name, description?, stages?, build? })`: 注册固定模式，返回注销函数。`stages` 每项为 `{ name, order, readonly?, gate?, accept? }`，`c_flow_decompose({ mode })` 按这份阶段表建骨架；`build` 仍保留在登记签名里，当前建树不调用它。本包自带内置模式 `free`（自由分解，无阶段声明）。
+1. `register({ name, description?, stages?, build? })`: 注册固定模式，返回注销函数。`stages` 每项为 `{ name, order, readonly?, gate?, accept?, note? }`（`note` 是进入该阶段节点时随提示下发的阶段文案），`c_flow_decompose({ mode })` 按这份阶段表建骨架；`build` 仍保留在登记签名里，当前建树不调用它。本包自带内置模式 `free`（自由分解，无阶段声明）。
 1. `decompose({ parentId?, mode?, nodes?, sessionId? })`: 只能分解当前任务（`parentId` 缺省取当前任务，指向别的节点即拒绝并回明确错误）；`mode` 与 `nodes` 二选一，给 `mode` 在当前任务下按该模式阶段表建「每阶段一个子节点」的骨架，给 `nodes` 按声明挂子任务。两者都不给时取 `switch` 留下的待用模式。没有任务树时直接报错「还没有任务树，分解前先用 c_flow_run new 起根」。子节点一律继承当前任务的阶段归属，显式给 `stage` 会被拒绝；每个 `nodes` 项必须显式声明验收：`acceptKind: "mechanical"` 带 `acceptCommand`，或 `acceptKind: "semantic"` 带 `acceptCriteria`，缺声明、只给 `skipped`、声明不完整都整次拒绝且树不变。返回 `{ rootId, parentId, nodes }`。
-1. `status({ rootId?, sessionId? })`: 只读返回 `{ rootId, mode?, currentNodeId, currentGoal, currentNode, pending, allDone, loop, paused, tree, stages, logs, sessionId }`；`currentNodeId` 与 `currentNode` 是当前任务（后序第一个「状态非 `done` 且（无子节点或子节点全部 `done`）」的节点），元数据里的 `currentNodeId` 只在整树完成时用来显示末节点；`pending` 是尚未完成的节点（先序，状态非 `done`，含 `failed` / `blocked`），`allDone` 是未完成清单为空。无树即抛明示例外。
+1. `status({ rootId?, sessionId? })`: 只读返回 `{ trees, mode?, currentNodeId, currentGoal, currentNode, pending, loop, paused, stages, logs, sessionId? }`；`trees` 是会话里的全部树（活跃树在前，其余按建树时间倒序；每棵给 `rootId` / `goal` / `status` / `active` / `createdAt` / `mode?` / `nodeCount` / `doneCount` / `nodes`）；`rootId` 只允许传活跃树根，传其它根报错；阶段记录与变更日志只回活跃树的那部分。`currentNodeId` 与 `currentNode` 是当前任务（后序第一个「状态非 `done` 且（无子节点或子节点全部 `done`）」的节点），元数据里的 `currentNodeId` 只在整树完成时用来显示末节点；`pending` 是活跃树里尚未完成的节点（先序，状态非 `done`，含 `failed` / `blocked`）。无树即抛明示例外。
 1. `select({ task?, type?, sessionId? })`: 不给任务描述时回候选清单（含 `free`）；给了描述且唯一候选才选定，候选多于一个回清单与「需显式指定」（本批不自动顶替）。
 
 模型工具（经 `cTool.register` 登记，回执直接返回数据对象，错误抛异常）:
 
-1. `c_flow_run`: `action` 取 `new`（唯一建根入口，建的永远是自由根，可带 `goal`；建完即暂停推进）/ `continue`（开启自动推进；当前任务已 `failed` / `blocked` 时先把该节点置回 `pending`、重试计数清零，再跑一次执行后端与验收）/ `pause`（暂停自动推进）；回执 `{ root, rootNode, currentNode, loop }`。
+1. `c_flow_run`: `action` 取 `new`（唯一建根入口，建的永远是自由根，可带 `goal`；建完即暂停推进；一个会话只留一棵活跃树——活跃树根未完成时起根报错，根已完成时按 `root` → `root2`… 递增新根并保留旧树）/ `continue`（开启自动推进；当前任务已 `failed` / `blocked` 时先把该节点置回 `pending`、重试计数清零，再跑一次执行后端与验收）/ `pause`（暂停自动推进）；回执 `{ root, rootNode, currentNode, loop }`。
 1. `c_flow_decompose`: 入参同 `cFlow.decompose`（`parentId?` / `mode?` / `nodes?`）；回执 `{ rootId, parentId, nodes }`。
-1. `c_flow_status`: 入参 `rootId?`；回执同 `cFlow.status`（含 `pending` 未完成清单与 `allDone`）。
+1. `c_flow_status`: 入参 `rootId?`；回执同 `cFlow.status`（含 `trees` 全部树与 `pending` 未完成清单）。
 
 slash 命令（经 `cCommand.register` 登记，回执 `{ kind, text }`，均带 `--json` 标志）:
 
-1. `flow rollback <node-id>`: 回滚到指定节点（须由用户下指令触发，不可逆）。
+1. `flow rollback [node-id]`: 回滚到指定节点（缺省退到先序上一个节点；须由用户下指令触发，不可逆）。
+1. `flow set <node-id> <state>`: 人工把某个节点置为指定状态，`state` 取 `pending` / `done` / `failed` / `blocked`；越过自动判据（有未完成子节点也能置 `done`，回执注明未核验），追加一条 `source=manual` 的 `advance` 日志、不写阶段记录；置 `pending` 清重试计数，置 `failed` / `blocked` 同时暂停推进；不动当前节点游标。
 1. `switch <mode>`: 只记「下次分解的缺省模式」（`c_flow_decompose` 既没给 `parentId` 也没给 `mode` 时取它），不动当前树，也不影响建根。
-1. `task`: 只读缩进树加状态行（循环 / 进度 / 会话定位）。
+1. `task`: 只读任务树（活跃树缩进树 + 已完成树摘要）与状态行（循环 / 进度 / 未完成清单 / 会话定位）。
 1. `goal`: 只读当前节点目标（与 `status.currentGoal` 逐字一致）。
 1. `loop`: 只读循环状态（推进是否在跑、重试计数、暂停状态、最近一行状态）。
 
 ## 建根、分解与当前任务
 
 1. 建根: `c_flow_run new` 是唯一建根入口，建的永远是自由根（无阶段声明，验收方式落到 `skipped`，目标取 `goal`，不给取「当前任务」）；建根成功后调 `cPush.pause()` 并置本包暂停态，所以建根后默认不推进，模型选「完成」时用 `c_flow_run continue` 开推进。`c_flow_decompose` 与 `cFlow.decompose` 永不建根，没有树时调用直接报错。
+1. 多树: 一个会话只留一棵活跃树，已完成的树留在 S 级、数量不限。活跃树根未完成时再 `c_flow_run new` 报错（含活跃根与未完成节点数，提示改用 `c_flow_decompose`）；根已完成时按 `root` → `root2` → `root3`… 递增根 id 建新树，旧树的节点、阶段记录与日志原样保留，阶段 / 日志序号接着旧树游标走。
 1. 固定模式分两步: 先 `c_flow_run new`（可带 `goal`），再 `c_flow_decompose({ mode })`，在当前任务（此时即根）下按模式阶段表建骨架，每个阶段一个子节点；阶段子节点按语义验收，验收标准取该阶段 `accept` 文本（为空取阶段名），同父顺序按阶段 `order` 升序给 1 至 N，阶段归属随子节点继承，只读阶段的门禁随之生效。
 1. 当前任务: 后序第一个「状态非 `done` 且（无子节点或子节点全部 `done`）」的节点，等价说法是先序深度优先的第一个未完成叶子；子节点已全 `done` 的父节点排在其后序位置，因此上一阶段验完才轮到父节点自己验收，且父节点优先于它的后续兄弟。`failed` / `blocked` 的节点仍是当前任务。
 1. 父节点验收: 分解不改父节点任何字段；子节点全部 `done` 后由推进按父节点原声明验收（`mechanical` 走 `cRun.exec`、`semantic` 起一次性子代理判完成、`skipped` 视为通过）。分解出的子节点一律继承父节点 `stage`（含 `readonly`）。
 1. 推进与停住: 回合末推进先看 `cPush.status().mode`，`paused` 时跳过（`cPush` 缺面或 `status()` 抛错按暂停处理）；当前任务为 `failed` / `blocked` 时自动推进直接停下，调 `cPush.pause()` 并投一条一次性提示（含节点 id、状态、可选下一步），不写节点也不动重试计数；整树完成时保留末节点的完成态显示并暂停。
 1. 任务清单: 保持位仍只写当前任务一段（当前节点目标与执行规划条目），当前任务按上述规则现算。
+1. 进入提示: 进入节点时（建根后根节点、分解后首子节点）经 `c-guide` 投一条一次性提示，匹配文本取 `pushMessage`；内容为目标 + 阶段文案（`stage.note`，纯静态）+ 验收命令 / 标准 + 分支行（叶子：先判断本节点能否拆分；父节点验收轮：子任务已全部完成，现在做验收）。异常叶子（无子节点 + `command` 后端无脚本 + 验收 `skipped` 且无标准）判 `blocked`、写阶段记录与日志、停 `cPush.pause()` 并投停住说明。
+1. 只读阶段门禁: 写类工具（`write` / `edit` / `apply_patch` / `patch` / `hash_edit`、条件型 `ast_replace` 写态与 `md_logic` 替换）照旧拦；`bash` / `c_run` 在 `readonlyShellAllow` 白名单非空时放行「简单只读命令」（不含重定向 / 管道 / 组合符，去前导赋值后首词命中白名单），其余整体拦。白名单为空 = 只读阶段整体拦 shell。
+1. 阶段记录与日志归档: `stagesKeep` / `logsKeep` 为 0（缺省）时不清理；为正数时每次提交后把最早的超额条目搬 P 级分类 `c-flow-archive`（键带 `stage-` / `log-` 前缀）再从 S 级删除；任一步失败按「本次不清理」处理，不阻塞推进。
 
 示例（固定模式，`plan` 由批次 5 的模式包登记；命令按次序执行）:
 
@@ -64,13 +69,17 @@ slash 命令（经 `cCommand.register` 登记，回执 `{ kind, text }`，均带
 
 ## 配置
 
-profile 用户 patch 里按 bundle 条目 id `c-flow` 追加 `config`；三个键，非法值回退缺省且只告警一次:
+profile 用户 patch 里按 bundle 条目 id `c-flow` 追加 `config`；七键，非法值回退缺省且只告警一次:
 
-| 编号 | 配置键             | 缺省                                     | 含义                                                                              |
-| ---- | ------------------ | ---------------------------------------- | --------------------------------------------------------------------------------- |
-| 1    | `maxRetries`       | 8                                        | 节点验收打回上限；达上限置 `failed` 并调 `cPush.pause()`                          |
-| 2    | `commandTimeoutMs` | 60000                                    | 验收命令与 command 后端的超时（毫秒；上限 600000，沿用 c-run 口径）               |
-| 3    | `pushMessage`      | `继续当前任务：查询并完成正在进行的任务` | 一次性提示规则的匹配文本；缺省与 c-push 的固定推进消息同文，c-push 改文案时须同步 |
+| 编号 | 配置键               | 缺省                                     | 含义                                                                              |
+| ---- | -------------------- | ---------------------------------------- | --------------------------------------------------------------------------------- |
+| 1    | `maxRetries`         | 8                                        | 节点验收打回上限；达上限置 `failed` 并调 `cPush.pause()`                          |
+| 2    | `commandTimeoutMs`   | 60000                                    | 验收命令与 command 后端的超时（毫秒；上限 600000，沿用 c-run 口径）               |
+| 3    | `pushMessage`        | `继续当前任务：查询并完成正在进行的任务` | 一次性提示规则的匹配文本；缺省与 c-push 的固定推进消息同文，c-push 改文案时须同步 |
+| 4    | `subagentProvider`   | `spawn`                                  | 语义验收与 subagent 后端用的宿主子代理 provider 名                                |
+| 5    | `readonlyShellAllow` | `[]`（不启用白名单）                     | 只读阶段放行的只读命令名白名单；空数组 = 只读阶段整体拦 `bash` / `c_run`          |
+| 6    | `stagesKeep`         | 0                                        | 阶段记录保留条数（0 = 不清理）；超额最早条目搬 P 级 `c-flow-archive`              |
+| 7    | `logsKeep`           | 0                                        | 变更日志保留条数（0 = 不清理）；同 `stagesKeep` 口径                              |
 
 示例（写在 profile 的用户 patch 里，覆盖本包条目）:
 
@@ -87,8 +96,8 @@ profile 用户 patch 里按 bundle 条目 id `c-flow` 追加 `config`；三个�
 c-flow/
   src/        入口 index.ts、类型面 types.ts、存续 store.ts、树 tree.ts、清单 checklist.ts、
               执行后端 executor.ts / hosts.ts、验收 accept.ts、推进任务 engine.ts、门禁 gate.ts、
-              工具 tools.ts、命令 commands.ts、配置 config.ts、ctx / log / ids 小件
-  tests/      fake-host.ts（假面）与 15 个 *.test.ts
+              工具 tools.ts、命令 commands.ts、配置 config.ts、ids.ts、ctx.ts、log.ts
+  tests/      fake-host.ts（假面）与 21 个 *.test.ts
   PLAN.md     内部结构、数据结构、实现步骤、验收口径与偏差记录
   DESIGN.md   任务树存续、推进-验收循环、清单与门禁的机制（重包）
   TASKS.md    可机械验证的任务清单与执行结论

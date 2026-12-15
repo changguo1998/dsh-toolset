@@ -1,5 +1,7 @@
 # 实现方案(新代)
 
+> 落地状态（2026-12-15 注记）: 本文件是规划期方案存档; 批次 0–8 已于 2026-12-05 至 2026-12-12 完成（登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`）。文中「工作树隔离」「主分支保持原样」「本分支不预写」等为规划期约定; 现状以各包代码、`README.md` 与 `docs/` 为准。已知未做项（`preference-analysis` 功能暂缓、组 5 规则包与 `output-compress` 不承接等）见第 8 节风险与 `docs/BACKLOG.md` 挂起项。
+
 ## 目的
 
 把 `docs/new-generation/PACKAGES.md` 的 21 包规划落成一套可独立开发、独立验证的新版本: 分层与依赖、批次划分、逐包接口与落地要点、与现状的对照、风险与验收。

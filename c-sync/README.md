@@ -10,13 +10,13 @@ DSH（DeepSeek Harness）进程内插件：同步面 —— 共享资源登记�
 
 消费方一律 `ctx.get("cSync")` 取用（`ctx.cSync` 只是极简 ctx 的属性直挂退化形态）。方法清单见 `docs/new-generation/IMPLEMENTATION.md` 5.0.1；类型在 `src/index.ts` 导出，消费方只 `import type`。
 
-| 编号 | 方法                                  | 用途                                       |
-| ---- | ------------------------------------- | ------------------------------------------ |
-| 1    | `register` / `unregister`             | 登记 / 释放共享资源，回句柄                |
-| 2    | `allocate` / `wake`                   | 队列取号（含等待） / 投信号并归还号位      |
-| 3    | `exclusive`                           | 跨进程互斥，回租约（键、令牌、`release`）  |
-| 4    | `status`                              | 只读快照：资源、持有者、等待队列、更新时间 |
-| 5    | `now` / `schedule` / `interval`       | 读钟与进程内排期                           |
+| 编号 | 方法                                  | 用途                                                                     |
+| ---- | ------------------------------------- | ------------------------------------------------------------------------ |
+| 1    | `register` / `unregister`             | 登记 / 释放共享资源，回句柄                                              |
+| 2    | `allocate` / `wake`                   | 队列取号（含等待） / 投信号并归还号位                                    |
+| 3    | `exclusive`                           | 跨进程互斥，回租约（键、令牌、`release`）                                |
+| 4    | `status`                              | 只读快照：资源、持有者、等待队列、更新时间                               |
+| 5    | `now` / `schedule` / `interval`       | 读钟与进程内排期                                                         |
 | 6    | `report` / `aliasList` / `aliasClear` | 会话上报、别名列表与清除（别名 = `<前缀><词表词>`，撞名接随机 4 位 hex） |
 
 关键语义：
@@ -28,7 +28,7 @@ DSH（DeepSeek Harness）进程内插件：同步面 —— 共享资源登记�
 
 ## 命令
 
-`lived-sessions`（在线会话）：装配期经 `ctx.get("cCommand").register(...)` 登记，输出每行「别名 / 会话 id / 在线」。`cCommand` 未就绪时只告警，并在宿主 `ready` 事件后重试一次；本包不 `import` c-command。
+`lived-sessions`（在线会话）：装配期经 `ctx.get("cCommand").register(...)` 登记（传调用方 ctx，注销随插件释放），输出按显示宽度对齐的三列（别名 / 会话 id / 在线），回执形状 `{ kind: "success", text }`。`cCommand` 未就绪时只告警，并在宿主 `ready` 事件后重试一次；本包不 `import` c-command。
 
 ## 配置
 

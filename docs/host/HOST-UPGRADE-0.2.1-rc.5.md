@@ -61,7 +61,7 @@
 - `docs/host/HOST-PACKAGES.md`: 头部版本口径补 rc.5 复核注记 (包计数不重生成, 仍为 rc.2 安装树实测)。
 - `docs/host/DSH-CTX-API.md`: 补 rc.5 复核注记 (逐条研读基线不变)。
 - **未改**: `scripts/install.sh` / `scripts/test-install.sh` / 各包 smoke 的 `REQUIRED_VERSION` (安装树未升级, 抬门槛会与本机状态不一致)、`docs/STATUS.md`(按 `WORKFLOW-STANDARD.md` §4.6 由用户择时更新)。
-- **2026-11-04 追加 (升级任务)**: 上一条的「未改」已被后续任务取代 —— `scripts/install.sh` 默认版本、`scripts/test-install.sh` 假版本串、4 个包 smoke 的 `REQUIRED_VERSION` 与同名 README、根 `devDependencies` 与 `pnpm-lock.yaml`、`e2e/README.md`、`TUI/docs/COMMANDS.md`、`docs/ARCHITECTURE-REUSE.md` / `docs/STATUS.md` 基线、本文件与 `HOST-PACKAGES.md` 的版本口径全部改到 `rc.5`; 过程记录见 `docs/implementation/2026-11-04-host-upgrade-0.2.1-rc.5-install.md`。
+- **2026-11-04 追加 (升级任务)**: 上一条的「未改」已被后续任务取代 —— `scripts/install.sh` 默认版本、`scripts/test-install.sh` 假版本串、4 个包 smoke 的 `REQUIRED_VERSION` 与同名 README、根 `devDependencies` 与 `pnpm-lock.yaml`、`e2e/README.md`、`TUI/docs/COMMANDS.md`、`docs/ARCHITECTURE-REUSE.md` / `docs/STATUS.md` 基线、本文件与 `HOST-PACKAGES.md` 的版本口径全部改到 `rc.5`; 过程记录见 `docs/archived/2026-11-04-host-upgrade-0.2.1-rc.5-install.md`。
 
 ## 7. 未做 / 待办
 

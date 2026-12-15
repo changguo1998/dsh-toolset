@@ -12,7 +12,7 @@ DSH（DeepSeek Harness）进程内插件：命令注册 —— 声明方只写�
 
 `ctx.get("cCommand")`（声明方按结构化类型赋值，不必 import 本包实现）。
 
-1. `cCommand.register(spec)`：登记一条命令声明，返回幂等注销函数；声明非法时抛 `SpecError`（命令名不合法、执行回调与非空子命令都空、枚举取值与同级子命令重名、同级子命令重名、参数名重名）。
+1. `cCommand.register(spec, options?)`：登记一条命令声明，返回幂等注销函数；`options` 可带 `ctx`，注销函数会挂到调用方 `ctx.effect` 上、随调用方释放自动注销（不给 `ctx` 时行为不变）；声明非法时抛 `SpecError`（命令名不合法、执行回调与非空子命令都空、枚举取值与同级子命令重名、同级子命令重名、参数名重名）。
 2. `cCommand.completions(prefix?)`：补全与查结构读口，返回补全树（名称、说明、参数、子命令）；前缀按空白切段逐级过滤，末段以 `-` 开头时按 `--name` 前缀过滤参数。不依赖词法解析。
 
 声明形状（`CommandSpec`，字段级定义见 `PLAN.md` 第 2 节）：
@@ -50,8 +50,9 @@ const dispose = cCommand.register({
 1. `cd c-command && npm run check` / `npm run build` / `npm test`；用例放 `tests/*.test.ts`（`node --test`）。
 2. 参数增补（对应宿主 `CommandDefinition` 同名字段）：`definitionId`（缺省 `c-command:<命令名>`）、`attachments`（对应 `input.attachments`，缺省 false）、`recordInput`（缺省不传）。
 3. 宿主接入失败（缺 `ctx.commands` 或 `register` 抛错）只告警一次：命令只留本包目录（`completions` 仍可查），`register` 本身不抛错，服务面照常可用。
-4. c-parse 缺失、抛错或 structure 回执不合约定时，handler 回 `{ kind: "error", text: "命令解析不可用：…" }` 并告警一次，不从本包另起分词。
-5. 带管道时只路由首段，回执附「管道其后 N 段未执行」提示；词段被截断时附「按已得词段路由」提示。
+4. 注销挂调用方 ctx：`register(spec, { ctx })` 时把注销函数交给 `ctx.effect`；`effect` 抛错只告警一次，注销函数仍可由调用方自行调用（双路径幂等）。
+5. c-parse 缺失、抛错或 structure 回执不合约定时，handler 回 `{ kind: "error", text: "命令解析不可用：…" }` 并告警一次，不从本包另起分词。
+6. 带管道时只路由首段，回执附「管道其后 N 段未执行」提示；词段被截断时附「按已得词段路由」提示。
 
 ## 文档
 

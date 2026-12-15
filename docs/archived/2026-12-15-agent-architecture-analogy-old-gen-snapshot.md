@@ -1,11 +1,12 @@
 # AGENT 设计讨论整理 —— 计算机体系结构类比
 
-> 职责：官方 agent 架构与 DSH 接口对照（task-engine、knowledge-base 的设计依据）
-> 不负责：现状描述（见 `docs/STATUS.md`）
-> 过期条件：宿主 agent 架构变化时复核
+> 职责：官方 agent 架构与 DSH 接口对照（旧代 41 包时期 task-engine、knowledge-base 的设计依据）
+> 不负责：现状描述（新代现状见 `docs/PACKAGES.md` 与各包 `README.md`；旧代快照见 `docs/archived/2026-12-05-status-old-gen-snapshot.md`）
+> 过期条件：宿主 agent 架构变化时复核；本文件已为旧代历史参考（2026-12-15 归档）
 
 > 主题：用计算机体系结构的视角重新审视 agent 系统的功能划分、执行模型与确定性控制。
-> 用途：作为 agent 系统设计与实现的架构参考（姊妹文档：`archive/PI-DSH-FEATURE-COMPARISON.md`，已归档的迁移调研；已落地的插件与状态见 `STATUS.md`）。
+> 用途：作为 agent 系统设计与实现的架构参考（姊妹文档：`archive/PI-DSH-FEATURE-COMPARISON.md`，已归档的迁移调研）。
+> 历史说明（2026-12-15）：本文写于旧代 41 包时期，正文中的 `task-engine` / `memory-base` / `glla` 与「已落地」均为当时口径；这些旧包已随新代重建删除（新代对应 `c-flow` 等，见 `docs/new-generation/` 与 `docs/PACKAGES.md`）。保留作架构讨论的历史参考。
 
 ## 0. 一句话主线
 
@@ -365,7 +366,7 @@ root                             [ ] root
 
 ## 16. 实现清单与 dsh 接口对照
 
-> 接口对照基于 dsh `0.1.2-rc.1` 源码核对；当前契约基线为 `dsh-v0.1.7-rc.2`（见 `docs/host/DSH-CTX-API.md`）。本节清单已落地为 `task-engine` 插件（首版与边界见 `task-engine/README.md`、`STATUS.md`）。
+> 接口对照基于 dsh `0.1.2-rc.1` 源码核对（历史）；本节清单在旧代落地为 `task-engine` 插件（该包已随新代重建删除，新代流程引擎为 `c-flow`）。
 
 ### 16.1 实现内容
 

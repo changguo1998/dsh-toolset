@@ -4,7 +4,7 @@
 > 不负责：服务接口与参数的定稿（见 `docs/new-generation/IMPLEMENTATION.md` 5.0.1 c-flow 段、5.0.2 第 9 至 11 条、5.0.3 第 5 至 8 条与 5.15）、重包机制叙述（见 `c-flow/DESIGN.md`）、逐项验证命令（见 `c-flow/TASKS.md`）。
 > 口径：本包属重包，机制文档另见 `c-flow/DESIGN.md`；本文件只定计划，实现偏差在实现期回写第 8 节。
 > 追记（2026-12-13）：用户裁定完成口径迁移 —— 建根只经 `c_flow_run new`、删除节点 `container` 字段、当前任务改为后序第一个未完成且子节点全部 `done` 的节点、回合末推进受 `cPush.status` 门控。第 8 节第 7、12、13、14、15 条与正文第 1.1 至 1.3、7.10 节中关于起根、容器节点与推进门控的旧叙述保留作历史并已标注作废，现行口径以第 9 节追记为准。
-> 依据：功能边界与技术方案见 `docs/new-generation/PACKAGES.md` 第 15 节；批次与验收见 `docs/new-generation/IMPLEMENTATION.md` 第 3 节层表第 4 行、第 4 节批次表第 4 行、4.1 与 4.3；用户口径见 `docs/implementation/2026-12-06-new-gen-batch4.md`「决策」（第 1 至 23 项）与本文件第 7 节。宿主可选取用面见 `docs/host/DSH-CTX-API.md` 与 `docs/host/HOST-PACKAGES.md`。
+> 依据：功能边界与技术方案见 `docs/new-generation/PACKAGES.md` 第 15 节；批次与验收见 `docs/new-generation/IMPLEMENTATION.md` 第 3 节层表第 4 行、第 4 节批次表第 4 行、4.1 与 4.3；用户口径见 `docs/archived/2026-12-06-new-gen-batch4.md`「决策」（第 1 至 23 项）与本文件第 7 节。宿主可选取用面见 `docs/host/DSH-CTX-API.md` 与 `docs/host/HOST-PACKAGES.md`。
 
 ## 1. 目标与接口引用
 
