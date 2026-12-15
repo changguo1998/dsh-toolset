@@ -38,6 +38,8 @@ export interface ToolRegistrationLike {
   ) => Promise<unknown>;
   readonly shortDescription?: string | undefined;
   readonly source?: string | undefined;
+  /** 是否初始工具（保留完整定义、不走短说明与揭示）；缺省非初始。 */
+  readonly initial?: boolean | undefined;
 }
 
 /** cTool 服务面的结构面。 */
@@ -199,6 +201,7 @@ export function runToolDeclaration(deps: RunToolDeps): ToolRegistrationLike {
     shortDescription: TOOL_SHORT_DESCRIPTION,
     parameters: TOOL_PARAMETERS,
     source: "c-run",
+    initial: true,
     execute: async (
       input: unknown,
       context?: ToolExecutionContextLike,

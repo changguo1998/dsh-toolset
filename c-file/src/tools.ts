@@ -440,6 +440,7 @@ export function buildFileTools(runtime: ToolRuntime): ToolRegistrationLike[] {
     {
       name: "c_file_structure",
       shortDescription: "理解代码或文档结构：符号树 / 节树 / 两层大纲",
+      initial: true,
       description:
         "理解代码或文档结构。kind=symbols 给符号树（函数、类、方法、变量等）, kind=sections 给文档节树（标题层级、代码块、链接）, kind=outline 把符号树或节树压成带行号的两层大纲（第三层起折叠为省略标记）。节点带结构化位置 { path, start, end } 与紧凑文本 path:起行-止行。",
       parameters: STRUCTURE_PARAMETERS,
@@ -449,6 +450,7 @@ export function buildFileTools(runtime: ToolRuntime): ToolRegistrationLike[] {
     {
       name: "c_file_search",
       shortDescription: "搜索代码或文档位置：文本逐行匹配或结构节点比对",
+      initial: true,
       description:
         "搜索代码或文档位置。pattern 为字面量时逐行子串匹配, 为 `re:` 前缀或 `/.../` 包裹时按正则逐行匹配；加 `symbols:` / `sections:` 前缀或用 kind 指定时按 c-parse 的结构节点比对。命中按 limit（缺省取配置 maxHits）截断并置 truncated, 每条命中带结构化位置与紧凑文本。",
       parameters: SEARCH_PARAMETERS,
@@ -460,6 +462,7 @@ export function buildFileTools(runtime: ToolRuntime): ToolRegistrationLike[] {
     {
       name: "c_file_refs",
       shortDescription: "查询引用位置：入边与可选传递闭包",
+      initial: true,
       description:
         "查询引用位置。target=symbol 时按 path（文件或目录）逐文件现算该符号的调用点与引用点（不做索引）; transitive 为真时对命中文件声明的符号再展开一层并按位置去重。结果按文件分组, 带结构化位置、层数与可选 via, 超上限置 truncated。",
       parameters: REFS_PARAMETERS,

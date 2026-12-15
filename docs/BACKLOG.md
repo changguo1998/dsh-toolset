@@ -14,9 +14,10 @@
 
 > 顺序依据：**修复类置顶 → 依赖链 → 工作量升序**（2026-11-03 用户裁定重排并重新编号, 取代 2026-10-18 的「修复类优先 → 依赖深度升序 → 工作量升序」; 组内先看前置关系, 有前置项排在各自前置之后, 再按工作量升序）；同工时任「缺陷优先于行为改动 → 高优先级优先 → 保持原相对顺序」。前置关系另写在各条行内；模块级条目在跨层引用时写明文件路径（如 `<包名>/docs/BACKLOG.md`）。优先级：P0 > P1 > P2 > P3。
 
+- **c-run：以解释器命令开头的 shell 脚本被误判为 node / python 脚本，语法检查必失败**（登记 2026-12-15）：c-run 自动语言识别在 cParse 嗅探得 `unknown` 后由 `scriptHint` 命中 `node`（`c-run/src/service.ts:62-68`），于是把 `node -e '…'` 这类 shell 命令整条当 node 脚本做语法检查，c-parse 报语法错（本任务 a5 验收命令即复现；c-flow 已改为机械验收与 command 后端显式传 `language: "bash"` 规避，见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md` 第 70 条）。直接经 `c_run` 自动识别时仍会误判。期望：`scriptHint` / `detectLanguage` 对「以解释器命令开头的 shell 行」优先判 bash（如首词为 `node` / `python` / `bash` / `sh` 等）；补 c-run 用例 → 优先级 P2 → 来源: 2026-12-15 本任务 a5 机械验收失败（追踪文档 `docs/archived/2026-12-15-tool-initial-set.md`）。
 - **c-flow：语义验收子代理只拿到节点文本，核验不了外部事实**（登记 2026-12-14）：语义验收的一次性子代理只收到「节点 id / 目标 / 验收标准」三行（`c-flow/src/accept.ts:133`），拿不到会话记录与用户确认（实测时子代理能读仓库文件、会引用追踪文档行号），所以像「用户确认…」「真机验证通过」这类口径注定判 `不通过` 并重试到上限（本任务建树时踩到）。期望：语义验收的判定输入可以带证据来源（如验收命令输出、指定文件片段或一条 `acceptCommand` 先跑），或明确规范「验收标准只写可在仓库内机械核对的判据」→ 优先级 P2 → 来源: 2026-12-14 本任务任务树推进受阻（见 `docs/archived/2026-12-14-c-flow-entry-prompt.md`）。
 
-2026-12-14 的三条 TUI 条目、16 条审计缺口条目、c-sync 的 `lived-sessions` 列对齐条目、c-tool 揭示授权落盘条目、c-flow / TUI 的多树条目、TUI 的 `-c` 恢复条目、2026-12-15 的 TUI 状态行性能采集条目、文档过时内容清理条目与 TUI CLI 启动模型参数条目均已完成，登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md` 第 61–88 行。
+2026-12-14 的三条 TUI 条目、16 条审计缺口条目、c-sync 的 `lived-sessions` 列对齐条目、c-tool 揭示授权落盘条目、c-flow / TUI 的多树条目、TUI 的 `-c` 恢复条目、2026-12-15 的 TUI 状态行性能采集条目、文档过时内容清理条目、TUI CLI 启动模型参数条目与初始工具集调整条目均已完成，登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md` 第 61–89 行。
 
 ## 2. 里程碑
 

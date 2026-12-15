@@ -1,7 +1,7 @@
 /**
  * 用例：模型面工具 `c_channel`（登记声明与三 action 分派）。
  *
- * 判据: 登记声明含 `name: "c_channel"` / `initial: true` / 三 action 枚举; send 回消息 id,
+ * 判据: 登记声明含 `name: "c_channel"` / `initial: false` / 三 action 枚举; send 回消息 id,
  *   inbox 一次全取, lookup 回在线目标; 未知动作与缺参数回结构化失败（不抛给模型）;
  *   服务面失败原样变成 `c-channel:` 起头的 error 文案; cTool 缺面告警一次并回 `missing`;
  *   注销函数摘掉登记。口径见 `IMPLEMENTATION.md` 5.0.2 第 5 条与 `PLAN.md` 第 1 节。
@@ -57,7 +57,7 @@ function makeDeps(options: { failSend?: boolean; failReceive?: boolean } = {}) {
   return { deps, calls, messages };
 }
 
-test("登记声明: 名称、三 action、初始工具与短说明", async () => {
+test("登记声明: 名称、三 action、非初始工具与短说明", async () => {
   const registrar = new FakeToolRegistrar();
   const { deps } = makeDeps();
   const outcome = registerChannelTool(registrar, deps, () => undefined);
@@ -65,7 +65,7 @@ test("登记声明: 名称、三 action、初始工具与短说明", async () =>
   const tool = registrar.tools[0];
   assert.equal(tool?.name, CHANNEL_TOOL);
   assert.equal(tool?.name, "c_channel");
-  assert.equal(tool?.initial, true);
+  assert.equal(tool?.initial, false);
   assert.equal(typeof tool?.shortDescription, "string");
   assert.match(tool?.description ?? "", /只和根会话交流/u);
   const schema = CHANNEL_PARAMETERS as {

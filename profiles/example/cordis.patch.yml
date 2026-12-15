@@ -69,9 +69,18 @@
   name: '@dsh-toolset/c-memory'
 
 # 流程控制（c-flow）：任务树、阶段记录与变更日志存 c-memory 的 S 级（键前缀 `flow/`）；
-# 宿主 goal / todo 在新代停挂，由 c-flow 承担同等能力（停挂在部署层，不在本文件）。
+# 宿主 goal / todo 的模型面工具在本文件下方停挂（`tool-goal` / `tool-todo`），由 c-flow 承担
+# 同等能力；goal 服务与 `/goal` 命令保留。
 - id: c-flow
   name: '@dsh-toolset/c-flow'
+
+# 停挂宿主 goal / todo 的模型面工具：任务树、推进与验收由 c-flow 承担，避免两套并存抢注入与状态。
+# 只停模型面工具条目（`todo_write` / `create_goal` / `get_goal` / `update_goal` 不在工具面）；
+# `goal` 服务、`goal-round-driver` 与 `/goal` 命令保留。
+- id: tool-goal
+  disabled: true
+- id: tool-todo
+  disabled: true
 
 # 简单拦截（c-constrain）：只收「工具名单 + 固定提示」的静态规则，命中即拦并回提示。
 # 需要阶段 / 参数 / 会话上下文的规则由所属包直连 c-boundary，不写在这里。

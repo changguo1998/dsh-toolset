@@ -1,7 +1,7 @@
 /**
  * c-flow 验收链: 机械命令、语义子代理、无命令记 `skipped`, 以及阶段记录的组装。
  *
- * 职责: 按节点的 `acceptKind` 判一次验收并产出阶段记录 —— 机械命令经 `cRun.exec({ approval: "never" })`
+ * 职责: 按节点的 `acceptKind` 判一次验收并产出阶段记录 —— 机械命令经 `cRun.exec({ language: "bash", approval: "never" })`
  *   判退出码 0; 语义验收起一次性子代理, 按固定判词分流（含「通过」判 `passed`、含「不通过」判打回、
  *   其余判 `blocked`）; 无命令且非语义判 `skipped`（视为通过, 不静默吞掉）。
  * 边界: 只管一次验收, 打回计数与上限比较在 `c-flow/src/engine.ts`; 不写存续键（记录由引擎落盘）。
@@ -230,6 +230,7 @@ async function acceptMechanical(
   try {
     const result = await run.exec({
       script: command,
+      language: "bash",
       approval: "never",
       timeoutMs: deps.config.commandTimeoutMs,
     });

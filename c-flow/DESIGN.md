@@ -9,7 +9,7 @@
 1. 本包接管「任务是什么」：节点树、阶段声明、验收口径、执行后端、阶段记录与变更日志。
 1. 「什么时候推进」归 c-push（心跳：不让会话停下），「怎么跑命令」归 c-run，「内容怎么交给模型」归 c-guide（一次性投递）与 c-memory（C 级保持位）。
 1. 本包不判断活干得对不对：验收按节点声明的验收命令与验收标准自动执行，判据是退出码或一次性子代理的结论，不看会话历史。
-1. 结构只经 cMemory 的 S 级存续；阶段门禁只经 cBoundary 注册一个判别；不回写宿主 goal / todo（两者在部署层停挂，由本包承担同等能力）。
+1. 结构只经 cMemory 的 S 级存续；阶段门禁只经 cBoundary 注册一个判别；不回写宿主 goal / todo（两者的模型面工具 `tool-goal` / `tool-todo` 在各 profile 的用户 patch 停挂，由本包承担同等能力）。
 
 ## 2. 任务树的形状
 
@@ -175,13 +175,13 @@ running ── 刷新清单（幂等覆盖写保持位）→ 按树现算当前�
 
 ```text
 推进任务 → 执行后端
-  ├─ backend.kind = command  → cRun.exec({ script, approval: "never" })
+  ├─ backend.kind = command  → cRun.exec({ script, language: "bash", approval: "never" })
   ├─ backend.kind = subagent → ctx.subagents.startActivation(...)，等结束
   └─ backend.kind = workflow → ctx.workflowEngine.start({ script, meta, parent })，等 result 后 dispose
         │
         ▼
    验收（acceptKind）
-  ├─ mechanical：acceptCommand 经 cRun.exec({ approval: "never" })，退出码 0 判 passed
+  ├─ mechanical：acceptCommand 经 cRun.exec({ language: "bash", approval: "never" })，退出码 0 判 passed
   ├─ semantic  ：一次性子代理，指令含目标与验收标准，回执含「通过」判 passed、含「不通过」判打回、其余判 blocked
   └─ 无命令且非 semantic：判 skipped（视为通过，不静默吞掉）
         │

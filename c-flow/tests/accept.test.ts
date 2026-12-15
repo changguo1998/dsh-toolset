@@ -64,7 +64,12 @@ test("机械验收: 退出码 0 判 passed, 记录十字段齐全", async () => 
   const outcome = await acceptNode(node(), deps({ run }));
   assert.equal(outcome.kind, "passed");
   assert.deepEqual(run.calls, [
-    { script: "npm run check", approval: "never", timeoutMs: 60000 },
+    {
+      script: "npm run check",
+      language: "bash",
+      approval: "never",
+      timeoutMs: 60000,
+    },
   ]);
   assert.deepEqual(outcome.record, {
     seq: 7,

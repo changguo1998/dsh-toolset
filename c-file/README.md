@@ -6,7 +6,7 @@ DSH（DeepSeek Harness）进程内插件：文件只读查询 —— 结构理�
 
 ## 状态
 
-批次 6（工具面）已实现：`c_file_structure` / `c_file_search` / `c_file_refs` 三个工具可用，无服务面；单包 `check` / `build` / `test` 全通过。实现计划与偏差见 `PLAN.md`，任务与执行结论见 `TASKS.md`，机制口径见 `DESIGN.md`。
+批次 6（工具面）已实现：`c_file_structure` / `c_file_search` / `c_file_refs` 三个工具可用（均以 `initial: true` 登记，保留完整定义），无服务面；单包 `check` / `build` / `test` 全通过。实现计划与偏差见 `PLAN.md`，任务与执行结论见 `TASKS.md`，机制口径见 `DESIGN.md`。
 
 ## 工具
 

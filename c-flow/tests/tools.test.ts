@@ -228,6 +228,7 @@ test("回执不套信封: 直接是数据对象", () => {
   assert.equal(specs.length, 3);
   for (const spec of specs) {
     assert.equal(typeof spec.execute, "function");
+    assert.equal(spec.initial, true, "三个流程工具登记声明为初始工具");
     assert.equal((spec as { ok?: unknown }).ok, undefined);
   }
   void ({} as FlowStatus);

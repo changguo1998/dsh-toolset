@@ -34,7 +34,7 @@
 
 1. 短说明 = 显式短说明（trim 后非空）或全文首个非空行；未含 `c_tool_query` 时补一句「完整说明与参数 schema 经 c_tool_query 查询。」。
 2. 宽松占位 = `{ type: "object", properties: {}, additionalProperties: true, description: "完整参数 schema 经 c_tool_query 查询" }`；每次造新对象。
-3. 初始工具（登记声明 `initial: true`，或 `initialTools` 通配命中，或经 `declaredInitial` 声明）保留完整说明与完整 schema，不进 catalog、不受门禁。
+3. 初始工具（宿主工具由 `initialTools` 命中，仓内登记工具由登记声明 `initial: true`；两者均记入初始集）保留完整说明与完整 schema，不进 catalog、不受门禁。
 
 ## 3. 严格校验覆盖项
 
@@ -73,7 +73,7 @@ apply
 5. 影子注册失败仍纳管（`managed` 里保留），未揭示先拒绝，宁多拦不绕过门禁。
 6. 撤销影子与静态移出即恢复原状：`dispose()` 逐个调用登记返回值，移除收编条目与 `managed` 集合；`schemas()` 与接管前逐名一致。
 7. 提示：`scope: "all"` 尚未实现，配置命中时只告警一次并按 `root` 处理（PLAN 第 5 节第 6 条）。
-8. 缺省名单沿用旧代（`main` 的 `tool-consult`）：`initialTools` 12 个（`bash` / `read` / `glob` / `grep` / `ask_user_question` / `skill` / `write` / `edit` / `read_image` / `job_output` / `job_list` / `job_kill`）；`plainWhenTools` 6 个（`web_search` / `web_fetch` / `team_task_*` 四件）。显式配置整体替换缺省，不做并集；宿主 `when` 只当适配其它环境，本部署恒真。
+8. 缺省名单（2026-12-15 用户裁定）：`initialTools` 13 个宿主工具全名（`read` / `glob` / `grep` / `ask_user_question` / `skill` / `write` / `edit` / `read_image` / `job_output` / `job_list` / `job_kill` / `web_search` / `web_fetch`）；`plainWhenTools` 6 个（`web_search` / `web_fetch` / `team_task_*` 四件；`web_*` 同时在 `initialTools`，留在本名单只为不被当作白名单外条件工具静态移出）。仓内登记工具的初始身份由各包登记声明 `initial: true` 决定（当前 `c_tool_query` / `c_run` / `c_flow_*` / `c_file_*`）；显式配置整体替换缺省，不做并集；宿主 `when` 只当适配其它环境，本部署恒真。
 
 ## 5. 冻结与被拒登记
 

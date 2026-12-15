@@ -95,10 +95,10 @@ test(
       steps: [
         {
           atMs: BOOT_MS,
-          text: "先 c_tool_query 揭示 c_run，再调 c_run（language=bash，script=echo approval-ok）。",
+          text: "调 c_run（language=bash，script=echo approval-ok）。",
         },
         { atMs: BOOT_MS + 500, key: "enter" },
-        // 解释 → 两次工具调用 → 审批面板：留足时间后按「批准」
+        // 解释 → 工具调用 → 审批面板：留足时间后按「批准」
         { atMs: 90_000, key: "1" },
       ],
     });

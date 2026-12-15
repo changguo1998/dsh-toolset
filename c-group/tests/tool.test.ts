@@ -1,7 +1,7 @@
 /**
  * 用例：模型面工具 `c_group`（声明、参数校验与八动作分派）。
  *
- * 判据: 声明含 `name: "c_group"` / `initial: true` / `source: "c-group"` / 八动作枚举; 八动作
+ * 判据: 声明含 `name: "c_group"` / `initial: false` / `source: "c-group"` / 八动作枚举; 八动作
  *   各分派到对应服务方法并回 `ok: true` 文本; 未知动作回可用动作清单; 非法参数回 `ok: false`
  *   且 `code: "invalid"`（不抛到宿主）; 服务面的 `GroupError` 变成带 `code` 与 `next` 的回执;
  *   connect 把工具上下文的会话 id 当发起者传下去; 登记面缺 / 抛错回对应原因。口径见
@@ -162,11 +162,11 @@ test("入参包装: cTool 派发的 {arguments} 执行上下文里也能取到 a
   assert.equal(result["action"], "create");
 });
 
-test("声明: 名称、八动作、初始工具、来源与短说明", () => {
+test("声明: 名称、八动作、非初始工具、来源与短说明", () => {
   const tool = buildGroupTool(makeDeps().deps);
   assert.equal(tool.name, GROUP_TOOL);
   assert.equal(tool.name, "c_group");
-  assert.equal(tool.initial, true);
+  assert.equal(tool.initial, false);
   assert.equal(tool.source, "c-group");
   assert.equal(typeof tool.shortDescription, "string");
   assert.match(tool.description, /本进程内有效/u);

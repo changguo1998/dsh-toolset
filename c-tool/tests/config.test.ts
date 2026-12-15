@@ -2,17 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  DEFAULT_INITIAL_TOOLS,
   DEFAULT_PLAIN_WHEN_TOOLS,
   resolveConfig,
   expandInitialTools,
 } from "../src/config.ts";
 
-test("缺省名单沿用旧代口径: 12 个初始工具 + 6 个条件豁免", () => {
+test("缺省名单: 13 个宿主初始工具全名 + 6 个条件豁免", () => {
   const config = resolveConfig();
   assert.deepEqual(
     [...config.initialTools],
     [
-      "bash",
       "read",
       "glob",
       "grep",
@@ -24,8 +24,23 @@ test("缺省名单沿用旧代口径: 12 个初始工具 + 6 个条件豁免", (
       "job_output",
       "job_list",
       "job_kill",
+      "web_search",
+      "web_fetch",
     ],
   );
+  assert.equal(
+    config.initialTools.every((name) => !/[*?]/u.test(name)),
+    true,
+    "缺省名单是完整名字, 不含通配符",
+  );
+  assert.equal(
+    config.initialTools.includes("bash"),
+    false,
+    "bash 不在初始名单",
+  );
+  assert.equal(config.initialTools.includes("ask_user_question"), true);
+  assert.equal(config.initialTools.includes("web_search"), true);
+  assert.equal(config.initialTools.includes("web_fetch"), true);
   assert.deepEqual(
     [...config.plainWhenTools],
     [
@@ -38,6 +53,7 @@ test("缺省名单沿用旧代口径: 12 个初始工具 + 6 个条件豁免", (
     ],
   );
   assert.deepEqual([...config.allowedWhenTools], []);
+  assert.equal(DEFAULT_INITIAL_TOOLS.length, 13);
   assert.equal(DEFAULT_PLAIN_WHEN_TOOLS.includes("web_search"), true);
 });
 
@@ -54,6 +70,6 @@ test("缺省初始名单按当前工具面展开: 未挂载的名字只告警不
     "read",
     "glob",
   ]);
-  assert.deepEqual([...expanded.names], ["bash", "glob", "read"]);
-  assert.equal(expanded.unknown.length, 9);
+  assert.deepEqual([...expanded.names], ["glob", "read"]);
+  assert.equal(expanded.unknown.length, 11);
 });

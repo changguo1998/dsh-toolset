@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { Catalog } from "../src/catalog.ts";
-import { resolveConfig } from "../src/config.ts";
+import {
+  DEFAULT_INITIAL_TOOLS,
+  DEFAULT_PLAIN_WHEN_TOOLS,
+  resolveConfig,
+} from "../src/config.ts";
 import {
   HostSurfaceError,
   installHostSurfaces,
@@ -177,6 +181,37 @@ test("初始名单含白名单外条件工具: 按静态移出处理并告警一
   assert.equal(surfaces.initial.has("web_search"), false);
   assert.match(warns.join(" | "), /含白名单外条件工具: web_search/);
   assert.equal(ctx.host.namesOf("root").includes("web_search"), false);
+});
+
+test("缺省名单: web_* 同属初始与豁免则保留完整定义; bash 非初始走短说明", () => {
+  const { ctx } = setupHost();
+  const { surfaces, warns } = install(ctx, {
+    initialTools: DEFAULT_INITIAL_TOOLS,
+    plainWhenTools: DEFAULT_PLAIN_WHEN_TOOLS,
+  });
+  assert.equal(surfaces.denied.size, 0, "web_search 在豁免名单, 不被静态移出");
+  assert.equal(surfaces.initial.has("read"), true);
+  assert.equal(surfaces.initial.has("web_search"), true);
+  assert.equal(surfaces.initial.has("bash"), false);
+  assert.equal(surfaces.managed.has("bash"), true);
+  assert.equal(surfaces.managed.has("web_search"), false);
+  const webRoot = ctx.host
+    .schemasOf("root")
+    .find((schema) => schema.name === "web_search");
+  assert.equal(
+    webRoot?.description,
+    "联网检索。条件工具的完整说明",
+    "初始的 web_search 保留完整说明",
+  );
+  const bashRoot = ctx.host
+    .schemasOf("root")
+    .find((schema) => schema.name === "bash");
+  assert.match(
+    bashRoot?.description ?? "",
+    /完整说明与参数 schema 经 c_tool_query 查询/,
+    "bash 不在初始名单, 换成短说明",
+  );
+  assert.match(warns.join(" | "), /initialTools 未命中任何工具/);
 });
 
 test("本包登记与显式初始的名字跳过影子; 影子执行面转交原回调", async () => {

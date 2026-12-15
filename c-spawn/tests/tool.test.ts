@@ -100,7 +100,7 @@ function makeDeps(
   return { deps, spawnCalls, killCalls };
 }
 
-test("登记: 名 coagent, 参数面三 action, 初始工具", () => {
+test("登记: 名 coagent, 参数面三 action, 非初始工具", () => {
   const fake = makeCtx();
   const outcome = registerCoagent(fake.ctx, makeDeps().deps, () => undefined);
   assert.equal(outcome.registered, true);
@@ -109,7 +109,7 @@ test("登记: 名 coagent, 参数面三 action, 初始工具", () => {
   const tool = fake.registered[0];
   assert.equal(tool?.name, COAGENT);
   assert.equal(COAGENT, "coagent");
-  assert.equal(tool?.initial, true);
+  assert.equal(tool?.initial, false);
   assert.match(tool?.shortDescription ?? "", /常驻会话/u);
   assert.match(tool?.description ?? "", /unclaimed/u);
 

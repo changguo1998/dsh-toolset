@@ -236,7 +236,7 @@ export function buildChannelTool(deps: ChannelToolDeps): ChannelTool {
     description: CHANNEL_DESCRIPTION,
     parameters: CHANNEL_PARAMETERS,
     shortDescription: CHANNEL_SHORT_DESCRIPTION,
-    initial: true,
+    initial: false,
     async execute(input: unknown): Promise<unknown> {
       const args = argsOf(input);
       const action = args["action"];

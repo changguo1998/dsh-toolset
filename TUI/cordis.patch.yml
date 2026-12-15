@@ -1,6 +1,12 @@
 # tui bundle 的插件声明。
 # 本轮只做插件，不做命令行启动器；装配与事件接入在 7a 后续阶段补齐。
+#
+# `tool-ask-user`（模型侧 `ask_user_question`）：dsh-base 已提供用户提问服务 user-questions，
+# 但该工具插件不自带 bundle 声明；需求方需显式插入，模型调用后才经 ctx.userQuestions 触发
+# TUI 问答面板（旧代即由 TUI bundle 自插，见提交 72ff0f08）。
 - insert:
+    - id: tool-ask-user
+      name: '@deepseek-ai/dsh-tool-ask-user'
     - id: tui
       name: '@dsh-toolset/tui'
 

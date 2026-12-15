@@ -8,7 +8,7 @@ import type { CTool, ToolRegistration } from "../src/index.ts";
 import { FakeCtx, FakeHost } from "./fake-ctx.ts";
 
 /**
- * 机制用例统一给空名单：缺省名单（12 个初始工具 + 6 个条件豁免）另有专门用例覆盖，
+ * 机制用例统一给空名单：缺省名单（13 个初始工具 + 6 个条件豁免）另有专门用例覆盖，
  * 否则 `initialTools 未命中任何工具` 之类的告警会串进机制断言。
  */
 const EMPTY_LISTS = { initialTools: [], plainWhenTools: [] } as const;

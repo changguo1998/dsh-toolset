@@ -72,7 +72,12 @@ test("command 后端: 经 cRun.exec, 审批 never, 超时取配置", async () =>
   });
   assert.deepEqual(outcome, { kind: "done", summary: "" });
   assert.deepEqual(run.calls, [
-    { script: "npm run check", approval: "never", timeoutMs: 1234 },
+    {
+      script: "npm run check",
+      language: "bash",
+      approval: "never",
+      timeoutMs: 1234,
+    },
   ]);
 });
 

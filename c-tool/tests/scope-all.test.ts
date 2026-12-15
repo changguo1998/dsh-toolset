@@ -17,17 +17,17 @@ import { apply } from "../src/index.ts";
 import { FakeCtx } from "./fake-ctx.ts";
 
 const FULL = "自定义工具。完整说明第二段";
-const BASH_FULL = "执行命令。完整说明第二段";
+const READ_FULL = "读文件。完整说明第二段";
 
-/** 造一个带根代理与子代理、各有一个非初始宿主工具的 ctx。 */
+/** 造一个带根代理与子代理、含一个初始宿主工具（`read`）与一个非初始宿主工具的 ctx。 */
 function makeCtx(): FakeCtx {
   const ctx = new FakeCtx({
     agents: [{ id: "root" }, { id: "sub", subagent: true }],
   });
   ctx.host.addTool({
-    name: "bash",
-    description: BASH_FULL,
-    parameters: { type: "object", properties: { command: { type: "string" } } },
+    name: "read",
+    description: READ_FULL,
+    parameters: { type: "object", properties: { path: { type: "string" } } },
     execute: async () => "ok",
   });
   ctx.host.addTool({
@@ -57,7 +57,7 @@ test("scope=root（缺省）：只接管根代理，子代理作用域保持完�
   assert.notEqual(rootDesc, FULL, "根代理被套精简说明");
   assert.equal(descriptionOf(ctx, "sub", "custom_tool"), FULL);
   // 初始工具在根代理作用域保留完整定义
-  assert.equal(descriptionOf(ctx, "root", "bash"), BASH_FULL);
+  assert.equal(descriptionOf(ctx, "root", "read"), READ_FULL);
   dispose();
 });
 
@@ -69,7 +69,7 @@ test("scope=all：子代理作用域也被接管（与根代理同口径）", ()
   assert.ok(rootDesc !== undefined && subDesc !== undefined);
   assert.notEqual(subDesc, FULL, "子代理也被套精简说明");
   assert.equal(subDesc, rootDesc, "两侧口径一致");
-  assert.equal(descriptionOf(ctx, "sub", "bash"), BASH_FULL);
+  assert.equal(descriptionOf(ctx, "sub", "read"), READ_FULL);
   dispose();
 });
 

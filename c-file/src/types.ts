@@ -138,6 +138,8 @@ export interface ToolRegistrationLike {
   ) => Promise<unknown>;
   /** 模型面首屏短说明。 */
   readonly shortDescription?: string | undefined;
+  /** 是否初始工具（保留完整定义、不走短说明与揭示）；缺省非初始。 */
+  readonly initial?: boolean | undefined;
 }
 
 /** 工具句柄（`cTool.register` 的返回）。 */

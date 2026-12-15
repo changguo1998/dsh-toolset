@@ -445,6 +445,8 @@ export class FakeCommand {
 export interface FakeRunCall {
   /** 脚本正文。 */
   readonly script: string;
+  /** 显式指定的解释器（断言 bash 用）。 */
+  readonly language?: string;
   /** 审批方式（断言 `never` 用）。 */
   readonly approval?: string;
   /** 超时（毫秒）。 */
@@ -499,6 +501,7 @@ export class FakeRun {
 
   async exec(input: {
     readonly script: string;
+    readonly language?: string;
     readonly approval?: "never" | "ask";
     readonly timeoutMs?: number;
   }): Promise<{
@@ -509,6 +512,7 @@ export class FakeRun {
   }> {
     this.calls.push({
       script: input.script,
+      ...(input.language === undefined ? {} : { language: input.language }),
       ...(input.approval === undefined ? {} : { approval: input.approval }),
       ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
     });

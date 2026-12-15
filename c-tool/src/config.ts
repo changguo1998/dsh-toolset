@@ -30,12 +30,13 @@ export interface ResolvedConfig {
 }
 
 /**
- * 缺省初始集：沿用旧代（`main` 的 `tool-consult`）口径的 12 个常用工具，保留完整定义。
+ * 缺省初始集：13 个宿主工具全名（2026-12-15 用户裁定：旧代 12 个去 `bash`，保留
+ * `ask_user_question` 并加入 `web_search` / `web_fetch`），保留完整定义。
  *
- * 登记声明 `initial: true` 的工具一律也是初始工具（本名单只作补充）；未命中的模式告警一次。
+ * 经 `cTool.register` 登记的仓内工具不走本名单：初始身份由各自登记声明 `initial: true`
+ * 决定（当前 `c_tool_query` / `c_run` / `c_flow_*` / `c_file_*`）；未命中的模式告警一次。
  */
 export const DEFAULT_INITIAL_TOOLS: readonly string[] = [
-  "bash",
   "read",
   "glob",
   "grep",
@@ -47,16 +48,20 @@ export const DEFAULT_INITIAL_TOOLS: readonly string[] = [
   "job_output",
   "job_list",
   "job_kill",
+  "web_search",
+  "web_fetch",
 ];
 
 /** 缺省条件工具白名单为空（白名单外的条件工具一次性静态移出）。 */
 export const DEFAULT_ALLOWED_WHEN_TOOLS: readonly string[] = [];
 
 /**
- * 缺省条件豁免名单：带 `when` 也不当条件工具，按普通工具对待（非初始走短说明 + 揭示）。
+ * 缺省条件豁免名单：带 `when` 也不当条件工具，按普通工具对待。
  *
- * 沿用旧代口径：`web_search` / `web_fetch`（宿主 `when` 为 provider 就绪）与
- * `team_task_*`（`when` 为 Team mode，默认开启不关闭）—— 宿主 `when` 只是适配其它环境。
+ * `web_search` / `web_fetch`（宿主 `when` 为 provider 就绪）已由 `initialTools` 列为初始，
+ * 留在本名单只为不被当作白名单外条件工具静态移出（初始保留完整定义，非初始走短说明 +
+ * 揭示）；`team_task_*`（`when` 为 Team mode，默认开启不关闭）非初始，走短说明 + 揭示。
+ * 宿主 `when` 只是适配其它环境。
  */
 export const DEFAULT_PLAIN_WHEN_TOOLS: readonly string[] = [
   "web_search",

@@ -18,7 +18,7 @@ DSH（DeepSeek Harness）进程内集成插件。把「任务是什么」做成�
 1. `status({ rootId?, sessionId? })`: 只读返回 `{ trees, mode?, currentNodeId, currentGoal, currentNode, pending, loop, paused, stages, logs, sessionId? }`；`trees` 是会话里的全部树（活跃树在前，其余按建树时间倒序；每棵给 `rootId` / `goal` / `status` / `active` / `createdAt` / `mode?` / `nodeCount` / `doneCount` / `nodes`）；`rootId` 只允许传活跃树根，传其它根报错；阶段记录与变更日志只回活跃树的那部分。`currentNodeId` 与 `currentNode` 是当前任务（后序第一个「状态非 `done` 且（无子节点或子节点全部 `done`）」的节点），元数据里的 `currentNodeId` 只在整树完成时用来显示末节点；`pending` 是活跃树里尚未完成的节点（先序，状态非 `done`，含 `failed` / `blocked`）。无树即抛明示例外。
 1. `select({ task?, type?, sessionId? })`: 不给任务描述时回候选清单（含 `free`）；给了描述且唯一候选才选定，候选多于一个回清单与「需显式指定」（本批不自动顶替）。
 
-模型工具（经 `cTool.register` 登记，回执直接返回数据对象，错误抛异常）:
+模型工具（经 `cTool.register` 登记，`initial: true`，回执直接返回数据对象，错误抛异常）:
 
 1. `c_flow_run`: `action` 取 `new`（唯一建根入口，建的永远是自由根，可带 `goal`；建完即暂停推进；一个会话只留一棵活跃树——活跃树根未完成时起根报错，根已完成时按 `root` → `root2`… 递增新根并保留旧树）/ `continue`（开启自动推进；当前任务已 `failed` / `blocked` 时先把该节点置回 `pending`、重试计数清零，再跑一次执行后端与验收）/ `pause`（暂停自动推进）；回执 `{ root, rootNode, currentNode, loop }`。
 1. `c_flow_decompose`: 入参同 `cFlow.decompose`（`parentId?` / `mode?` / `nodes?`）；回执 `{ rootId, parentId, nodes }`。
@@ -39,7 +39,7 @@ slash 命令（经 `cCommand.register` 登记，回执 `{ kind, text }`，均带
 1. 多树: 一个会话只留一棵活跃树，已完成的树留在 S 级、数量不限。活跃树根未完成时再 `c_flow_run new` 报错（含活跃根与未完成节点数，提示改用 `c_flow_decompose`）；根已完成时按 `root` → `root2` → `root3`… 递增根 id 建新树，旧树的节点、阶段记录与日志原样保留，阶段 / 日志序号接着旧树游标走。
 1. 固定模式分两步: 先 `c_flow_run new`（可带 `goal`），再 `c_flow_decompose({ mode })`，在当前任务（此时即根）下按模式阶段表建骨架，每个阶段一个子节点；阶段子节点按语义验收，验收标准取该阶段 `accept` 文本（为空取阶段名），同父顺序按阶段 `order` 升序给 1 至 N，阶段归属随子节点继承，只读阶段的门禁随之生效。
 1. 当前任务: 后序第一个「状态非 `done` 且（无子节点或子节点全部 `done`）」的节点，等价说法是先序深度优先的第一个未完成叶子；子节点已全 `done` 的父节点排在其后序位置，因此上一阶段验完才轮到父节点自己验收，且父节点优先于它的后续兄弟。`failed` / `blocked` 的节点仍是当前任务。
-1. 父节点验收: 分解不改父节点任何字段；子节点全部 `done` 后由推进按父节点原声明验收（`mechanical` 走 `cRun.exec`、`semantic` 起一次性子代理判完成、`skipped` 视为通过）。分解出的子节点一律继承父节点 `stage`（含 `readonly`）。
+1. 父节点验收: 分解不改父节点任何字段；子节点全部 `done` 后由推进按父节点原声明验收（`mechanical` 走 `cRun.exec`（显式 `language: "bash"`，脚本按 shell 命令执行，`node -e '…'` 等解释器调用不被误判）、`semantic` 起一次性子代理判完成、`skipped` 视为通过）。分解出的子节点一律继承父节点 `stage`（含 `readonly`）。
 1. 推进与停住: 回合末推进先看 `cPush.status().mode`，`paused` 时跳过（`cPush` 缺面或 `status()` 抛错按暂停处理）；当前任务为 `failed` / `blocked` 时自动推进直接停下，调 `cPush.pause()` 并投一条一次性提示（含节点 id、状态、可选下一步），不写节点也不动重试计数；整树完成时保留末节点的完成态显示并暂停。
 1. 任务清单: 保持位仍只写当前任务一段（当前节点目标与执行规划条目），当前任务按上述规则现算。
 1. 进入提示: 进入节点时（建根后根节点、分解后首子节点）经 `c-guide` 投一条一次性提示，匹配文本取 `pushMessage`；内容为目标 + 阶段文案（`stage.note`，纯静态）+ 验收命令 / 标准 + 分支行（叶子：先判断本节点能否拆分；父节点验收轮：子任务已全部完成，现在做验收）。异常叶子（无子节点 + `command` 后端无脚本 + 验收 `skipped` 且无标准）判 `blocked`、写阶段记录与日志、停 `cPush.pause()` 并投停住说明。

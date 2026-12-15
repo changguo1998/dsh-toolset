@@ -633,7 +633,7 @@ export function buildGroupTool(deps: GroupToolDeps): GroupTool {
     description: GROUP_DESCRIPTION,
     shortDescription: GROUP_SHORT_DESCRIPTION,
     parameters: GROUP_PARAMETERS,
-    initial: true,
+    initial: false,
     source: "c-group",
     async execute(
       input: unknown,

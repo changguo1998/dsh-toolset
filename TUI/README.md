@@ -135,6 +135,8 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
   分派（滚题干 / 移项）、`PgUp/PgDn` 按焦点窗整页、数字键 `1-9` 直接标记第 n 项、空格标记、
   `Enter` 提交整批答案（还有下一题则切题）、`Esc` 拒绝该请求（宿主拿到失败结果）。
   高亮在「自定义回答」兜底项时可打印字符就地编辑，caret 由渲染层 `questionCaretFor` 定位。
+  模型侧 `ask_user_question` 由本包 bundle 的 `cordis.patch.yml` 显式插入宿主
+  `tool-ask-user`（`@deepseek-ai/dsh-tool-ask-user`）；宿主 `user-questions` 服务由 `dsh-base` 挂载。
 - **模型选择面板**（`/model` `/provider` `/effort`）：三列 provider / model / effort；`↑/↓` 移动、
   `←/→` 或 `Tab` 切列、空格预选、可打印字符与 `Backspace` 编辑当前列筛选词（effort 列不筛）、
   `Enter` 提交、`Esc` 两段（先清筛选词再关面板）。目录与推理等级来自宿主 `llm`

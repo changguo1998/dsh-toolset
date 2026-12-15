@@ -48,6 +48,7 @@ test("工具声明字段与参数面", () => {
   assert.equal(declaration.name, TOOL_NAME);
   assert.equal(declaration.name, "c_run");
   assert.equal(declaration.source, "c-run");
+  assert.equal(declaration.initial, true, "c_run 登记声明为初始工具");
   assert.equal(typeof declaration.execute, "function");
   assert.equal(typeof declaration.shortDescription, "string");
   const parameters = TOOL_PARAMETERS as {

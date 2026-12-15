@@ -37,6 +37,7 @@ test("apply 登记三个工具并给出参数 schema", () => {
     assert.equal(registration.description.length > 0, true);
     assert.equal(typeof registration.shortDescription, "string");
     assert.equal(typeof registration.execute, "function");
+    assert.equal(registration.initial, true, "三个文件工具登记声明为初始工具");
     const schema = registration.parameters as {
       type?: string;
       properties?: Record<string, unknown>;

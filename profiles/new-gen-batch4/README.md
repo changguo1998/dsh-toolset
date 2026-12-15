@@ -16,6 +16,6 @@ cd ~/.dsh/profiles/new-gen-batch4 && pnpm install
 
 ## 边界
 
-1. 这是临时测试 profile，不写在用 profile；在用 profile 的 goal / todo 停挂留到切换时。
+1. 这是临时测试 profile，不写在用 profile；在用 profile 的 `tool-goal` / `tool-todo` 停挂已随各 profile 的 `cordis.patch.yml` 落地（见 `profiles/example`），本 profile 另停 `goal` 服务 / 轮次驱动 / `/goal` 命令。
 1. 本目录只承载批次 4 的联调最小集合；TUI 与批次 5–7 的包建成后再扩充。
 1. `cordis.patch.yml` 带大量注释，不要用 `yq` 之类格式化（会吞注释）。

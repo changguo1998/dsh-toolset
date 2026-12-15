@@ -63,6 +63,7 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 ## 6. 装配与降级
 
 - 入口 `inject = ["agents", "cmdlineArgs", "sessionTitle", "llm"]`；`agents.create` 与 `agents.resume` 前用 `withAgentFactory` 有界等宿主 `dsh-agent-loop` 注册工厂（仅对 `no agent factory` 重试 50ms × 至 3000ms）。
+- bundle 声明（`TUI/cordis.patch.yml`）：插入本包条目与宿主 `tool-ask-user`（`@deepseek-ai/dsh-tool-ask-user`，提供模型侧 `ask_user_question`；宿主 `user-questions` 服务由 `dsh-base` 挂载，面板与应答链见第 2 节与 README「面板」）；停用 `dsh-base` 的 `session-title-llm`，由本包 `tui-title-cutoff` 独占会话标题 provider。
 - 装配失败直写 stderr：宿主 boot 期会把 `ctx.logger` 的 warn 收进 `startupLogs`，成功启动时不输出，只写 logger 等于故障不可见。
 - 所有宿主面一律 `ctx.get`（严格模式下读未 `inject` 的属性会抛错），缺面时降级告警一次。
 

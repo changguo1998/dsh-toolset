@@ -257,7 +257,7 @@ export function buildCoagentTool(deps: CoagentDeps): CoagentTool {
     description: COAGENT_DESCRIPTION,
     parameters: COAGENT_PARAMETERS,
     shortDescription: COAGENT_SHORT_DESCRIPTION,
-    initial: true,
+    initial: false,
     async execute(input: unknown): Promise<unknown> {
       const args = argsOf(input);
       const action = args["action"];

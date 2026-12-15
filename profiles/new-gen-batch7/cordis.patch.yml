@@ -37,6 +37,13 @@
   config:
     defaultMaxGoalRounds: 999
 
+# 宿主 goal / todo 的模型面工具停挂：与在用 profile 同口径，任务树、推进与验收由 c-flow 承担；
+# 只停模型面工具条目，goal 服务与 `/goal` 命令保留。
+- id: tool-goal
+  disabled: true
+- id: tool-todo
+  disabled: true
+
 # 任务引擎：验收命令超时与打回重试上限，与在用 profile 一致。
 - id: task-engine
   config:

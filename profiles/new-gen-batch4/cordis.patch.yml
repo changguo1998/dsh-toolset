@@ -70,14 +70,15 @@
 
 # 流程控制（c-flow）：任务树、阶段记录与变更日志存 c-memory 的 S 级（四条分类 `flow-meta` /
 # `flow-node` / `flow-stage` / `flow-log`，一条一条存）；宿主 goal / todo 在本 profile 停挂，
-# 由 c-flow 承担同等能力（批次 4 决策 17 取 b：只在临时测试 profile 停挂，在用 profile 不动）。
+# 由 c-flow 承担同等能力（批次 4 决策 17 取 b：本 profile 额外停 goal 服务 / 轮次驱动 / slash 命令）。
 - id: c-flow
   name: '@dsh-toolset/c-flow'
 
 # ── 批次 4：停挂宿主 goal 与 todo（临时测试 profile 专用）──────────────────────
 # 停挂清单：goal 的服务面与工具、goal 的轮次驱动、goal 的 slash 命令、todo 的模型面工具。
 # 目的：同一份「任务树 + 推进 + 验收」能力只由 c-flow 提供，避免两套并存抢注入与状态。
-# 写在部署层的临时 profile 里，不写进在用 profile 与仓库资产模板（profiles/example）。
+# goal / goal-round-driver / command-goal 三项仅本临时 profile 停挂；tool-goal / tool-todo 已与
+# 在用 profile、仓库资产模板（profiles/example）一致停挂。
 - id: goal
   disabled: true
 - id: goal-round-driver

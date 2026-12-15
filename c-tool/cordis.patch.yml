@@ -1,14 +1,16 @@
 # c-tool 插件的 dsh bundle 声明。
 # dsh 宿主按 package.json 的 dsh.bundle.patch 加载本文件，把服务面挂进进程内。
-# 缺省名单沿用旧代（`main` 的 `tool-consult`）口径：12 个常用工具保留完整定义；带 `when`
-# 但本部署恒真的 6 个工具（web_* 与 team_task_*）按普通工具对待，走短说明 + 揭示。
+# 缺省名单（2026-12-15 用户裁定）：13 个宿主工具全名保留完整定义（旧代 12 个去 bash，
+# 保留 ask_user_question 并加 web_search / web_fetch）；带 `when` 但本部署恒真的 6 个工具
+# （web_* 与 team_task_*）在 plainWhenTools 中按普通工具对待，其中 web_* 因属初始保留完整
+# 定义、team_task_* 走短说明 + 揭示。仓内登记工具的初始身份由各包登记声明 initial: true
+# 决定（c_tool_query / c_run / c_flow_* / c_file_*），不写在本名单里。
 # 要覆盖时在 profile 用户 patch 里按 id 追加 config（见该包 README）。
 - insert:
     - id: c-tool
       name: '@dsh-toolset/c-tool'
       config:
         initialTools:
-          - bash
           - read
           - glob
           - grep
@@ -20,6 +22,8 @@
           - job_output
           - job_list
           - job_kill
+          - web_search
+          - web_fetch
         plainWhenTools:
           - web_search
           - web_fetch

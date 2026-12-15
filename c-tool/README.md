@@ -19,25 +19,26 @@ DSH（DeepSeek Harness）进程内插件：工具注册与咨询 —— 统一�
 
 ## 模型工具
 
-1. `c_tool_query`（本包登记，初始工具）：参数为工具名；首次命中即写本会话授权，并经 `cMemory.memorize(...)` 把「一行提示 + `description` 与 `input_schema` JSON」投进保持位，同时把授权落 S 级（分类 `c-tool`、键 `revealed-tools`，正文是工具名 JSON 数组），重启后首见会话自动读回、不必重新揭示；重复查询只回 `already-revealed`。查初始工具（`initial: true`，保留完整定义、不进 catalog）时回「是初始工具, 无需揭示即可调用」，查未登记的名字才回「catalog 里没有工具」。会话释放与插件卸载时再落一次 S 级并撤销保持位。
+1. `c_tool_query`（本包登记，初始工具）：参数为工具名；首次命中即写本会话授权，并经 `cMemory.memorize(...)` 把「一行提示 + `description` 与 `input_schema` JSON」投进保持位，同时把授权落 S 级（分类 `c-tool`、键 `revealed-tools`，正文是工具名 JSON 数组），重启后首见会话自动读回、不必重新揭示；重复查询只回 `already-revealed`。查初始工具（宿主 `initialTools` 命中或登记声明 `initial: true`，保留完整定义、不进 catalog）时回「是初始工具, 无需揭示即可调用」，查未登记的名字才回「catalog 里没有工具」。会话释放与插件卸载时再落一次 S 级并撤销保持位。
 
 ## 配置
 
 profile 的 `cordis.patch.yml` 在本条目 `c-tool` 下追加 `config`：
 
-| 编号 | 键                 | 缺省       | 说明                                                                                                     |
-| ---- | ------------------ | ---------- | -------------------------------------------------------------------------------------------------------- |
-| 1    | `enabled`          | `true`     | 总开关                                                                                                   |
-| 2    | `scope`            | `"root"`   | 管理范围：`root` 只管根代理、子代理会话跳过；`all` 把子代理作用域一并接管（初始作用域与 `admit` 都放宽） |
-| 3    | `initialTools`     | 旧代 12 个 | 初始工具通配名单（fnmatch 的 `*` / `?`），未命中模式告警；缺省见下文                                     |
-| 4    | `allowedWhenTools` | `[]`       | 条件工具白名单：命中者保留宿主原样，其余一次性静态移出                                                   |
-| 5    | `plainWhenTools`   | 6 个       | 条件豁免名单：命中者按普通工具处理（收短并揭示）；缺省见下文                                             |
+| 编号 | 键                 | 缺省      | 说明                                                                                                     |
+| ---- | ------------------ | --------- | -------------------------------------------------------------------------------------------------------- |
+| 1    | `enabled`          | `true`    | 总开关                                                                                                   |
+| 2    | `scope`            | `"root"`  | 管理范围：`root` 只管根代理、子代理会话跳过；`all` 把子代理作用域一并接管（初始作用域与 `admit` 都放宽） |
+| 3    | `initialTools`     | 13 个全名 | 初始工具名单（fnmatch 支持 `*` / `?`；缺省为 13 个宿主工具全名），未命中模式告警；缺省见下文             |
+| 4    | `allowedWhenTools` | `[]`      | 条件工具白名单：命中者保留宿主原样，其余一次性静态移出                                                   |
+| 5    | `plainWhenTools`   | 6 个      | 条件豁免名单：命中者按普通工具处理（初始保留完整定义，非初始收短并揭示）；缺省见下文                     |
 
-缺省名单沿用旧代 `tool-consult` 口径（旧代源码见 git 历史），代码里是 `config.ts` 的 `DEFAULT_INITIAL_TOOLS` / `DEFAULT_PLAIN_WHEN_TOOLS`，bundle 的 `cordis.patch.yml` 也显式列了一遍：
+缺省名单（2026-12-15 用户裁定）在代码 `config.ts` 的 `DEFAULT_INITIAL_TOOLS` / `DEFAULT_PLAIN_WHEN_TOOLS` 与 bundle 的 `cordis.patch.yml` 各写一遍并保持一致：
 
-1. `initialTools`（12）：`bash` / `read` / `glob` / `grep` / `ask_user_question` / `skill` / `write` / `edit` / `read_image` / `job_output` / `job_list` / `job_kill`。
-2. `plainWhenTools`（6）：`web_search` / `web_fetch` / `team_task_create` / `team_task_list` / `team_task_get` / `team_task_update`。
-3. 显式给任一名单即整体替换缺省（不做并集）；宿主没挂的工具名只会触发一次「未命中」告警。
+1. `initialTools`（13 个宿主工具全名）：`read` / `glob` / `grep` / `ask_user_question` / `skill` / `write` / `edit` / `read_image` / `job_output` / `job_list` / `job_kill` / `web_search` / `web_fetch`。
+2. `plainWhenTools`（6）：`web_search` / `web_fetch` / `team_task_create` / `team_task_list` / `team_task_get` / `team_task_update`。其中 `web_*` 同时在初始名单，留在本名单只为不被当作白名单外条件工具静态移出；`team_task_*` 非初始，走短说明 + 揭示。
+3. 经 `cTool.register` 登记的仓内工具不走 `initialTools`：初始身份由各自登记声明 `initial: true` 决定（当前 `c_tool_query` / `c_run` / `c_flow_*` / `c_file_*`）；`c_channel` / `c_group` / `coagent` 不声明初始。
+4. 显式给任一名单即整体替换缺省（不做并集）；宿主没挂的工具名只会触发一次「未命中」告警。
 
 ## 依赖与降级
 

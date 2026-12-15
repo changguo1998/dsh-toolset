@@ -18,6 +18,7 @@ export interface RunFace {
   /** 执行命令或脚本。 */
   exec(input: {
     readonly script: string;
+    readonly language?: "bash";
     readonly approval?: "never" | "ask";
     readonly timeoutMs?: number;
     readonly cwd?: string;
@@ -74,6 +75,7 @@ async function runCommand(
   try {
     const result = await run.exec({
       script,
+      language: "bash",
       approval: "never",
       timeoutMs: deps.config.commandTimeoutMs,
     });

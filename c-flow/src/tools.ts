@@ -48,6 +48,7 @@ export interface ToolFace {
     ) => Promise<unknown>;
     readonly shortDescription?: string;
     readonly source?: string;
+    readonly initial?: boolean;
   }): unknown;
 }
 
@@ -209,6 +210,7 @@ export function buildToolSpecs(api: FlowToolApi): readonly {
   readonly parameters: unknown;
   readonly shortDescription: string;
   readonly source: string;
+  readonly initial: boolean;
   readonly execute: (
     input: unknown,
     context?: { readonly sessionId?: string | undefined },
@@ -226,6 +228,7 @@ export function buildToolSpecs(api: FlowToolApi): readonly {
       shortDescription: "运行流程（new / continue / pause）",
       parameters: RUN_PARAMETERS,
       source: "c-flow",
+      initial: true,
       execute: async (input, context) => {
         const params = toolParams(input);
         const action = assertAction(params["action"]);
@@ -244,6 +247,7 @@ export function buildToolSpecs(api: FlowToolApi): readonly {
       shortDescription: "分解当前任务（挂子任务或建阶段骨架）",
       parameters: DECOMPOSE_PARAMETERS,
       source: "c-flow",
+      initial: true,
       execute: async (input, context) =>
         await api.decompose(toolParams(input), context?.sessionId),
     },
@@ -256,6 +260,7 @@ export function buildToolSpecs(api: FlowToolApi): readonly {
       shortDescription: "查任务树与推进状态（只读）",
       parameters: STATUS_PARAMETERS,
       source: "c-flow",
+      initial: true,
       execute: async (input, context) =>
         await api.status(toolParams(input), context?.sessionId),
     },
