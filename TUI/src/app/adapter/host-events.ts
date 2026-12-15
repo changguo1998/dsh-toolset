@@ -17,7 +17,9 @@ import type {
 } from "./types/core.ts";
 import type { StreamChunk } from "./types/session-events.ts";
 import type { TurnEndReason } from "../state/types.ts";
+import { estimateOutputTokens } from "../layout/run-virt.ts";
 import { ruleInjectionTextOf } from "./normalize.ts";
+import { LIVE_PERF_MIN_MS, perfReadingOf, type StepPerf } from "./perf.ts";
 
 /** 宿主 `session/event` 的事件信封（结构面：只读本包用到的字段）。 */
 export interface HostSessionEventLike {
@@ -227,6 +229,13 @@ interface UsageLike {
 
 const EMPTY: readonly DshEvent[] = [];
 
+/** 性能采集用时刻：非正 / 非有限时间戳回落当前时刻（与旧代 `>0` 兜底同口径）。 */
+function perfTimeOf(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : Date.now();
+}
+
 /**
  * 宿主事件归一化器（有状态：`seq` 守卫按会话存游标，turn/step 作用域按活跃会话跟踪）。
  *
@@ -240,6 +249,8 @@ export class HostEventNormalizer {
   readonly #attempts = new Map<string, { turn: number; step: number }>();
   /** 每个 step 已输出的正文（结算 `assistant/message` 只补缺失后缀）。 */
   readonly #emitted = new Map<string, string>();
+  /** 各 step 的性能采集状态（key = `${sessionId}:${turn}:${step}`；B1 模型性能）。 */
+  readonly #stepPerf = new Map<string, StepPerf>();
   #scope: { turn: number; step: number } = { turn: 0, step: 0 };
 
   constructor(options: HostEventNormalizerOptions = {}) {
@@ -251,10 +262,11 @@ export class HostEventNormalizer {
     return this.#scope;
   }
 
-  /** 活跃会话切换：丢弃旧会话的 attempt 与正文累计（序号游标按会话保留）。 */
+  /** 活跃会话切换：丢弃旧会话的 attempt、正文累计与性能采集（序号游标按会话保留）。 */
   setActiveSession(): void {
     this.#attempts.clear();
     this.#emitted.clear();
+    this.#stepPerf.clear();
     this.#scope = { turn: 0, step: 0 };
   }
 
@@ -286,7 +298,7 @@ export class HostEventNormalizer {
     return events === EMPTY ? EMPTY : events;
   }
 
-  /** `agent/assistant-stream`：实时流帧 → 增量事件（`stream` / `thinking`）。 */
+  /** `agent/assistant-stream`：实时流帧 → 增量事件（`stream` / `thinking`）与性能读数。 */
   onAssistantFrame(payload: unknown): readonly DshEvent[] {
     const p = payload as
       | {
@@ -327,14 +339,44 @@ export class HostEventNormalizer {
     if (meta === undefined) return EMPTY;
     const chunk = frame.chunk as StreamChunk | undefined;
     if (chunk === undefined || chunk === null) return EMPTY;
+    const events: DshEvent[] = [];
+    // B1（模型性能）: 记本 step 首块到达时刻并累计输出内容估算 token（TTFB 终点；
+    // `time` 在 frame 层，缺省以当前时刻兜底）。usage / finish 控制块不算输出内容。
+    if (chunk.type !== "usage" && chunk.type !== "finish") {
+      const now = perfTimeOf(frame.time);
+      const sk = this.#perfKey(sessionId, meta.turn, meta.step);
+      const perf = this.#stepPerf.get(sk) ?? {};
+      // 输出内容都计入估算 token：正文 / 思考 / 工具调用参数（三者的 delta 文本）
+      const chunkText =
+        chunk.type === "text-delta" || chunk.type === "reasoning-delta"
+          ? chunk.text
+          : chunk.type === "tool-call-delta"
+            ? (chunk.argumentsDelta ?? "")
+            : "";
+      const estTokens =
+        (perf.estTokens ?? 0) +
+        (chunkText === "" ? 0 : estimateOutputTokens(chunkText));
+      this.#stepPerf.set(sk, {
+        ...perf,
+        firstChunkTime: perf.firstChunkTime ?? now,
+        estTokens,
+      });
+      const perfEvent = this.#emitLivePerformance(
+        sessionId,
+        sk,
+        meta.turn,
+        meta.step,
+        now,
+      );
+      if (perfEvent !== undefined) events.push(perfEvent);
+    }
     if (chunk.type === "text-delta" && chunk.text !== "") {
       this.#markEmitted(meta.turn, meta.step, chunk.text);
-      return [{ type: "stream", sessionId, text: chunk.text }];
+      events.push({ type: "stream", sessionId, text: chunk.text });
+    } else if (chunk.type === "reasoning-delta" && chunk.text !== "") {
+      events.push({ type: "thinking", sessionId, text: chunk.text });
     }
-    if (chunk.type === "reasoning-delta" && chunk.text !== "") {
-      return [{ type: "thinking", sessionId, text: chunk.text }];
-    }
-    return EMPTY;
+    return events.length === 0 ? EMPTY : events;
   }
 
   /** `agent/status`：`{agent, status}` → `agent-status`（未识别状态按 idle）。 */
@@ -351,6 +393,83 @@ export class HostEventNormalizer {
       sessionId,
       status: normalizeAgentStatus(p?.status),
     };
+  }
+
+  /** 性能采集键（会话 + 步）。 */
+  #perfKey(sessionId: string, turn: number, step: number): string {
+    return `${sessionId}:${turn}:${step}`;
+  }
+
+  /** 事件自带 turn/step 优先，缺省回落到当前作用域（工具事件可带归属字段）。 */
+  #eventScope(data: Record<string, unknown>): { turn: number; step: number } {
+    return {
+      turn: typeof data["turn"] === "number" ? data["turn"] : this.#scope.turn,
+      step: typeof data["step"] === "number" ? data["step"] : this.#scope.step,
+    };
+  }
+
+  /** B1: 实时投递本 step 的性能（首块到达即投一次, 其后按 `LIVE_PERF_MIN_MS` 节流）。
+   *  读数口径见 `perf.ts`：TTFB 实际测量；速率 = 上一采样以来的 Δtoken ÷ Δ时间。 */
+  #emitLivePerformance(
+    sessionId: string,
+    sk: string,
+    turn: number,
+    step: number,
+    now: number,
+  ): DshEvent | undefined {
+    const perf = this.#stepPerf.get(sk);
+    if (perf === undefined) return undefined;
+    if (
+      perf.lastPerfEmit !== undefined &&
+      now - perf.lastPerfEmit < LIVE_PERF_MIN_MS
+    ) {
+      return undefined;
+    }
+    const reading = perfReadingOf(perf, now);
+    if (reading === undefined) return undefined;
+    // 采样写回：下一投递（≥1s 后）的速率以本次的累计 token 为窗口起点
+    this.#stepPerf.set(sk, {
+      ...perf,
+      lastPerfEmit: now,
+      lastSampleAt: now,
+      lastSampleTokens: perf.estTokens ?? 0,
+    });
+    return {
+      type: "performance",
+      sessionId,
+      turn,
+      step,
+      ttfbMs: reading.ttfbMs,
+      avgTokensPerSec: reading.avgTokensPerSec,
+      streamed: true,
+    };
+  }
+
+  /** B1: 把一段输出内容（工具调用参数 / 工具结果等非 chunk 内容）的估算 token 计入本步,
+   *  并补投一次读数。首块未到时以该内容作为首块起点（工具调用本身也是模型的输出）。 */
+  #addPerfContent(
+    sessionId: string,
+    scope: { turn: number; step: number },
+    text: string,
+    now: number,
+  ): readonly DshEvent[] {
+    if (text === "") return EMPTY;
+    const sk = this.#perfKey(sessionId, scope.turn, scope.step);
+    const perf = this.#stepPerf.get(sk);
+    if (perf === undefined) return EMPTY;
+    this.#stepPerf.set(sk, {
+      ...perf,
+      firstChunkTime: perf.firstChunkTime ?? now,
+      estTokens: (perf.estTokens ?? 0) + estimateOutputTokens(text),
+    });
+    const event = this.#emitLivePerformance(
+      sessionId,
+      sk,
+      scope.turn,
+      scope.step,
+      now,
+    );
+    return event === undefined ? EMPTY : [event];
   }
 
   #markEmitted(turn: number, step: number, text: string): void {
@@ -392,6 +511,15 @@ export class HostEventNormalizer {
         const step =
           typeof data["step"] === "number" ? data["step"] : this.#scope.step;
         this.#scope = { turn, step };
+        if (type === "step/start") {
+          // B1（模型性能）: 记本 step 起点时刻（TTFB 近似口径的起点；
+          // 非流式 provider 的收尾读数也以此起算）
+          const sk = this.#perfKey(sessionId, turn, step);
+          this.#stepPerf.set(sk, {
+            ...this.#stepPerf.get(sk),
+            start: perfTimeOf(time),
+          });
+        }
         return [
           {
             type: "step",
@@ -410,7 +538,15 @@ export class HostEventNormalizer {
           typeof data["arguments"] === "string" ? data["arguments"] : "";
         const callId =
           typeof data["callId"] === "string" ? data["callId"] : undefined;
+        // 工具调用参数属模型输出 → 计入本步速率（判据：只要是输出内容都算）
+        const perfEvents = this.#addPerfContent(
+          sessionId,
+          this.#eventScope(data),
+          args,
+          perfTimeOf(time),
+        );
         return [
+          ...perfEvents,
           {
             type: "tool-call",
             sessionId,
@@ -429,7 +565,15 @@ export class HostEventNormalizer {
         const err = data["error"] as
           { name?: string; code?: string } | undefined;
         const meta = data["meta"];
+        // 工具结果也是输出内容 → 计入本步速率
+        const perfEvents = this.#addPerfContent(
+          sessionId,
+          this.#eventScope(data),
+          detail,
+          perfTimeOf(time),
+        );
         return [
+          ...perfEvents,
           {
             type: "tool-result",
             sessionId,
@@ -457,6 +601,20 @@ export class HostEventNormalizer {
           typeof data["turn"] === "number" ? data["turn"] : this.#scope.turn;
         const step =
           typeof data["step"] === "number" ? data["step"] : this.#scope.step;
+        // B1（模型性能）: 本 step 收尾即归零——两个数字是该步运行中的实时值，不持续显示
+        // 已结束步骤的读数（归零后渲染为 `0ms 0 t/s`）。
+        const sk = this.#perfKey(sessionId, turn, step);
+        if (this.#stepPerf.delete(sk)) {
+          events.push({
+            type: "performance",
+            sessionId,
+            turn,
+            step,
+            ttfbMs: 0,
+            avgTokensPerSec: 0,
+            streamed: true,
+          });
+        }
         const text = assistantMessageText(data);
         // 结算事件是整块正文：只补实时增量尚未上屏的后缀（append-only 显示面）
         const done = this.#emitted.get(`${turn}:${step}`) ?? "";
@@ -691,7 +849,8 @@ export class HostEventNormalizer {
         ];
       }
       case "command/run":
-      case "command/done": {        const name = data["name"];
+      case "command/done": {
+        const name = data["name"];
         return [
           {
             type: "command",

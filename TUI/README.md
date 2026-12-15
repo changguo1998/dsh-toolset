@@ -191,7 +191,7 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
   goal / todo / sandbox / approval-policy / agent-preset / model-selection / compaction 子集，另有
   `subagent` / `subagent-activity` / `command` / `hook` / `workflow` / `compaction-prune` /
   `feedback` / `retry-started` / `jobs-changed` / `agents-changed` 归一化（`rule-injection` 落一条
-  notice，`inbox-claim` 显式忽略），以及 `agent/assistant-stream`（流式增量）、`agent/status`、
+  notice，`inbox-claim` 显式忽略），以及 `agent/assistant-stream`（流式增量与状态行性能读数）、`agent/status`、
   `goal/activation-changed`、`approval/request` 与 `user-questions/request`（两条 waterfall 应答链）。
 - 服务面：标题栏 plan 段位与 flow-track、状态列 Todo / Task 经 `ctx.get("cFlow")` 的
   `status({ sessionId })` 惰读（未挂载按灰）；命令目录与补全经 `ctx.get("cCommand")`；slash 行派发经
@@ -226,7 +226,11 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
 - 状态行：时间（`HH:MM`，与旧代一致只到分钟）、当前目录（家目录缩成 `~`）、git 摘要
   （`分支 ↑领先 ↓落后 +未暂存新增 ~未暂存修改 -未暂存删除`，计数 0 省略，非仓库给 `—`）、
   模型段与 `ctx` / `cache` / 速率段。
-  时间、目录、git 与别名随 1 秒节拍刷新（git 与别名读取单飞，未回不叠发）。
+  时间、目录、git 与别名随 1 秒节拍刷新（git 与别名读取单飞，未回不叠发）；速率段为最近一步的
+  实时性能读数（不带 `ttfb` 标签）：首块到达后显示首字节延时（首块时刻 − 本步 `step/start` 起点，
+  近似口径；<1s 用 ms、≥1s 用 s 保留 1 位小数）与解码速率 `t/s`（1s 窗口采样：上一采样以来的
+  估算 token 增量 ÷ 时间增量，内容含正文 / 思考 / 工具调用参数与结果；首投速率记 0，≥100 取整、
+  否则 1 位小数）；投递按 1s 节流，该步收尾归零为 `0ms 0 t/s`，极窄宽时该段先让位。
 - 用量：状态行 `ctx` 段 = 最近一次调用 `input + cacheRead`（占比分母取宿主
   `llm.resolveModelInfo(provider, model).context.contextWindow`，未知时只显绝对量），
   `cache` 段 = 该次调用的缓存命中率；`/stats` 并列本会话累计（会话切换清零）。

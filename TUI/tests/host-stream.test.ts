@@ -2,12 +2,19 @@
 //
 // 覆盖：start 建立 attempt 归属、text-delta → stream、reasoning-delta → thinking、
 // 未登记 attempt 的 chunk 丢弃、end 之后丢弃、agent/status 状态词映射。
+// 流帧同时会投递状态行性能读数（见 host-perf.test.ts），本文件只断言内容事件。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { HostEventNormalizer } from "../src/app/adapter/host-events.ts";
+import type { DshEvent } from "../src/app/adapter/types/events.ts";
 
 const AGENT = { session: { id: "s1" } };
+
+/** 过滤性能读数，只留内容事件（性能口径由 host-perf.test.ts 覆盖）。 */
+function contentEvents(events: readonly DshEvent[]): DshEvent[] {
+  return events.filter((event) => event.type !== "performance");
+}
 
 function make(): HostEventNormalizer {
   return new HostEventNormalizer({ activeSessionId: () => "s1" });
@@ -21,25 +28,29 @@ test("start 之后 text-delta 逐片归一为 stream，reasoning-delta 归一为
   });
   assert.deepEqual(n.scope, { turn: 2, step: 1 });
   assert.deepEqual(
-    n.onAssistantFrame({
-      agent: AGENT,
-      frame: {
-        type: "chunk",
-        attemptId: "a1",
-        chunk: { type: "text-delta", index: 0, text: "正文" },
-      },
-    }),
+    contentEvents(
+      n.onAssistantFrame({
+        agent: AGENT,
+        frame: {
+          type: "chunk",
+          attemptId: "a1",
+          chunk: { type: "text-delta", index: 0, text: "正文" },
+        },
+      }),
+    ),
     [{ type: "stream", sessionId: "s1", text: "正文" }],
   );
   assert.deepEqual(
-    n.onAssistantFrame({
-      agent: AGENT,
-      frame: {
-        type: "chunk",
-        attemptId: "a1",
-        chunk: { type: "reasoning-delta", index: 1, text: "思考" },
-      },
-    }),
+    contentEvents(
+      n.onAssistantFrame({
+        agent: AGENT,
+        frame: {
+          type: "chunk",
+          attemptId: "a1",
+          chunk: { type: "reasoning-delta", index: 1, text: "思考" },
+        },
+      }),
+    ),
     [{ type: "thinking", sessionId: "s1", text: "思考" }],
   );
 });

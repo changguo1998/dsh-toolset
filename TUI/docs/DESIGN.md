@@ -32,6 +32,7 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 - `session/event` 按 `seq` 守卫：`seq <= lastSeq` 丢弃、非当前活跃会话丢弃、间隙接受不补缺。
 - 审批面板以 `cBoundary` 观察者身份注册在 `approval` 时机，**只缓存历史上下文**；面板数据另从 `approval/request` 取；`cBoundary` 缺失时面板照常，只是少了历史上下文。
 - 正文块身份目前按「固定 index + 工具调用后 +1」派生，未采用宿主 `chunk.index`，故同 step 内「正文 → 工具 → 正文」的第二段正文另起块。
+- 状态行性能读数（TTFB / 解码速率）在 `adapter/host-events.ts` 采集：`step/start` 记起点、流帧首块与 `tool/call` / `tool/result` 内容累计估算 token、`assistant/message` 收尾归零，经 `performance` 归一事件送状态层；纯计算在 `adapter/perf.ts`，口径见 `TUI/README.md`。
 
 ## 3. 状态与绘制
 

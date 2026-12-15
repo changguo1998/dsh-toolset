@@ -24,6 +24,11 @@ function send(
   return normalizer.onSessionEvent(SESSION, { type, seq, time, data });
 }
 
+/** 过滤性能读数，只留内容事件（性能口径由 host-perf.test.ts 覆盖）。 */
+function contentEvents(events: readonly DshEvent[]): DshEvent[] {
+  return events.filter((event) => event.type !== "performance");
+}
+
 test("turn/start 带回合号，turn/end 带收尾原因", () => {
   const n = make();
   const begin = send(n, "turn/start", { turn: 3 }, 1);
@@ -128,7 +133,9 @@ test("assistant/message 只补实时增量未上屏的后缀", () => {
       chunk: { type: "text-delta", index: 0, text: "你好" },
     },
   });
-  assert.deepEqual(live, [{ type: "stream", sessionId: "s1", text: "你好" }]);
+  assert.deepEqual(contentEvents(live), [
+    { type: "stream", sessionId: "s1", text: "你好" },
+  ]);
   const settled = send(
     n,
     "assistant/message",
@@ -139,7 +146,7 @@ test("assistant/message 只补实时增量未上屏的后缀", () => {
     },
     2,
   );
-  assert.deepEqual(settled, [
+  assert.deepEqual(contentEvents(settled), [
     { type: "stream", sessionId: "s1", text: "，世界" },
   ]);
 });
