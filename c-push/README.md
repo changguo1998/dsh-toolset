@@ -2,7 +2,7 @@
 
 ## 定位
 
-DSH（DeepSeek Harness）进程内插件：推进心跳 —— 只负责不让会话停下来。默认只在回合结束时注入一条推进消息；定时（心跳）需由上层经 `schedule` 显式设定，默认不轮询。注入走宿主 agent 的 `followup`，直到上层调 `pause`。
+DSH（DeepSeek Harness）进程内插件：推进心跳 —— 只负责不让会话停下来。默认只在回合结束时注入一条推进消息；定时（心跳）需由上层经 `schedule` 显式设定（或人工经 `/heartbeat on <秒>` 设定），默认不轮询。注入走宿主 agent 的 `followup`，直到上层调 `pause`。
 
 本包不管任务状态：不判断任务是否全部完成、不生成任务内容、不做验收（这些归 c-flow）；不自行收敛，不做多 agent 分派。注入正文可被登记方覆盖，见下文口径。
 
@@ -35,7 +35,21 @@ DSH（DeepSeek Harness）进程内插件：推进心跳 —— 只负责不让�
 
 ## 命令
 
-`push on` / `push off`：分别等价 `cPush.advance()` / `cPush.pause()`，作用于根会话；回执写明作用范围。经 `ctx.get("cCommand")` 登记，命令面缺面时告警一次并在宿主 `ready` 后重试一次。
+经 `ctx.get("cCommand")` 登记两个 slash 命令（`push` 与 `heartbeat`），作用范围均为根会话；命令面缺面时告警一次并在宿主 `ready` 后重试一次。
+
+1. `push on` / `push off`：分别等价 `cPush.advance()` / `cPush.pause()`，回执写明作用范围。`off` 暂停并撤销定时但保留已设心跳间隔；`on` 开启自动推进，已有间隔时按它恢复排期。
+2. `heartbeat on <秒>`：设置心跳间隔（正数秒，必填，允许小数秒，换算后至少 1 毫秒）并调用 `cPush.schedule({ intervalMs })`；不改变当前推进模式——自动推进态立即按间隔排期，暂停态只记录间隔、`/push on` 后才开始计时；重复执行覆盖旧间隔；首次触发在一个间隔之后。
+3. `heartbeat off`：清除心跳间隔并撤销全部定时句柄，不改变当前推进模式（自动推进态仍由回合末触发注入）；`/push off` 保留的间隔也可用它清除。
+4. 非法秒数（缺省、0、负数、非数字或换算不足 1 毫秒）回错误回执并给出示例 `/heartbeat on 30`，不改已有排期。
+
+示例：
+
+```text
+/heartbeat on 30     # 每 30 秒一次心跳（暂停态还需 /push on）
+/push on             # 开启自动推进；已有间隔时恢复排期
+/heartbeat off       # 关闭心跳并清除间隔（推进模式不变）
+/push off            # 暂停自动推进，保留已设间隔
+```
 
 ## 目录结构
 
@@ -50,7 +64,7 @@ DSH（DeepSeek Harness）进程内插件：推进心跳 —— 只负责不让�
 | 7    | `c-push/src/turn.ts`    | 回合末触发（订阅 `turn/end`）                                 |
 | 8    | `c-push/src/timer.ts`   | 定时触发与入参校验                                            |
 | 9    | `c-push/src/inject.ts`  | 注入通道（agent 三级解析与 `followup`）                       |
-| 10   | `c-push/src/command.ts` | `push` 命令声明与登记                                         |
+| 10   | `c-push/src/command.ts` | `push` 与 `heartbeat` 命令声明与登记                          |
 | 11   | `c-push/src/ctx.ts`     | ctx 面读取工具（`readService` / 告警出口 / 卸载登记）         |
 | 12   | `c-push/src/log.ts`     | 告警出口与按原因去重                                          |
 | 13   | `c-push/src/index.ts`   | 入口 `name` / `provide` / `apply` 与装配、卸载                |

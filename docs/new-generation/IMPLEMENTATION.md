@@ -501,7 +501,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 1. `lived-sessions`: 无参数; 输出在线会话与别名。
 2. `memory`: `search <keyword> [--level G|P|S] [--category <name>] [--limit <n>]`; `show <G|P|S> [--category <name>]`; `delete <G|P|S> <category> [--key <key>]`。
 3. `guide`: `list`; 只读列出规则。
-4. `push`: `on` / `off`; 对应 `cPush.advance` / `cPush.pause`。
+4. `push`: `on` / `off`; 对应 `cPush.advance` / `cPush.pause`(off 暂停并撤销定时但保留已设间隔, on 按原间隔恢复排期)。`heartbeat`: `on <秒>` / `off`; `on` 以秒为单位且必填, 只设间隔并排期(不改推进模式), `off` 清除间隔并撤销定时(不改模式)(2026-12-15 用户裁定)。
 5. `flow`: `rollback <nodeId>`; 须由用户下指令触发。`set <nodeId> <state>` 人工把某个节点置为 `pending` / `done` / `failed` / `blocked`（越过自动判据, 有未完成子节点也能置 `done` 并由回执注明; 追加一条 `source=manual` 的 `advance` 日志、不写阶段记录、置 `pending` 清重试、置 `failed` / `blocked` 同时暂停推进、刷新清单、不动 `currentNodeId`; 用户 2026-12-14 裁定）。
 6. `switch`: `<mode>`(`plan` / `pipeline8`); 切换流程, 只记「下次分解的缺省模式」。
 7. `task`: 无参数; 只读任务树与推进状态。
@@ -776,17 +776,17 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 模型: 无
   - 库: 无
   - 宿主包装: 无
-  - slash 命令: `push` 开关
+  - slash 命令: `push` 开关 / `heartbeat` 心跳开关
 - 落地要点:
-  1. 本包是推进心跳: 只负责不让会话停下来, 不管任务状态。默认只有回合末一个时机, 注入一条推进消息; 定时(心跳)须经 `schedule` 显式设定, 默认不轮询。会话处于活跃(回合进行中)时定时触发不生效, 只由回合结束触发, 活跃标志由本包订阅 `turn/start` 与 `turn/end` 维护(批次 4 定稿, 用户 2026-12-06)。
+  1. 本包是推进心跳: 只负责不让会话停下来, 不管任务状态。默认只有回合末一个时机, 注入一条推进消息; 定时(心跳)须经 `schedule` 显式设定(或人工经 `/heartbeat on <秒>` 设定), 默认不轮询。会话处于活跃(回合进行中)时定时触发不生效, 只由回合结束触发, 活跃标志由本包订阅 `turn/start` 与 `turn/end` 维护(批次 4 定稿, 用户 2026-12-06)。
   2. 注入正文: 有登记方给出正文即用其正文; 无人给出正文时用固定推进消息「继续当前任务：查询并完成正在进行的任务」; 登记方回 `inject: true` 但正文为空时跳过并告警一次, 不替上层编文案, 也不混用固定消息。任务内容不在本包: 归 c-flow 组织, 经 c-guide 投递与 c-memory 保持位交给模型。
-  3. 只管理根会话: 推进状态只有一份, 子代理会话不参与, `push on` / `off` 命令即作用于根会话。
-  4. 状态只有两个: 自动推进与暂停; `advance` 开启, `pause` 关闭(由上层如 c-flow 在叶节点全通过或重试达上限时调)。
-  5. 定时经 cSync 取得时间, 到点由本包定时回调触发; `schedule` 的延时与间隔至少给一个, 不设缺省值; 不对外开唤醒接口。
+  3. 只管理根会话: 推进状态只有一份, 子代理会话不参与, `push on` / `off` 与 `heartbeat on` / `off` 命令即作用于根会话。
+  4. 状态只有两个: 自动推进与暂停; `advance` 开启, `pause` 关闭(由上层如 c-flow 在叶节点全通过或重试达上限时调); `/heartbeat on|off` 只设置或清除心跳间隔, 不改变该状态。
+  5. 定时经 cSync 取得时间, 到点由本包定时回调触发; `schedule` 的延时与间隔至少给一个, 不设缺省值; 不对外开唤醒接口。slash 命令 `/heartbeat on <秒>` 以秒为单位且必填, 只设间隔不改模式; `/heartbeat off` 清除间隔并撤销定时; `/push off` 保留间隔、`/push on` 恢复排期(2026-12-15 用户裁定)。
   6. 判定回调可返回 Promise, 按注册序逐个 `await` 保序; 单次回调超时 5 秒跳过并告警一次, 抛错捕获后继续问下一个(都无正文则用固定推进消息); 同一会话正在判定时后到的触发直接跳过。c-flow 不登记判定回调, 它经 c-cascade 订阅 `turn/end` 自行推进。
 - 依赖: c-sync、c-cascade; c-command(命令面)。
 - 参考: 现状 `task-engine` 的推进注入、`flow-track` 的阶段记录、`background-daemon` 的定时投递。
-- 完成判据: 开启后回合结束即注入(无登记方时注入固定推进消息); 会话活跃时定时不额外注入; 定时到点注入; pause 后不再注入; 有登记方时注入内容取其返回值; 子代理会话不被推进。
+- 完成判据: 开启后回合结束即注入(无登记方时注入固定推进消息); 会话活跃时定时不额外注入; 定时到点注入; pause 后不再注入; 有登记方时注入内容取其返回值; 子代理会话不被推进; `/heartbeat on <秒>` 设置间隔并排期, `/heartbeat off` 清除间隔并撤定时(只设间隔不改模式)。
 
 ### 5.14 c-file(文件交互)
 

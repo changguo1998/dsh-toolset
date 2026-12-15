@@ -13,7 +13,7 @@
 2. `cPush.advance`：开启自动推进，无参数、无返回（5.0.1、5.13 落地要点 3、4）。
 3. `cPush.pause`：暂停自动推进，无参数、无返回（同上，由上层如 c-flow 在完工审查通过时调）。
 4. `cPush.schedule`：设定推进定时，入参为延时（可选）与间隔（可选），延时与间隔至少给一个，都不给即抛明示例外；只给延时表示触发一次，给间隔表示重复；返回注销函数（5.0.1、5.13 落地要点 5）。
-5. `push` 命令：`on` / `off` 两个子命令，分别等价 `cPush.advance` / `cPush.pause`，作用于根会话（5.0.3 第 4 条、`PACKAGES.md` 第 13 节「接口工具」）。
+5. `push` 命令：`on` / `off` 两个子命令，分别等价 `cPush.advance` / `cPush.pause`，作用于根会话（5.0.3 第 4 条、`PACKAGES.md` 第 13 节「接口工具」）；`heartbeat` 命令（2026-12-15 用户裁定，见第 7 节 7.7）：`on <秒>` 设置间隔并排期、`off` 清除间隔并撤定时，不改推进模式。
 6. 本包无模型工具、无库、无宿主包装；不新增接口；定稿口径见第 7 节。
 7. 功能边界（`PACKAGES.md` 第 13 节）：不判断活干得对不对（验收标准由上层给）、不自行收敛（推进开了就一直跑）、不做多 agent 分派；注入内容只取上层回调返回值，本包不生成文案。
 
@@ -30,7 +30,7 @@
 | 7    | `c-push/src/turn.ts`    | 回合末触发：经 cCascade 订阅 `turn/end`，交推进周期（不做活跃判定，只由回合结束触发）                                                                             |
 | 8    | `c-push/src/timer.ts`   | 定时触发：入参校验、经 cSync 的 `schedule` / `interval` 排期与撤销，缺面退回进程内定时器                                                                          |
 | 9    | `c-push/src/inject.ts`  | 注入通道：解析宿主 agent 并调 `followup`，取不到 agent 时告警一次并跳过；cCascade 缺面时从 `agents.list()` 补认根会话                                             |
-| 10   | `c-push/src/command.ts` | `push` 命令 `on` / `off` 的声明与回执，经 `ctx.get("cCommand")` 登记，缺面告警并在 `ready` 后重试一次                                                             |
+| 10   | `c-push/src/command.ts` | `push` 与 `heartbeat` 命令的声明、回执与登记，经 `ctx.get("cCommand")` 登记，缺面告警并在 `ready` 后重试一次                                                      |
 | 11   | `c-push/src/ctx.ts`     | ctx 面读取工具：`readService` / 告警出口 / `ctx.effect` 登记 / 注销函数归一                                                                                       |
 | 12   | `c-push/src/log.ts`     | 告警去重：同一原因只告警一次（键控）                                                                                                                              |
 | 13   | `c-push/src/index.ts`   | 入口 `name` / `provide` / `apply`：服务面装配、活跃标志 / 回合末 / 定时 / 命令四段接线、卸载；公共类型再导出                                                      |
@@ -69,7 +69,7 @@
 1. `advance` 时按已登记的 `schedule` 参数排期：延时非空先排一次 `schedule`，间隔非空再排 `interval`；重复 `advance` 不重复排期。
 2. `schedule` 参数变更时先撤销旧句柄再按新参数排期（仅在自动推进态才排）；`cPush.schedule` 返回的注销函数只撤这次排期并清掉已登记参数，不改模式。
 3. `pause` 撤销全部定时句柄；定时回调入口再查一次模式与活跃标志，作为残留句柄的双保险。
-4. 卸载经 `ctx.effect`：摘 cCascade 订阅、撤全部定时句柄、注销 `push` 命令、清空状态与登记表；`ctx.effect` 缺失时只告警一次，仍返回可用的卸载函数供调用方手动执行；卸载幂等。
+4. 卸载经 `ctx.effect`：摘 cCascade 订阅、撤全部定时句柄、注销 `push` / `heartbeat` 命令、清空状态与登记表；`ctx.effect` 缺失时只告警一次，仍返回可用的卸载函数供调用方手动执行；卸载幂等。
 5. 缺面降级：`cCascade` 缺失只失去回合末触发与活跃标志（定时触发仍可用），`cSync` 的排期面缺失退回进程内定时器，两者都缺失时本包只剩服务面与命令面（见第 5 节）。
 
 ## 3. 实现步骤与顺序
@@ -82,7 +82,7 @@
 6. 活跃标志与回合末触发：写 `c-push/src/active.ts` 与 `c-push/src/turn.ts`，各订阅自己的事件；cCascade 缺面告警一次。
 7. 定时触发：写 `c-push/src/timer.ts`，入参校验（至少一个）、经 cSync 排期、句柄集合与撤销、缺面退回进程内定时器（`unref`）。
 8. 注入通道：写 `c-push/src/inject.ts`，agent 三级解析与 `followup` 调用，无 agent 时告警一次并跳过。
-9. `push` 命令：写 `c-push/src/command.ts`，声明 `on` / `off` 两个子命令与回执文案，经 `ctx.get("cCommand")` 登记，缺面告警并按 `ready` 重试一次。
+9. 命令面：写 `c-push/src/command.ts`，声明 `push`（`on` / `off`）与 `heartbeat`（`on <秒>` / `off`）与回执文案，经 `ctx.get("cCommand")` 登记，缺面告警并按 `ready` 重试一次。
 10. 装配与卸载：在 `apply` 里挂服务面、串联第 6 至 9 步、登记 `ctx.effect` 卸载；缺面路径逐一告警且不抛错，卸载幂等。
 11. 用例：`c-push/tests/` 一级放状态机、判定链、回合末与活跃标志、定时、注入、命令、装配七类，公共假面放 `c-push/tests/fake-host.ts`（只放一级，包脚本 glob 为 `tests/*.test.ts`）。
 12. 收尾：把实现期口径偏差写回第 8 节，并按 `c-push/TASKS.md` 回填执行结论列；同步 `c-push/README.md`。
@@ -166,6 +166,13 @@
 - 边界：登记方存在但返回空正文时仍跳过本轮并告警一次（不混用默认推进消息），保留批次 3 定稿的空正文语义；`register` 接口与判定链不变，向后兼容。
 - 实现位置：`c-push/src/cycle.ts` 的 `runCycle`（`none` 走 `PUSH_TEXT`）、`c-push/tests/push-message.test.ts` 五条用例（含「未设定 schedule 时拨时间不触发」）、`c-push/tests/integration.test.ts` 的抛错口径。
 
+### 7.7 人工心跳命令 `/heartbeat on|off`（用户 2026-12-15 裁定）
+
+- 结论：新增独立 slash 命令 `/heartbeat`，带 `on` / `off` 两个子命令，作用于根会话；`on <秒>` 的间隔以秒为单位且必填（正数，换算后至少 1 毫秒），只调 `cPush.schedule({ intervalMs })`、不改当前推进模式；`off` 清除间隔并撤销定时、不改推进模式；`/push off` 暂停并保留已设间隔，`/push on` 按原间隔恢复排期。
+- 理由与得失：定时心跳原先只能由上层代码显式调用 `schedule`，缺少人工入口；把心跳开关做成独立命令而不是 `/push` 的子命令，可让「推进模式」与「定时节奏」各自开关、语义清楚；`on` 只设间隔不自动切模式，避免用户只想调间隔时意外改变自动推进状态；秒为单位便于直接输入，必填避免把节奏藏进隐含缺省值（延续 7.1 不设缺省间隔的口径）。
+- 边界：`/heartbeat on` 不立即注入，首次触发在一个间隔之后；`/heartbeat off` 只清间隔并撤定时，自动推进态下回合末注入照常；不修改 `CPush` 服务面签名，排期注销句柄由入口经命令依赖持有。
+- 实现位置：`c-push/src/command.ts` 的 `buildHeartbeatCommand` / `parseHeartbeatSeconds` / `registerPushCommands`，`c-push/src/index.ts` 的 `commandDeps` 与 `heartbeatDisposer`，`c-push/tests/command.test.ts` 心跳用例。
+
 ## 8. 实现偏差记录（实现期回写）
 
 1. 内部结构由初稿 8 个文件扩到 13 个：新增 `c-push/src/cycle.ts`（把「查闸 + 跑判定链 + 交注入」收成一处，回合末与定时共用）、`c-push/src/session.ts`（会话 id 与子代理判定）、`c-push/src/ctx.ts`（`readService` / 告警出口 / 卸载登记）、`c-push/src/log.ts`（按原因去重的告警）；第 2 节表格已同步。
@@ -178,3 +185,4 @@
 8. `push` 命令的 `ready` 重试沿用 c-sync 的既有写法（`ctx.on("ready", retry)`），登记失败只告警一次，不二次重试。
 9. 保留骨架期的 `c-push/tests/skeleton.test.ts`（条目名、`provide` 与畸形 ctx 三条断言），其余用例按第 3 节第 11 步分七个文件。
 10. 2026-12-12 真机事故后的载荷与触发口径修正（本条取代第 2 节注入实现初稿的「`followup(text)` 交纯字符串」）：宿主契约是 `followup(message: UserMessage)`，纯字符串会让回合首步读 `message.source.kind` 时抛 `Cannot read properties of undefined (reading 'kind')`，并把 `agent/inbox/spliced` 写成 `inserted: ["…"]`——v4 格式校验要求 `inserted` 是消息对象，整份会话日志因此判损坏、无法再加载（真机会话 `tui-mxkgc1lj-bbtwyzri`）。修法：`c-push/src/inject.ts` 内构造结构型消息（唯一 `id`、`role: "user"`、`text` 块、`source.kind = "c-push"`）；另在 `c-push/src/turn.ts` 的 `turn/end` 订阅处加一条：`reason.kind === "error"` 时告警一次并跳过本轮推进。用例 69 → 72。
+11. 2026-12-15 新增 `/heartbeat on|off` 命令：`c-push/src/command.ts` 自持类型补 `params` 与带参 `execute`，登记函数由单个 `push` 扩为 `push` + `heartbeat`（`registerPushCommands`）；`c-push/src/index.ts` 持有心跳排期注销句柄并组装 `PushCommandDeps`；`c-push/tests/command.test.ts` 补心跳与非法参数用例（用例 72 → 78）。`/push` 回执与 `/heartbeat` 的边界见 7.7。

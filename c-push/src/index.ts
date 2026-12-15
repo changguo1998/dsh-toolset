@@ -3,13 +3,14 @@
  *
  * 职责: 声明 bundle 条目与服务面 `cPush`, 装配唯一一份推进状态、判定登记表与判定链, 串联
  *   活跃标志（`c-push/src/active.ts`）→ 回合末触发（`c-push/src/turn.ts`）→ 定时触发（`c-push/src/timer.ts`）
- *   → `push` 命令（`c-push/src/command.ts`）, 并把卸载挂到 `ctx.effect`。
+ *   → `push` / `heartbeat` 命令（`c-push/src/command.ts`）, 并把卸载挂到 `ctx.effect`。
  * 边界: 不 import 依赖包源码（一律 `ctx.get` 加结构类型）; 装配期异常只告警, 不掀翻宿主启动; 卸载幂等。
  * 契约: `docs/new-generation/IMPLEMENTATION.md` 5.0.1 / 5.0.3 / 5.13; 功能边界见 `PACKAGES.md` 第 13 节。
  */
 
 import { subscribeActiveFlag } from "./active.ts";
-import { registerPushCommand } from "./command.ts";
+import { registerPushCommands } from "./command.ts";
+import type { PushCommandDeps } from "./command.ts";
 import { attachEffect, createCtxWarner, readService } from "./ctx.ts";
 import { runCycle } from "./cycle.ts";
 import type { CycleDeps } from "./cycle.ts";
@@ -24,7 +25,7 @@ import {
 } from "./timer.ts";
 import type { CascadeLike } from "./turn.ts";
 import { subscribeTurnEnd } from "./turn.ts";
-import type { CPush, PushTrigger } from "./types.ts";
+import type { CPush, PushStatus, PushTrigger } from "./types.ts";
 
 export type {
   CPush,
@@ -149,6 +150,22 @@ export function apply(ctx: unknown, config?: PushConfig): () => void {
 
   const disposers: Array<() => void> = [];
   let disposed = false;
+  // 心跳命令持有的排期注销句柄：/heartbeat on 覆盖、/heartbeat off 清除；/push on|off 不碰它
+  let heartbeatDisposer: (() => void) | undefined;
+  const commandDeps: PushCommandDeps = {
+    advance: () => service.advance(),
+    pause: () => service.pause(),
+    setHeartbeat: (intervalMs): PushStatus => {
+      heartbeatDisposer = service.schedule({ intervalMs });
+      return service.status();
+    },
+    clearHeartbeat: (): PushStatus => {
+      const disposeHeartbeat = heartbeatDisposer;
+      heartbeatDisposer = undefined;
+      if (disposeHeartbeat !== undefined) disposeHeartbeat();
+      return service.status();
+    },
+  };
 
   // 服务面挂载：cordis provide 优先, 极简 ctx 退回直接属性挂载
   const provideFn = c["provide"];
@@ -198,14 +215,7 @@ export function apply(ctx: unknown, config?: PushConfig): () => void {
 
   // 命令面：cCommand 缺面时告警一次, 等宿主 ready 再重试一次
   const registerCommand = (): void => {
-    const outcome = registerPushCommand(
-      ctx,
-      {
-        advance: () => service.advance(),
-        pause: () => service.pause(),
-      },
-      warner.warn,
-    );
+    const outcome = registerPushCommands(ctx, commandDeps, warner.warn);
     if (outcome.registered) {
       disposers.push(outcome.dispose);
       return;
@@ -219,14 +229,7 @@ export function apply(ctx: unknown, config?: PushConfig): () => void {
         "ready",
         () => {
           if (disposed) return;
-          const retry = registerPushCommand(
-            ctx,
-            {
-              advance: () => service.advance(),
-              pause: () => service.pause(),
-            },
-            warner.warn,
-          );
+          const retry = registerPushCommands(ctx, commandDeps, warner.warn);
           if (retry.registered) disposers.push(retry.dispose);
         },
       );
@@ -247,6 +250,7 @@ export function apply(ctx: unknown, config?: PushConfig): () => void {
       }
     }
     disarmTimers(state);
+    heartbeatDisposer = undefined;
     judges.clear();
     resetState(state);
   };

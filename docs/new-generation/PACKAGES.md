@@ -317,7 +317,8 @@
   - 库: 无
   - 宿主包装: 无
   - slash 命令:
-    - `push` 开关: on 开启自动推进(同 `cPush.advance`), off 关闭(同 `cPush.pause`)
+    - `push` 开关: on 开启自动推进(同 `cPush.advance`; 已有间隔时按原间隔恢复排期), off 关闭(同 `cPush.pause`; 暂停并撤销定时但保留已设间隔)
+    - `heartbeat` 心跳: `on <秒>` 设置间隔并排期(调 `cPush.schedule({ intervalMs })`; 秒为单位且必填; 只设间隔、不改推进模式), `off` 清除间隔并撤销定时(不改推进模式); 2026-12-15 用户裁定
 
 ## 14. c-file(文件交互)
 
