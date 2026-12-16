@@ -104,6 +104,10 @@ export class FakeAgent {
   throwOnFollowup: unknown = undefined;
   /** 为真时 `followup` 返回一个被拒绝的 Promise。 */
   rejectOnFollowup = false;
+  /** `whenIdle` 门控：非 `undefined` 时返回它，用于模拟宿主回合收尾尚未完成。 */
+  whenIdleGate: Promise<void> | undefined = undefined;
+  /** `whenIdle` 被调用次数（断言等待顺序用）。 */
+  whenIdleCalls = 0;
 
   constructor(readonly id: string) {}
 
@@ -120,6 +124,12 @@ export class FakeAgent {
     return this.rejectOnFollowup
       ? Promise.reject(new Error("followup 被拒绝"))
       : Promise.resolve();
+  }
+
+  /** 模拟宿主 `Agent.whenIdle`：可由用例用 `whenIdleGate` 控制何时空闲。 */
+  whenIdle(): Promise<void> {
+    this.whenIdleCalls += 1;
+    return this.whenIdleGate ?? Promise.resolve();
   }
 }
 

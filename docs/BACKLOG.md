@@ -14,11 +14,11 @@
 
 > 顺序依据：**修复类置顶 → 依赖链 → 工作量升序**（2026-11-03 用户裁定重排并重新编号, 取代 2026-10-18 的「修复类优先 → 依赖深度升序 → 工作量升序」; 组内先看前置关系, 有前置项排在各自前置之后, 再按工作量升序）；同工时任「缺陷优先于行为改动 → 高优先级优先 → 保持原相对顺序」。前置关系另写在各条行内；模块级条目在跨层引用时写明文件路径（如 `<包名>/docs/BACKLOG.md`）。优先级：P0 > P1 > P2 > P3。
 
-- **c-push：回合末注入的 `followup` 常不唤醒新回合（唤醒竞态），且暂停态下不推进**（登记 2026-12-15）：宿主 `agent-loop` 的 `turn()` 在 `turn/end` 后同步检查 `inbox.hasPending`；c-push 的 `runCycle` 在微任务里才调 `followup`，此时 `phase` 仍为 `running`，`wakeDriver` 不锁存唤醒，`kick` 收尾又不重查 inbox，消息滞留 `next-turn` 直到下一次用户输入（日志中 turn 27、turn 30 结束后分别空档 69 秒、43 秒；队列有残留旧消息时才看似连续）。另 c-flow 在节点阻塞 / 失败 / 整树完成时调 `pause`、重启后默认 `paused`，也会让回合末不推进。期望：保证回合末注入可靠启动下一回合（例如在 idle 之后投递或补唤醒），并区分「暂停」与「需要继续」语义；待用户回来处理 → 优先级 P1 → 来源: 2026-12-15 用户报告与只读排查（会话 `tui-mxo7ldmf-zmjjfo25` 日志；`docs/archived/2026-12-15-c-push-heartbeat-command.md` 遗留节）。
 - **c-run：以解释器命令开头的 shell 脚本被误判为 node / python 脚本，语法检查必失败**（登记 2026-12-15）：c-run 自动语言识别在 cParse 嗅探得 `unknown` 后由 `scriptHint` 命中 `node`（`c-run/src/service.ts:62-68`），于是把 `node -e '…'` 这类 shell 命令整条当 node 脚本做语法检查，c-parse 报语法错（本任务 a5 验收命令即复现；c-flow 已改为机械验收与 command 后端显式传 `language: "bash"` 规避，见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md` 第 70 条）。直接经 `c_run` 自动识别时仍会误判。期望：`scriptHint` / `detectLanguage` 对「以解释器命令开头的 shell 行」优先判 bash（如首词为 `node` / `python` / `bash` / `sh` 等）；补 c-run 用例 → 优先级 P2 → 来源: 2026-12-15 本任务 a5 机械验收失败（追踪文档 `docs/archived/2026-12-15-tool-initial-set.md`）。
 - **c-flow：语义验收子代理只拿到节点文本，核验不了外部事实**（登记 2026-12-14）：语义验收的一次性子代理只收到「节点 id / 目标 / 验收标准」三行（`c-flow/src/accept.ts:133`），拿不到会话记录与用户确认（实测时子代理能读仓库文件、会引用追踪文档行号），所以像「用户确认…」「真机验证通过」这类口径注定判 `不通过` 并重试到上限（本任务建树时踩到）。期望：语义验收的判定输入可以带证据来源（如验收命令输出、指定文件片段或一条 `acceptCommand` 先跑），或明确规范「验收标准只写可在仓库内机械核对的判据」→ 优先级 P2 → 来源: 2026-12-14 本任务任务树推进受阻（见 `docs/archived/2026-12-14-c-flow-entry-prompt.md`）。
+- **c-push / c-flow：停住或完成回合仍可能多推一次收尾回合**（登记 2026-12-15）：c-push 回合末注入在 c-flow 异步验收完成前已通过模式闸，c-flow 随后 `pause` 只挡后续触发；因此整树完成或节点 blocked / failed 时可能多推一个回合（用于送达停住/完成提示），随后才停。期望：若需“完成即停、无多余回合”，把停 / 续决策前移或由 c-flow 协调 → 优先级 P2 → 来源: 2026-12-15 回合末唤醒修复的已知残余（追踪文档 `docs/archived/2026-12-15-c-push-turn-end-wake.md`）。
 
-2026-12-14 的三条 TUI 条目、16 条审计缺口条目、c-sync 的 `lived-sessions` 列对齐条目、c-tool 揭示授权落盘条目、c-flow / TUI 的多树条目、TUI 的 `-c` 恢复条目、2026-12-15 的 TUI 状态行性能采集条目、文档过时内容清理条目、TUI CLI 启动模型参数条目、初始工具集调整条目与 c-push `/heartbeat on|off` 心跳命令条目均已完成，登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md` 第 61–90 行。
+2026-12-14 的三条 TUI 条目、16 条审计缺口条目、c-sync 的 `lived-sessions` 列对齐条目、c-tool 揭示授权落盘条目、c-flow / TUI 的多树条目、TUI 的 `-c` 恢复条目、2026-12-15 的 TUI 状态行性能采集条目、文档过时内容清理条目、TUI CLI 启动模型参数条目、初始工具集调整条目、c-push `/heartbeat on|off` 心跳命令条目与回合末唤醒竞态修复条目均已完成，登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md` 第 61–91 行。
 
 ## 2. 里程碑
 

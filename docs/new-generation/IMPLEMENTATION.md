@@ -784,9 +784,10 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   4. 状态只有两个: 自动推进与暂停; `advance` 开启, `pause` 关闭(由上层如 c-flow 在叶节点全通过或重试达上限时调); `/heartbeat on|off` 只设置或清除心跳间隔, 不改变该状态。
   5. 定时经 cSync 取得时间, 到点由本包定时回调触发; `schedule` 的延时与间隔至少给一个, 不设缺省值; 不对外开唤醒接口。slash 命令 `/heartbeat on <秒>` 以秒为单位且必填, 只设间隔不改模式; `/heartbeat off` 清除间隔并撤销定时; `/push off` 保留间隔、`/push on` 恢复排期(2026-12-15 用户裁定)。
   6. 判定回调可返回 Promise, 按注册序逐个 `await` 保序; 单次回调超时 5 秒跳过并告警一次, 抛错捕获后继续问下一个(都无正文则用固定推进消息); 同一会话正在判定时后到的触发直接跳过。c-flow 不登记判定回调, 它经 c-cascade 订阅 `turn/end` 自行推进。
+  7. 回合末续推时机与结束原因(2026-12-15 用户裁定): 判定出正文后先等宿主 agent 空闲(`Agent.whenIdle`; 缺面或等待失败退回一拍宏任务)再 `followup`, 避免 `turn/end` 后同步判 inbox / `kick` 转 idle 的收尾竞态; 等待后不复查模式(c-flow 本回合末刚 pause 时仍投出本次注入以送达停住/完成提示, 暂停只挡后续触发). `completed` / `max-tokens` 与网络连接类 `error`(`TRANSPORT` / `TIMEOUT` / `STREAM_CLOSED` / `SERVER` / `RATE_LIMIT` / `EMPTY_RESPONSE` / `MALFORMED_RESPONSE`、`HTTP_408` / `429` / `5xx`)续推; `aborted` / `blocked` / 其余 `error` / `interrupted` / `forked` 跳过并告警一次; 定时触发不等待空闲; c-flow 停住口径不变。
 - 依赖: c-sync、c-cascade; c-command(命令面)。
 - 参考: 现状 `task-engine` 的推进注入、`flow-track` 的阶段记录、`background-daemon` 的定时投递。
-- 完成判据: 开启后回合结束即注入(无登记方时注入固定推进消息); 会话活跃时定时不额外注入; 定时到点注入; pause 后不再注入; 有登记方时注入内容取其返回值; 子代理会话不被推进; `/heartbeat on <秒>` 设置间隔并排期, `/heartbeat off` 清除间隔并撤定时(只设间隔不改模式)。
+- 完成判据: 开启后回合结束即注入(无登记方时注入固定推进消息); 会话活跃时定时不额外注入; 定时到点注入; pause 后不再注入; 有登记方时注入内容取其返回值; 子代理会话不被推进; `/heartbeat on <秒>` 设置间隔并排期, `/heartbeat off` 清除间隔并撤定时(只设间隔不改模式); 回合末先等 `whenIdle` 再注入, `completed` / `max-tokens` / 网络类 `error` 续推, `aborted` / `blocked` / 其余 `error` 跳过。
 
 ### 5.14 c-file(文件交互)
 

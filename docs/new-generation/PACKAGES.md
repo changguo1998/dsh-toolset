@@ -305,6 +305,7 @@
   - 只管理根会话: 推进状态只有一份(根会话那份), 子代理会话不推进, 子会话由根会话自己管理。
   - 组合: `cSync + cCascade`; 经 cSync 取得时间, 经 cCascade 订阅回合结束事件; 会话活跃(回合进行中)时定时触发不生效。
   - 唤醒留在包内: 时间到点后的判断与注入由本包的定时回调完成, 不对外开唤醒接口; 推进状态的暂停与继续仍由上层切换(如 c-flow 完工审查通过后调 pause)。
+  - 回合末续推时机: 判定出正文后等宿主 agent 空闲(`Agent.whenIdle`)再 `followup`, 避免 `turn/end` 收尾竞态; `completed` / `max-tokens` / 网络连接类 `error` 续推, `aborted` / `blocked` / 其余 `error` / `interrupted` / `forked` 跳过并告警一次; 等待后不复查模式, c-flow 的 pause 停住口径不变(2026-12-15 用户裁定)。
   - 与 c-guide 分工: c-guide 的时机多、触发条件也可以复杂; 本包是心跳, 时机只有回合末与定时, 不判断任务状态, 注入内容只是「继续」。
   - 一次性注入: 触发后直接用宿主 `agents.followup` 注入, 不经 c-guide。
 - 接口工具

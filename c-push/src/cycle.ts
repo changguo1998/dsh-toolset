@@ -17,12 +17,7 @@ import type { PushTrigger } from "./types.ts";
 
 /** 跳过原因：暂停 / 会话活跃 / 正在判定 / 没有根会话 / 空正文 / 无可用 agent。 */
 export type CycleSkipReason =
-  | "paused"
-  | "active"
-  | "reentry"
-  | "no-session"
-  | "empty-text"
-  | "no-agent";
+  "paused" | "active" | "reentry" | "no-session" | "empty-text" | "no-agent";
 
 /** 一次推进周期的结果。 */
 export type CycleOutcome =
@@ -104,11 +99,14 @@ export async function runCycle(
       return { injected: false, reason: "empty-text" };
     }
     const text = outcome.kind === "hit" ? outcome.text : PUSH_TEXT;
-    const delivered = injectText(
+    // 回合末先等宿主 agent 空闲再注入；等待后不再复查模式：c-flow 在本回合末刚 pause 时，
+    // 本次已触发的注入仍用于送达停住/完成提示，暂停只挡后续触发。
+    const delivered = await injectText(
       deps.inject,
       state.rootSession,
       state.rootSessionId,
       text,
+      { waitForIdle: trigger === "turn-end" },
     );
     if (!delivered) return { injected: false, reason: "no-agent" };
     return { injected: true, text };

@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { makeApp, settle, subagentSession } from "./fake-host.ts";
+import { makeApp, settle, sleep, subagentSession } from "./fake-host.ts";
+import { isTransientErrorCode } from "../src/turn.ts";
 import type { PushTrigger } from "../src/types.ts";
 
 test("回合以错误结束时不推进：告警一次、不调判定回调、下次正常回合照常推进", async () => {
@@ -170,4 +171,182 @@ test("会话 id 也可经事件载荷带到：session.id 缺失时退回 event.s
   );
   await settle();
   assert.deepEqual(seen, ["s-from-event"]);
+});
+
+test("回合末等宿主 agent 空闲后再注入：whenIdle 未完成前不 followup", async () => {
+  const app = makeApp();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  app.agent.whenIdleGate = gate;
+  app.service.register(() => ({ inject: true, text: "空闲后的推进" }));
+  app.service.advance();
+  app.turnEnd();
+  await settle();
+  assert.equal(app.agent.whenIdleCalls, 1);
+  assert.deepEqual(app.agent.texts, []);
+  release();
+  await settle();
+  assert.deepEqual(app.agent.texts, ["空闲后的推进"]);
+});
+
+test("等待空闲期间 c-flow 暂停：本次已触发的注入仍投出，暂停只挡后续触发", async () => {
+  const app = makeApp();
+  let release!: () => void;
+  app.agent.whenIdleGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  app.service.register(() => ({ inject: true, text: "停住提示" }));
+  app.service.advance();
+  app.turnEnd();
+  await settle();
+  assert.equal(app.agent.whenIdleCalls, 1);
+  app.service.pause();
+  release();
+  await settle();
+  assert.deepEqual(app.agent.texts, ["停住提示"]);
+  app.turnEnd();
+  await settle();
+  assert.deepEqual(app.agent.texts, ["停住提示"]);
+});
+
+test("定时触发不等待 whenIdle：到点即注入", async () => {
+  const app = makeApp();
+  let release!: () => void;
+  app.agent.whenIdleGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  app.service.register(() => ({ inject: true, text: "定时推进" }));
+  app.service.advance();
+  app.service.schedule({ intervalMs: 1000 });
+  const clock = app.clock;
+  assert.ok(clock !== undefined);
+  clock.advance(1000);
+  await settle();
+  assert.equal(app.agent.whenIdleCalls, 0);
+  assert.deepEqual(app.agent.texts, ["定时推进"]);
+  release();
+});
+
+test("whenIdle 抛错：告警一次并退回一拍宏任务仍注入", async () => {
+  const app = makeApp();
+  app.agent.whenIdle = (): Promise<void> =>
+    Promise.reject(new Error("idle 不可用"));
+  app.service.register(() => ({ inject: true, text: "回退后注入" }));
+  app.service.advance();
+  app.turnEnd();
+  await sleep(5);
+  assert.deepEqual(app.agent.texts, ["回退后注入"]);
+  const lines = app.host.warnings.filter((line) =>
+    line.includes("等待宿主 agent 空闲失败"),
+  );
+  assert.equal(lines.length, 1);
+});
+
+test("瞬时错误码分类：网络/连接类为真，配额/鉴权/未知/HTTP 4xx 为假", () => {
+  for (const code of [
+    "TRANSPORT",
+    "TIMEOUT",
+    "STREAM_CLOSED",
+    "SERVER",
+    "RATE_LIMIT",
+    "EMPTY_RESPONSE",
+    "MALFORMED_RESPONSE",
+    "HTTP_408",
+    "HTTP_429",
+    "HTTP_500",
+    "HTTP_503",
+  ]) {
+    assert.equal(isTransientErrorCode(code), true, code);
+  }
+  for (const code of [
+    "AUTH",
+    "QUOTA",
+    "ACCOUNT_QUOTA",
+    "CONTEXT_WINDOW_EXCEEDED",
+    "UNKNOWN",
+    "ABORTED",
+    "HTTP_400",
+    "HTTP_401",
+    "HTTP_404",
+    "TOOL_ACTIVATION_FAILED",
+    "",
+    undefined,
+    123,
+  ]) {
+    assert.equal(isTransientErrorCode(code), false, String(code));
+  }
+});
+
+test("网络/连接类错误仍续推：告警一次并注入推进消息", async () => {
+  for (const code of [
+    "TRANSPORT",
+    "TIMEOUT",
+    "STREAM_CLOSED",
+    "SERVER",
+    "RATE_LIMIT",
+    "EMPTY_RESPONSE",
+    "MALFORMED_RESPONSE",
+    "HTTP_408",
+    "HTTP_429",
+    "HTTP_503",
+  ]) {
+    const app = makeApp();
+    app.service.register(() => ({ inject: true, text: `续推:${code}` }));
+    app.service.advance();
+    app.turnEnd(app.session, {
+      turn: 1,
+      reason: { kind: "error", error: { message: "网络波动", code } },
+    });
+    await settle();
+    assert.deepEqual(app.agent.texts, [`续推:${code}`], code);
+    const lines = app.host.warnings.filter((line) =>
+      line.includes("网络/连接类错误"),
+    );
+    assert.equal(lines.length, 1, code);
+  }
+});
+
+test("max-tokens 回合续推：注入推进消息", async () => {
+  const app = makeApp();
+  app.service.register(() => ({ inject: true, text: "截断后继续" }));
+  app.service.advance();
+  app.turnEnd(app.session, { turn: 1, reason: { kind: "max-tokens" } });
+  await settle();
+  assert.deepEqual(app.agent.texts, ["截断后继续"]);
+});
+
+test("不续推的结束原因：aborted / blocked / 非网络 error / interrupted / forked", async () => {
+  const cases: readonly { reason: unknown; warning: string }[] = [
+    {
+      reason: { kind: "aborted", reason: { kind: "user" } },
+      warning: "回合被中断",
+    },
+    { reason: { kind: "blocked" }, warning: "回合以 blocked 结束" },
+    {
+      reason: { kind: "error", error: { message: "余额不足", code: "QUOTA" } },
+      warning: "回合以错误结束",
+    },
+    { reason: { kind: "interrupted" }, warning: "回合结束原因为 interrupted" },
+    { reason: { kind: "forked" }, warning: "回合结束原因为 forked" },
+  ];
+  for (const item of cases) {
+    const app = makeApp();
+    let calls = 0;
+    app.service.register(() => {
+      calls += 1;
+      return { inject: true, text: "不应注入" };
+    });
+    app.service.advance();
+    app.turnEnd(app.session, { turn: 1, reason: item.reason });
+    await settle();
+    const label = JSON.stringify(item.reason);
+    assert.equal(calls, 0, label);
+    assert.deepEqual(app.agent.texts, [], label);
+    const lines = app.host.warnings.filter((line) =>
+      line.includes(item.warning),
+    );
+    assert.equal(lines.length, 1, label);
+  }
 });

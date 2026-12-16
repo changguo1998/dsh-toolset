@@ -31,7 +31,9 @@ DSH（DeepSeek Harness）进程内插件：推进心跳 —— 只负责不让�
 5. 会话处于活跃（回合进行中）时定时触发不生效，只由回合结束触发；活跃标志由本包订阅 `turn/start` 与 `turn/end` 维护。
 6. 同一会话正在判定时，后到的触发直接跳过；两个触发时机不设抑制窗、不按回合号去重。
 7. 注入只经宿主 agent 的 `followup`，不经 c-guide、不写保持位、不加工标点与前后缀；任务内容不在这里（归 c-flow 经 c-guide 与 c-memory 投递）。交给 `followup` 的是结构型用户消息（唯一 `id`、`role: "user"`、`text` 块、`source.kind = "c-push"`），不是纯字符串——纯字符串会让回合首步抛 `reading 'kind'`，并把会话日志写成不合 v4 格式的记录，此后整份会话无法加载（2026-12-12 真机事故）。
-8. 回合以错误结束（`turn/end` 的 `reason.kind === "error"`）时不推进，告警一次并跳过：错误回合没跑完，再推进只会立刻起一轮同样的错误。
+8. 回合末续推时机：判定链给出正文后先等宿主 agent 空闲（`Agent.whenIdle()`；缺面或等待失败退回一拍宏任务）再 `followup`，避开宿主 `turn/end` 后同步判 inbox / `kick` 转 idle 的收尾竞态；等待后不复查推进模式：c-flow 在本回合末刚 `pause` 时，本次已触发的注入仍会投出（用于送达停住/完成提示），暂停只挡后续触发。
+9. 结束原因与续推：`completed`、`max-tokens` 与网络连接类 `error`（`TRANSPORT` / `TIMEOUT` / `STREAM_CLOSED` / `SERVER` / `RATE_LIMIT` / `EMPTY_RESPONSE` / `MALFORMED_RESPONSE`、`HTTP_408` / `429` / `5xx`）续推（网络类告警一次）；`aborted`（人工打断/取消）、`blocked`、其余 `error`（如 `AUTH` / `QUOTA` / `CONTEXT_WINDOW_EXCEEDED` / `UNKNOWN`）、`interrupted` / `forked` 跳过并告警一次；载荷缺 `reason` 时沿用旧口径续推。
+10. 停住口径：c-flow 在整树完成、节点 blocked / failed、人工或模型暂停时调 `pause`，本包按暂停态不续推；进程重启后默认 `paused`，需 `/push on` 开启。
 
 ## 命令
 
@@ -63,7 +65,7 @@ DSH（DeepSeek Harness）进程内插件：推进心跳 —— 只负责不让�
 | 6    | `c-push/src/active.ts`  | 活跃标志（订阅 `turn/start` 与 `turn/end`）                   |
 | 7    | `c-push/src/turn.ts`    | 回合末触发（订阅 `turn/end`）                                 |
 | 8    | `c-push/src/timer.ts`   | 定时触发与入参校验                                            |
-| 9    | `c-push/src/inject.ts`  | 注入通道（agent 三级解析与 `followup`）                       |
+| 9    | `c-push/src/inject.ts`  | 注入通道（agent 三级解析、回合末等 `whenIdle` 与 `followup`） |
 | 10   | `c-push/src/command.ts` | `push` 与 `heartbeat` 命令声明与登记                          |
 | 11   | `c-push/src/ctx.ts`     | ctx 面读取工具（`readService` / 告警出口 / 卸载登记）         |
 | 12   | `c-push/src/log.ts`     | 告警出口与按原因去重                                          |

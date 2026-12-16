@@ -34,6 +34,11 @@ export interface OutgoingMessage {
 export interface AgentLike {
   readonly id?: unknown;
   followup(message: OutgoingMessage): unknown;
+  /**
+   * 等当前整段活动结束（宿主 `Agent.whenIdle`）；回合末注入前用来避开 turn/end
+   * 发布后的收尾窗口（宿主 `turn()` 同步判 inbox、`kick` 尚未转 idle 的竞态）。
+   */
+  whenIdle?(): Promise<void>;
 }
 
 /** 把注入正文包成宿主认的结构型用户消息。 */
@@ -185,25 +190,49 @@ export function findRootSession(
   return undefined;
 }
 
+/** 注入选项。 */
+export interface InjectOptions {
+  /** 回合末触发传 true：先等宿主 agent 空闲再 `followup`, 避免落入回合收尾竞态。 */
+  readonly waitForIdle?: boolean;
+}
+
+/** 一拍宏任务：宿主缺 `whenIdle` 或等待失败时的兜底，让当前回合收尾的微任务先跑完。 */
+function nextMacrotask(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
 /**
- * 注入一条正文：正文包成结构型用户消息交 `followup`, 不排队、不合并、不加工。
+ * 等宿主 agent 空闲：有 `whenIdle` 用它，抛错告警一次后回退一拍宏任务；缺面同样回退。
  *
- * 返回是否真的交出去了；取不到 agent 或调用抛错都回 `false` 并告警一次。
+ * 宿主 `turn()` 在 `turn/end` 发布后同步检查 inbox，随后 `kick` 才把 phase 置 idle；
+ * 在这个窗口里 `followup` 不会被宿主当成有效唤醒，故回合末路径注入前先等空闲。
  */
-export function injectText(
+export async function waitForAgentIdle(
+  agent: AgentLike,
+  warner: Warner,
+): Promise<void> {
+  if (typeof agent.whenIdle === "function") {
+    try {
+      await agent.whenIdle();
+      return;
+    } catch (error) {
+      warner.warnOnce(
+        "when-idle-failed",
+        `等待宿主 agent 空闲失败，退回一拍宏任务后继续注入：${String(error)}`,
+      );
+    }
+  }
+  await nextMacrotask();
+}
+
+/** 把正文交给已解析的 agent：`followup` 抛错或返回被拒 Promise 都只告警一次。 */
+function deliverToAgent(
   deps: InjectDeps,
-  session: unknown,
-  sessionId: string | undefined,
+  agent: AgentLike,
   text: string,
 ): boolean {
-  const agent = resolveAgent(deps, session, sessionId);
-  if (agent === undefined) {
-    deps.warner.warnOnce(
-      "no-agent",
-      "没有可用的宿主 agent，本次注入跳过（推进状态不变）",
-    );
-    return false;
-  }
   try {
     const returned = agent.followup(buildPushMessage(text));
     if (
@@ -226,4 +255,31 @@ export function injectText(
     );
     return false;
   }
+}
+
+/**
+ * 注入一条正文：正文包成结构型用户消息交 `followup`, 不排队、不合并、不加工。
+ *
+ * `options.waitForIdle` 为真时先等宿主 agent 空闲再注入（回合末路径）；返回是否真的交出去了，
+ * 取不到 agent 或调用抛错都回 `false` 并告警一次。
+ */
+export async function injectText(
+  deps: InjectDeps,
+  session: unknown,
+  sessionId: string | undefined,
+  text: string,
+  options: InjectOptions = {},
+): Promise<boolean> {
+  const agent = resolveAgent(deps, session, sessionId);
+  if (agent === undefined) {
+    deps.warner.warnOnce(
+      "no-agent",
+      "没有可用的宿主 agent，本次注入跳过（推进状态不变）",
+    );
+    return false;
+  }
+  if (options.waitForIdle === true) {
+    await waitForAgentIdle(agent, deps.warner);
+  }
+  return deliverToAgent(deps, agent, text);
 }

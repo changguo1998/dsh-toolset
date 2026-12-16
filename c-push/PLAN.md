@@ -27,9 +27,9 @@
 | 4    | `c-push/src/cycle.ts`   | 一次推进周期：查模式、活跃标志与重入标记，跑判定链，取到正文后交注入通道；返回跳过的原因                                                                          |
 | 5    | `c-push/src/session.ts` | 会话面的结构读取：实参取会话 id、判子代理会话（`header.origin` / `header.delegationDepth`）、锁定根会话                                                           |
 | 6    | `c-push/src/active.ts`  | 活跃标志：经 cCascade 订阅 `turn/start` 与 `turn/end`，只对根会话置位与清位                                                                                       |
-| 7    | `c-push/src/turn.ts`    | 回合末触发：经 cCascade 订阅 `turn/end`，交推进周期（不做活跃判定，只由回合结束触发）                                                                             |
+| 7    | `c-push/src/turn.ts`    | 回合末触发：订阅 `turn/end`，按结束原因决定是否交推进周期（`completed` / `max-tokens` / 网络类 `error` 续推，其余跳过）                                           |
 | 8    | `c-push/src/timer.ts`   | 定时触发：入参校验、经 cSync 的 `schedule` / `interval` 排期与撤销，缺面退回进程内定时器                                                                          |
-| 9    | `c-push/src/inject.ts`  | 注入通道：解析宿主 agent 并调 `followup`，取不到 agent 时告警一次并跳过；cCascade 缺面时从 `agents.list()` 补认根会话                                             |
+| 9    | `c-push/src/inject.ts`  | 注入通道：解析宿主 agent，回合末先等 `whenIdle` 再 `followup`，取不到 agent 时告警一次并跳过；cCascade 缺面时从 `agents.list()` 补认根会话                        |
 | 10   | `c-push/src/command.ts` | `push` 与 `heartbeat` 命令的声明、回执与登记，经 `ctx.get("cCommand")` 登记，缺面告警并在 `ready` 后重试一次                                                      |
 | 11   | `c-push/src/ctx.ts`     | ctx 面读取工具：`readService` / 告警出口 / `ctx.effect` 登记 / 注销函数归一                                                                                       |
 | 12   | `c-push/src/log.ts`     | 告警去重：同一原因只告警一次（键控）                                                                                                                              |
@@ -45,7 +45,7 @@
 
 两个触发时机：
 
-1. 回合末：经 `cCascade.subscribe("turn/end", "notify", callback)` 订阅（`IMPLEMENTATION.md` 5.5 表第 3 行，notify 类，实参 `(session, event)`）；只对根会话生效，直接交推进周期。回合以错误结束（`event.data.reason.kind === "error"`）时不推进，告警一次并跳过——错误回合没跑完，再推进只会立刻起一轮同样的错误（2026-12-12 真机事故后补，见第 8 节偏差 10）。
+1. 回合末：经 `cCascade.subscribe("turn/end", "notify", callback)` 订阅（`IMPLEMENTATION.md` 5.5 表第 3 行，notify 类，实参 `(session, event)`）；只对根会话生效，按结束原因决定是否交推进周期：`completed` / `max-tokens` / 网络连接类 `error` 续推，`aborted` / `blocked` / 其余 `error` / `interrupted` / `forked` 跳过并告警一次（2026-12-15 口径，见第 7 节 7.8 与第 8 节偏差 12）。
 2. 定时：经 `cSync.schedule(delayMs, callback)` 与 `cSync.interval(intervalMs, callback)` 排期（5.1）。c-sync 只把撤销挂在自己的 ctx effect 上，不挂调用方，故本包必须自己保存返回的注销函数并在 `pause` 与卸载时调用。
 3. 两个时机落到同一个入口：先查当前模式，再查活跃标志（只对定时）与重入标记，都通过才跑判定链；模式为暂停、会话活跃（定时）、或正在判定时直接跳过并给出原因。
 
@@ -63,6 +63,7 @@
 2. agent 解析顺序：`turn/end` 实参上 `session.agent` → `ctx.get("agents")` 按会话 id 反查 → `agents.list()` 里按会话 id 匹配；三级都取不到时告警一次并跳过本次注入（记为「无可用 agent」，不计失败、不重试）。
 3. 不经 c-guide：本包与 c-guide 的边界是「时机与条件固定」（`PACKAGES.md` 第 13 节「与 c-guide 分工」），一次性注入直接用宿主 `followup`，不写保持位、不做内容匹配与去重。
 4. `followup` 抛错或返回的 Promise 拒绝：只告警一次，不重试、不回滚状态。
+5. 回合末等待空闲：判定出正文后先 `await agent.whenIdle()`（宿主 `Agent.whenIdle`；缺面或等待失败退回一拍宏任务）再 `followup`，避开宿主 `turn()` 在 `turn/end` 后同步判 inbox、`kick` 尚未转 idle 的收尾竞态；等待后不复查推进模式（c-flow 本回合末刚 `pause` 时，本次已触发的注入仍用于送达停住/完成提示，暂停只挡后续触发）。定时触发不等待 `whenIdle`。
 
 定时器生命周期与卸载：
 
@@ -117,13 +118,14 @@
 3. 会话活跃时定时不额外注入：派发 `turn/start` 后拨钟不调判定回调；随后的 `turn/end` 仍照常调一次（只由回合结束触发）。
 4. `pause` 后不再注入：`pause` 后派发 `turn/end` 与拨钟均不再调判定回调、不再 `followup`，且手控时钟的待触发条目为 0（句柄已撤销）。
 5. 注入内容取上层回调返回值：注入消息里 `content` 的正文与回调返回值逐字相同（含标点与空白），本包不加工、不包装、不追加前后缀。
-6. 错误回合不推进：`turn/end` 的 `reason.kind` 为 `error` 时不调判定回调、不注入，告警一次；随后的正常回合仍照常推进。
+6. 结束原因与续推：`completed` / `max-tokens` / 网络连接类 `error`（`TRANSPORT` / `TIMEOUT` / `STREAM_CLOSED` / `SERVER` / `RATE_LIMIT` / `EMPTY_RESPONSE` / `MALFORMED_RESPONSE`、`HTTP_408` / `429` / `5xx`）续推并调判定回调；`aborted` / `blocked` / 其余 `error` / `interrupted` / `forked` 不调判定回调、不注入，告警一次；缺 `reason` 按续推处理。随后的正常回合仍照常推进。
 7. 判定链：Promise 回调按注册序 `await` 保序；单次超时被跳过并告警一次；抛错后继续问下一个；同一会话正在判定时后到的触发直接跳过；空正文跳过并告警一次。
 8. `schedule` 入参：延时与间隔都不给即抛明示例外；只给延时只触发一次；给间隔重复触发。
 9. `push` 命令：`on` / `off` 分别等价 `advance` / `pause`，作用于根会话；子代理会话的 `turn/end` 不触发推进。
 10. 登记与注销：`register` 返回的注销函数调用后不再调该回调，二次注销不抛错；`ctx.effect` 卸载后订阅、定时句柄、命令登记与状态全部撤销，重复卸载不抛错。
 11. 降级路径：`cCascade` / `cSync` / agent 三类缺面各有一条用例，断言只告警一次且 `apply` 不抛错；回调抛错与空正文各有一条用例，按第 5 节第 4、5 条处理。
 12. 整包：`check` / `build` / `test` 三条命令退出码 0 且用例输出 `fail 0`；文档改动后 `pnpm run check:docs` 0 错误 0 警告。
+13. 回合末空闲等待：`whenIdle` 未完成前不 `followup`，完成后注入一次；`whenIdle` 抛错告警一次并退回一拍宏任务仍注入；定时触发不等待 `whenIdle`；等待期间 `pause` 后本次注入仍投出、后续回合末不再注入。
 
 本文件在实现期记录偏差；接口增补同步 `IMPLEMENTATION.md` 5.0.1 与本节。
 
@@ -173,6 +175,13 @@
 - 边界：`/heartbeat on` 不立即注入，首次触发在一个间隔之后；`/heartbeat off` 只清间隔并撤定时，自动推进态下回合末注入照常；不修改 `CPush` 服务面签名，排期注销句柄由入口经命令依赖持有。
 - 实现位置：`c-push/src/command.ts` 的 `buildHeartbeatCommand` / `parseHeartbeatSeconds` / `registerPushCommands`，`c-push/src/index.ts` 的 `commandDeps` 与 `heartbeatDisposer`，`c-push/tests/command.test.ts` 心跳用例。
 
+### 7.8 回合末续推时机与结束原因口径（用户 2026-12-15 裁定）
+
+- 结论：保留 `turn/end` 判定点；判定出正文后先等宿主 agent 空闲（`Agent.whenIdle()`，宿主缺该面或等待失败退回一拍宏任务）再 `followup`，不再提前在回合收尾窗口内注入；等待后不复查模式（c-flow 本回合末刚 `pause` 时仍投出本次注入以送达停住/完成提示，暂停只挡后续触发）。结束原因上，`completed` / `max-tokens` / 网络连接类 `error`（`TRANSPORT` / `TIMEOUT` / `STREAM_CLOSED` / `SERVER` / `RATE_LIMIT` / `EMPTY_RESPONSE` / `MALFORMED_RESPONSE`、`HTTP_408` / `429` / `5xx`）续推；`aborted`（人工打断/取消）、`blocked`、其余 `error`（`AUTH` / `QUOTA` / `CONTEXT_WINDOW_EXCEEDED` / `UNKNOWN` 等）、`interrupted` / `forked` 跳过并告警一次；c-flow 在整树完成 / blocked / failed 的 `pause` 停住口径不变。
+- 理由与得失：宿主 `turn()` 在 `turn/end` 发布后同步判 `inbox.hasPending`，`kick` 收尾又只认 `wakeRequested`；c-push 的 `followup` 落在该窗口内时不会唤醒新回合（会话日志 turn 27、30、39 均有丢唤醒空档）。等 `whenIdle` 后注入最贴合宿主公开契约且改动集中在注入通道；用 `turn-stopping` 钩子更靠前但要扩事件面与契约，用宏任务延后依赖内部时序，由 c-flow 接管续推则要跨包调整边界。结束原因按用户“任务阻塞、人工打断不续推；网络波动、连接中断仍续推”的口径分类，避免修好唤醒后取消/阻塞回合被续推，也避免网络抖动导致任务停住。
+- 边界：`timer` 触发不等待 `whenIdle`；c-flow 停住/完成时本次已触发的注入仍可能多推一个收尾回合（残余，记入遗留）；不修改宿主安装包、不新增服务面方法。
+- 实现位置：`c-push/src/inject.ts` 的 `waitForAgentIdle` / `injectText`（`waitForIdle` 选项）、`c-push/src/cycle.ts` 的回合末 `waitForIdle: true`、`c-push/src/turn.ts` 的 `TRANSIENT_ERROR_CODES` / `isTransientErrorCode` / `turnEndInfoOf` / `decideTurnEnd`，`c-push/tests/turn.test.ts` 新用例。
+
 ## 8. 实现偏差记录（实现期回写）
 
 1. 内部结构由初稿 8 个文件扩到 13 个：新增 `c-push/src/cycle.ts`（把「查闸 + 跑判定链 + 交注入」收成一处，回合末与定时共用）、`c-push/src/session.ts`（会话 id 与子代理判定）、`c-push/src/ctx.ts`（`readService` / 告警出口 / 卸载登记）、`c-push/src/log.ts`（按原因去重的告警）；第 2 节表格已同步。
@@ -186,3 +195,4 @@
 9. 保留骨架期的 `c-push/tests/skeleton.test.ts`（条目名、`provide` 与畸形 ctx 三条断言），其余用例按第 3 节第 11 步分七个文件。
 10. 2026-12-12 真机事故后的载荷与触发口径修正（本条取代第 2 节注入实现初稿的「`followup(text)` 交纯字符串」）：宿主契约是 `followup(message: UserMessage)`，纯字符串会让回合首步读 `message.source.kind` 时抛 `Cannot read properties of undefined (reading 'kind')`，并把 `agent/inbox/spliced` 写成 `inserted: ["…"]`——v4 格式校验要求 `inserted` 是消息对象，整份会话日志因此判损坏、无法再加载（真机会话 `tui-mxkgc1lj-bbtwyzri`）。修法：`c-push/src/inject.ts` 内构造结构型消息（唯一 `id`、`role: "user"`、`text` 块、`source.kind = "c-push"`）；另在 `c-push/src/turn.ts` 的 `turn/end` 订阅处加一条：`reason.kind === "error"` 时告警一次并跳过本轮推进。用例 69 → 72。
 11. 2026-12-15 新增 `/heartbeat on|off` 命令：`c-push/src/command.ts` 自持类型补 `params` 与带参 `execute`，登记函数由单个 `push` 扩为 `push` + `heartbeat`（`registerPushCommands`）；`c-push/src/index.ts` 持有心跳排期注销句柄并组装 `PushCommandDeps`；`c-push/tests/command.test.ts` 补心跳与非法参数用例（用例 72 → 78）。`/push` 回执与 `/heartbeat` 的边界见 7.7。
+12. 2026-12-15 回合末唤醒竞态修复与结束原因口径：`c-push/src/inject.ts` 的 `injectText` 改为异步并新增 `waitForIdle` 选项与 `waitForAgentIdle`（`whenIdle` 优先、失败或缺失退回一拍宏任务）；`c-push/src/cycle.ts` 仅回合末触发传 `waitForIdle: true`；`c-push/src/turn.ts` 的结束原因判定由“只跳过 error”改为“completed / max-tokens / 网络类 error 续推，aborted / blocked / 其余 error / interrupted / forked 跳过并告警”，新增 `TRANSIENT_ERROR_CODES` / `isTransientErrorCode` / `turnEndInfoOf`；`c-push/tests/turn.test.ts` 补 8 例（用例 78 → 86），`fake-host.ts` 的 `FakeAgent` 增 `whenIdle` 与 `whenIdleGate`。口径见 7.8。
