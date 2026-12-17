@@ -2,17 +2,19 @@
  * 进入节点的提示形态与异常判据用例（用户 2026-12-14 裁定）。
  *
  * 判据:
- * - 叶子形态: 目标 + 阶段文案 + 验收命令/标准 + 「先判断本节点能否拆分」;
- * - 父节点验收轮（子任务已全部完成）: 末行换成「现在做验收」，不再问拆分;
+ * - 叶子形态: 目标 + 阶段文案 + 验收命令/标准 + 「先判断本节点能否拆分」+ 推进顺序约束;
+ * - 父节点验收轮（子任务已全部完成）: 分支行换成「现在做验收」，不再问拆分;
  * - 无阶段归属（自由分解）: 不出阶段文案; 阶段名与执行规划首条都不进提示;
  * - 异常叶子（无子节点 + `command` 后端无脚本 + 验收方式 `skipped` 且无验收标准）判 `blocked`
  *   并停 `cPush`, 提示带停住原因;
- * - 投递补两处: 建树后投根节点提示、分解后投首个子节点提示。
+ * - 投递补两处: 建树后投根节点提示、分解后投首个子节点提示;
+ * - 末行 `NODE_ORDER_LINE` 与常驻清单共用（一次只实施当前节点、不得提前实施后续节点）。
  */
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { NODE_ORDER_LINE } from "../src/checklist.ts";
 import {
   ABNORMAL_ENTRY_LINE,
   LEAF_ENTRY_LINE,
@@ -48,7 +50,7 @@ function node(extra: Partial<FlowNode> = {}, id = "root/a1"): FlowNode {
   };
 }
 
-test("叶子形态: 目标 + 阶段文案 + 验收口径 + 先判断能否拆分", () => {
+test("叶子形态: 目标 + 阶段文案 + 验收口径 + 先判断能否拆分 + 顺序约束", () => {
   const leaf = node({
     stage: {
       name: "执行",
@@ -63,18 +65,20 @@ test("叶子形态: 目标 + 阶段文案 + 验收口径 + 先判断能否拆分
   assert.equal(lines[1], "按规划清单逐项实施。");
   assert.equal(lines[2], "验收命令：pnpm -C c-flow run test");
   assert.equal(lines[3], LEAF_ENTRY_LINE);
+  assert.equal(lines[4], NODE_ORDER_LINE);
   assert.ok(!text.includes("（阶段 "), "阶段名不进提示");
   assert.ok(!text.includes("执行规划首条"), "执行规划首条不进提示");
 });
 
-test("父节点验收轮: 末行换成做验收, 不问拆分", () => {
+test("父节点验收轮: 分支行换成做验收, 不问拆分, 末行仍带顺序约束", () => {
   const parent = node(
     { acceptKind: "skipped", backend: { kind: "command" } },
     "root",
   );
   const text = enterNote(parent, "parent");
   const lines = text.split("\n");
-  assert.equal(lines.at(-1), PARENT_ENTRY_LINE);
+  assert.equal(lines.at(-2), PARENT_ENTRY_LINE);
+  assert.equal(lines.at(-1), NODE_ORDER_LINE);
   assert.ok(!text.includes("能否拆分"));
 });
 
@@ -84,6 +88,7 @@ test("无阶段归属: 不出阶段文案", () => {
     "进入节点 root/a1：实现存续层",
     "验收命令：pnpm -C c-flow run test",
     LEAF_ENTRY_LINE,
+    NODE_ORDER_LINE,
   ]);
 });
 

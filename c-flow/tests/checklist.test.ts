@@ -1,15 +1,16 @@
 /**
- * c-flow 任务清单用例: 只拼当前任务、记号取值、逐字同文本与保持位刷新。
+ * c-flow 任务清单用例: 只拼当前任务、末尾附节点顺序约束、记号取值、逐字同文本与保持位刷新。
  *
- * 覆盖: `buildChecklist` 只写当前节点与执行规划条目（不下发完整任务树）, 同树同文本;
- *   `refreshChecklist` 写 `memorize("c-flow", 清单)`、无活跃工作（无树 / 整树完成）时写
- *   「开始任务时优先建任务树」、写入失败只告警不抛。
+ * 覆盖: `buildChecklist` 只写当前节点与执行规划条目（不下发完整任务树）并在末尾附
+ *   `NODE_ORDER_LINE`, 同树同文本; `refreshChecklist` 写 `memorize("c-flow", 清单)`、
+ *   无活跃工作（无树 / 整树完成）时写「开始任务时优先建任务树」、写入失败只告警不抛。
  */
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  NODE_ORDER_LINE,
   NO_TREE_CHECKLIST,
   buildChecklist,
   refreshChecklist,
@@ -84,14 +85,15 @@ function sampleTree(): {
   };
 }
 
-test("只拼当前任务: 先序第一个未完成叶子 + 执行规划编号", () => {
+test("只拼当前任务: 先序第一个未完成叶子 + 执行规划编号 + 顺序约束行", () => {
   const text = buildChecklist(sampleTree());
   const lines = text.split("\n");
   assert.equal(lines[0], "当前任务（根 root，模式 free）");
   assert.equal(lines[1], "当前节点 root/a1: 实现存续层");
   assert.equal(lines[2], "执行规划:");
   assert.equal(lines[3], "  1. 写 store.ts");
-  assert.equal(lines.length, 4);
+  assert.equal(lines[4], NODE_ORDER_LINE);
+  assert.equal(lines.length, 5);
   assert.ok(!text.includes("未完成节点"));
 });
 
@@ -130,7 +132,16 @@ test("无执行规划时写「无」, 全部通过时仍只写当前任务", () 
   });
   assert.ok(text.includes("执行规划: 无"));
   assert.ok(!text.includes("未完成节点"));
-  assert.equal(text.split("\n").length, 3);
+  assert.equal(text.split("\n").length, 4);
+  assert.equal(text.split("\n").at(-1), NODE_ORDER_LINE);
+});
+
+test("顺序约束: 清单末尾写明一次只做当前节点、不得提前实施后续节点", () => {
+  const text = buildChecklist(sampleTree());
+  assert.equal(text.split("\n").at(-1), NODE_ORDER_LINE);
+  assert.ok(text.includes("一次只实施当前节点"));
+  assert.ok(text.includes("不得提前实施后续节点"));
+  assert.ok(text.includes("不得直接提交"));
 });
 
 test("阶段名不进清单: 有阶段归属也不写阶段", () => {

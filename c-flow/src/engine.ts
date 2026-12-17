@@ -14,7 +14,7 @@
 
 import { acceptNode, stageNameOf } from "./accept.ts";
 import type { AcceptDeps, AcceptOutcome } from "./accept.ts";
-import { refreshChecklist } from "./checklist.ts";
+import { NODE_ORDER_LINE, refreshChecklist } from "./checklist.ts";
 import type { RunFace } from "./executor.ts";
 import { runBackend } from "./executor.ts";
 import type { AgentsRegistryFace, HostFaces } from "./hosts.ts";
@@ -167,7 +167,8 @@ function replaceNode(
 export type EntryRole = "leaf" | "parent";
 
 /**
- * 进入节点的提示文案（用户 2026-12-14 裁定）: 目标 + 阶段文案 + 验收口径 + 分支行。
+ * 进入节点的提示文案（用户 2026-12-14 裁定）: 目标 + 阶段文案 + 验收口径 + 分支行 + 推进顺序约束
+ * （末行与常驻清单共用 `NODE_ORDER_LINE`）。
  *
  * 阶段名与执行规划首条都不再进提示; 阶段文案来自模式声明（`FlowNodeStage.note`, 纯静态串,
  * 不做占位符替换）, 无阶段归属的自由分解节点不出这段。
@@ -183,6 +184,7 @@ export function enterNote(node: FlowNode, role: EntryRole): string {
     lines.push(`验收标准：${node.acceptCriteria}`);
   }
   lines.push(role === "leaf" ? LEAF_ENTRY_LINE : PARENT_ENTRY_LINE);
+  lines.push(NODE_ORDER_LINE);
   return lines.join("\n");
 }
 
