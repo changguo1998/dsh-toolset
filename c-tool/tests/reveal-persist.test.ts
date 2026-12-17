@@ -7,6 +7,7 @@
  *   时也不丢授权（2026-12-14 真机复现后补，方案「揭示成功即写 S 级」）；
  * - 重复查询不重复写；
  * - 会话释放（`session/disposed`）时再写一次，卸载时同样写一次；
+ * - S 级写入异步拒绝（如会话释放后 cPath 解析目录失败）只告警一次，不产生未处理拒绝；
  * - 重新装配后首见该会话时从 S 级读回，授权集合恢复（重启不必重新揭示）；
  * - cMemory 缺写口 / 读口时只告警一次，进程内授权照常。
  */
@@ -96,6 +97,35 @@ test("缺 S 级写口：只告警一次，进程内授权照常", () => {
   assert.equal(grants.has("sess-1", "secret_tool"), true);
 });
 
+test("persistGrants：异步写拒绝只告警一次，不产生未处理拒绝", async () => {
+  const warnings: string[] = [];
+  const seen = new Set<string>();
+  const memory = new FakeMemory();
+  memory.write = () =>
+    Promise.reject(new Error("cPath.resolve: 会话不在宿主的 sessions 里"));
+  const grants = new RevealGrants();
+  grants.grant("sess-1", "secret_tool");
+  const deps = {
+    grants,
+    catalog: new Catalog(),
+    memory: () => memory,
+    warnOnce: (key: string, message: string) => {
+      if (seen.has(key)) return;
+      seen.add(key);
+      warnings.push(`${key}:${message}`);
+    },
+  };
+  persistGrants(deps, "sess-1");
+  persistGrants(deps, "sess-1");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(warnings.length, 1, "同一原因只告警一次");
+  assert.match(
+    warnings[0] ?? "",
+    /^persist-failed:揭示授权写 S 级失败（Error: cPath\.resolve/,
+  );
+  assert.equal(grants.has("sess-1", "secret_tool"), true);
+});
+
 test("装配：首次揭示即落盘，不等会话释放", async () => {
   const ctx = makeCtx();
   const dispose = apply(ctx);
@@ -160,6 +190,46 @@ test("装配：会话释放时落盘，重启后被读回", async () => {
     ["secret_tool"],
     "卸载时再写一次，清单不变",
   );
+});
+
+test("装配：会话释放时 S 级异步拒绝只告警一次，不产生未处理拒绝", async () => {
+  const ctx = makeCtx();
+  const memory = ctx.memory;
+  assert.ok(memory !== undefined);
+  const dispose = apply(ctx);
+  const query = ctx.host.global.get("c_tool_query") as {
+    execute: (input: unknown, exec: unknown) => Promise<unknown>;
+  };
+  assert.ok(query !== undefined, "c_tool_query 应已登记");
+  await query.execute(
+    { name: "secret_tool" },
+    { agent: { session: { id: "sess-1" } } },
+  );
+  const writesBefore = memory.writes.length;
+  // 仿真切换会话：旧会话已从宿主 sessions 移除，c-memory 的 S 级写入经 cPath 解析失败
+  memory.write = (input) => {
+    memory.writes.push({ ...input });
+    return Promise.reject(
+      new Error("cPath.resolve: 会话「sess-1」不在宿主的 sessions 里"),
+    );
+  };
+  for (const entry of ctx.handlers.get("session/disposed") ?? []) {
+    entry.handler({ id: "sess-1", header: {} });
+  }
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(memory.writes.length, writesBefore + 1, "会话释放仍落盘一次");
+  const failed = ctx.logs.filter((line) =>
+    line.includes("揭示授权写 S 级失败"),
+  );
+  assert.equal(failed.length, 1, "异步拒绝只告警一次");
+  assert.equal(
+    failed.some((line) => line.includes("不在宿主的 sessions 里")),
+    true,
+  );
+  // 卸载不再为已清理会话重复落盘，也不抛错
+  dispose();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(memory.writes.length, writesBefore + 1);
 });
 
 test("重启：首见会话时读回授权（再查同一工具回「已揭示」）", async () => {

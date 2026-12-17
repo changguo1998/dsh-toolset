@@ -250,7 +250,8 @@ export function revokeAllRevealed(deps: RevealDeps): void {
  *
  * 首次揭示就写一次，异常退出（不发 `session/disposed`）也不丢授权；退出时机再写一次，
  * 覆盖撤销后的清单变化。至少写一次空数组也写：撤销后重启读回不会被旧清单复活。
- * 缺 `write` 面（旧版 cMemory）时只告警一次，授权仍只活在进程内。
+ * 缺 `write` 面（旧版 cMemory）时只告警一次，授权仍只活在进程内；写入同步抛错或
+ * 异步拒绝（如会话释放后已无法解析目录）也只告警一次，不向上抛。
  */
 export function persistGrants(deps: RevealDeps, sessionId: string): void {
   const memory = deps.memory();
@@ -262,19 +263,31 @@ export function persistGrants(deps: RevealDeps, sessionId: string): void {
     return;
   }
   const names = [...deps.grants.names(sessionId)];
+  const warnFailed = (error: unknown): void => {
+    deps.warnOnce(
+      "persist-failed",
+      `揭示授权写 S 级失败（${String(error)}）：本次写入未生效；首次揭示时失败则重启后需重新揭示`,
+    );
+  };
   try {
-    memory.write({
+    const returned = memory.write({
       level: "S",
       category: GRANT_CATEGORY,
       key: GRANT_KEY,
       text: JSON.stringify(names),
       sessionId,
     });
+    // cMemory.write 为异步面（经 cPath 解析会话目录）：会话释放后解析失败会返回拒绝的
+    // Promise，不挂拒绝处理会逃逸为 unhandledRejection（TUI 据此退出）；与 `deliver` 同口径。
+    if (
+      returned !== null &&
+      typeof returned === "object" &&
+      typeof (returned as { then?: unknown }).then === "function"
+    ) {
+      (returned as Promise<unknown>).then(undefined, warnFailed);
+    }
   } catch (error) {
-    deps.warnOnce(
-      "persist-failed",
-      `揭示授权写 S 级失败（${String(error)}）：重启后需重新揭示`,
-    );
+    warnFailed(error);
   }
 }
 
