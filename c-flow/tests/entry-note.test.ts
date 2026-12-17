@@ -170,7 +170,7 @@ test("分解后投首个子节点提示", async () => {
   assert.match(texts[0] ?? "", /先判断本节点能否拆分/u);
 });
 
-test("异常叶子: 回合末判 blocked、停推进并投停住说明", async () => {
+test("异常叶子: 回合末判 blocked、停推进并把停住说明写保持位", async () => {
   const app = makeApp();
   await newRoot(app, "总目标");
   await continueFlow(app);
@@ -185,7 +185,10 @@ test("异常叶子: 回合末判 blocked、停推进并投停住说明", async (
   assert.equal(status.stages.at(-1)?.result, "blocked");
   assert.equal(status.logs.at(-1)?.action, "advance");
   assert.equal(activeTree(status).nodes[0]?.retries, 0, "重试计数不动");
+  // 终态零收尾回合: 停住说明写保持位, 不登记一次性提示（进入节点规则也一并摘掉）。
   const texts = app.guide?.active().map((rule) => rule.text) ?? [];
-  assert.match(texts[0] ?? "", /既未拆分也无执行内容/u);
-  assert.ok((texts[0] ?? "").includes(ABNORMAL_ENTRY_LINE));
+  assert.equal(texts.length, 0, "终态停住不登记一次性提示");
+  const checklist = app.memory?.lastChecklist() ?? "";
+  assert.match(checklist, /既未拆分也无执行内容/u);
+  assert.ok(checklist.includes(ABNORMAL_ENTRY_LINE));
 });

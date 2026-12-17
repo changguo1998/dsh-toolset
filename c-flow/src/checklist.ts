@@ -88,21 +88,39 @@ export function buildChecklist(tree: FlowTree): string {
 export const NO_TREE_CHECKLIST = "开始任务时优先建任务树";
 
 /**
+ * 拼装保持位正文：有活跃树写当前任务清单；无活跃树写 {@link NO_TREE_CHECKLIST}；
+ * `notice` 非空时一并写入（停住 / 完成提示，下一用户回合模型可见）。
+ *
+ * 顺序：有活跃树时提示附在清单末尾；无活跃树（整树完成）时提示在前、`NO_TREE_CHECKLIST` 在后。
+ */
+export function composeChecklist(
+  tree: FlowTree | undefined,
+  notice?: string,
+): string {
+  const active =
+    tree !== undefined && unfinished(tree.nodes, tree.meta.rootId).length > 0;
+  const base =
+    tree === undefined || !active ? NO_TREE_CHECKLIST : buildChecklist(tree);
+  const extra = notice?.trim() ?? "";
+  if (extra.length === 0) return base;
+  return active ? `${base}\n\n${extra}` : `${extra}\n\n${base}`;
+}
+
+/**
  * 刷新保持位。
  *
- * `tree` 为 `undefined` 或整树没有未完成节点时写 {@link NO_TREE_CHECKLIST}（该会话没有
- * 活跃工作, 提示先建树）; 否则写当前任务清单。写入失败只告警一次。
+ * 无活跃树（`tree === undefined` 或整树没有未完成节点）时写 {@link NO_TREE_CHECKLIST}
+ * （该会话没有活跃工作, 提示先建树）; 否则写当前任务清单。`notice` 为停住 / 完成提示,
+ * 追加进保持位（不再经一次性提示随推送消息送达）; 写入失败只告警一次。
  */
 export async function refreshChecklist(
   store: FlowStore | undefined,
   tree: FlowTree | undefined,
   warner: Warner,
+  notice?: string,
 ): Promise<void> {
   if (store === undefined) return;
-  const active =
-    tree !== undefined && unfinished(tree.nodes, tree.meta.rootId).length > 0;
-  const text =
-    tree === undefined || !active ? NO_TREE_CHECKLIST : buildChecklist(tree);
+  const text = composeChecklist(tree, notice);
   try {
     await store.memorizeChecklist(text);
   } catch (error) {

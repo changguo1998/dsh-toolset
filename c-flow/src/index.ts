@@ -1039,6 +1039,26 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
   const disposers: Array<() => void> = [];
   let disposed = false;
 
+  // 回合末门闸: 登记到 c-push, 回合末注入前先等本轮推进结算（验收 / 停住判定完成）;
+  // 旧 cPush 没有 registerTurnEndGate 时静默跳过, 退回旧注入时序。
+  // 装配时 cPush 尚未就绪的装配顺序下, 首次回合末再补登记（c-push 的周期延后一拍微任务,
+  // 能等到本回调同步登记的门闸）。
+  let gateDispose: (() => void) | undefined;
+  const registerTurnEndGate = (): void => {
+    if (disposed || gateDispose !== undefined) return;
+    const push = readService<PushFace>(ctx, "cPush");
+    if (push?.registerTurnEndGate === undefined) return;
+    try {
+      gateDispose = push.registerTurnEndGate(() => engine.whenSettled());
+    } catch (error) {
+      warner.warnOnce(
+        "cPush-gate",
+        `登记回合末门闸失败（退回旧注入时序）: ${String(error)}`,
+      );
+    }
+  };
+  registerTurnEndGate();
+
   // 回合末触发: c-cascade 的 turn/end（notify）
   const cascade = readService<CascadeFace>(ctx, "cCascade");
   if (cascade === undefined) {
@@ -1054,6 +1074,8 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
             "turn/end",
             "notify",
             (...args: unknown[]) => {
+              // 先补登记门闸再交推进: c-push 的回合末周期已延后一拍微任务
+              registerTurnEndGate();
               noteSession(sessionIdOf(args));
               engine.onTurnEnd(args);
             },
@@ -1152,6 +1174,12 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
         // 单项撤销失败不影响其余项与状态复位
       }
     }
+    try {
+      gateDispose?.();
+    } catch {
+      // 门闸注销失败不影响其余项与状态复位
+    }
+    gateDispose = undefined;
     engine.reset();
     modes.clear();
     cachedStore = undefined;

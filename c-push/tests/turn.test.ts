@@ -191,7 +191,7 @@ test("回合末等宿主 agent 空闲后再注入：whenIdle 未完成前不 fol
   assert.deepEqual(app.agent.texts, ["空闲后的推进"]);
 });
 
-test("等待空闲期间 c-flow 暂停：本次已触发的注入仍投出，暂停只挡后续触发", async () => {
+test("等待空闲期间暂停：本次注入跳过，后续回合末也不再注入", async () => {
   const app = makeApp();
   let release!: () => void;
   app.agent.whenIdleGate = new Promise<void>((resolve) => {
@@ -205,10 +205,10 @@ test("等待空闲期间 c-flow 暂停：本次已触发的注入仍投出，暂
   app.service.pause();
   release();
   await settle();
-  assert.deepEqual(app.agent.texts, ["停住提示"]);
+  assert.deepEqual(app.agent.texts, []);
   app.turnEnd();
   await settle();
-  assert.deepEqual(app.agent.texts, ["停住提示"]);
+  assert.deepEqual(app.agent.texts, []);
 });
 
 test("定时触发不等待 whenIdle：到点即注入", async () => {

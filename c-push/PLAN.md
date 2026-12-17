@@ -10,30 +10,32 @@
 一句话目标：把「自主推进」做成一个可开可停的循环 —— 回合结束与定时到期两个时机走同一个上层判定回调，需要注入就让宿主 agent 用 `followup` 继续跑，直到上层调 `pause`。
 
 1. `cPush.register`：入参为判定回调，返回注销函数。判定回调签名 `(trigger, sessionId) => { inject, text? } | Promise<...>`，其中 `trigger` 取 `turn-end`（回合结束）或 `timer`（定时到期），`sessionId` 固定是根会话 id（5.0.1「c-push」段、5.13 落地要点 1 与 6）。
-2. `cPush.advance`：开启自动推进，无参数、无返回（5.0.1、5.13 落地要点 3、4）。
-3. `cPush.pause`：暂停自动推进，无参数、无返回（同上，由上层如 c-flow 在完工审查通过时调）。
-4. `cPush.schedule`：设定推进定时，入参为延时（可选）与间隔（可选），延时与间隔至少给一个，都不给即抛明示例外；只给延时表示触发一次，给间隔表示重复；返回注销函数（5.0.1、5.13 落地要点 5）。
-5. `push` 命令：`on` / `off` 两个子命令，分别等价 `cPush.advance` / `cPush.pause`，作用于根会话（5.0.3 第 4 条、`PACKAGES.md` 第 13 节「接口工具」）；`heartbeat` 命令（2026-12-15 用户裁定，见第 7 节 7.7）：`on <秒>` 设置间隔并排期、`off` 清除间隔并撤定时，不改推进模式。
-6. 本包无模型工具、无库、无宿主包装；不新增接口；定稿口径见第 7 节。
-7. 功能边界（`PACKAGES.md` 第 13 节）：不判断活干得对不对（验收标准由上层给）、不自行收敛（推进开了就一直跑）、不做多 agent 分派；注入内容只取上层回调返回值，本包不生成文案。
+2. `cPush.registerTurnEndGate`：入参为门闸回调 `() => void | Promise<void>`，返回注销函数；回合末注入前按注册序等待全部门闸（门闸在模式闸与重入闸之后、判定链之前），用于等 c-flow 本轮验收 / 推进结算，结束后复查模式再决定是否注入（2026-12-18 用户裁定，见第 7 节 7.10）。
+3. `cPush.advance`：开启自动推进，无参数、无返回（5.0.1、5.13 落地要点 3、4）。
+4. `cPush.pause`：暂停自动推进，无参数、无返回（同上，由上层如 c-flow 在完工审查通过时调）。
+5. `cPush.schedule`：设定推进定时，入参为延时（可选）与间隔（可选），延时与间隔至少给一个，都不给即抛明示例外；只给延时表示触发一次，给间隔表示重复；返回注销函数（5.0.1、5.13 落地要点 5）。
+6. `push` 命令：`on` / `off` 两个子命令，分别等价 `cPush.advance` / `cPush.pause`，作用于根会话（5.0.3 第 4 条、`PACKAGES.md` 第 13 节「接口工具」）；`heartbeat` 命令（2026-12-15 用户裁定，见第 7 节 7.7）：`on <秒>` 设置间隔并排期、`off` 清除间隔并撤定时，不改推进模式。
+7. 本包无模型工具、无库、无宿主包装；定稿口径见第 7 节。
+8. 功能边界（`PACKAGES.md` 第 13 节）：不判断活干得对不对（验收标准由上层给）、不自行收敛（推进开了就一直跑）、不做多 agent 分派；注入内容只取上层回调返回值，本包不生成文案。
 
 ## 2. 内部结构
 
-| 编号 | 文件                    | 职责                                                                                                                                                              |
-| ---- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | `c-push/src/types.ts`   | 公共类型面：`PushTrigger` / `PushDecision` / `PushJudge` / `PushScheduleInput` / `PushMode` / `CPush`，由 `c-push/src/index.ts` 转发导出，c-flow 只 `import type` |
-| 2    | `c-push/src/state.ts`   | 两态状态机：唯一一份推进状态、`advance` / `pause` 迁移、活跃标志、`inFlight` 重入标记、根会话锁定、已排期句柄集合与复位                                           |
-| 3    | `c-push/src/judge.ts`   | 判定回调登记表与判定链：注册序、幂等注销、逐个 `await` 保序、单次 5 秒超时、异常隔离、首个命中即止、空正文跳过并告警一次                                          |
-| 4    | `c-push/src/cycle.ts`   | 一次推进周期：查模式、活跃标志与重入标记，跑判定链，取到正文后交注入通道；返回跳过的原因                                                                          |
-| 5    | `c-push/src/session.ts` | 会话面的结构读取：实参取会话 id、判子代理会话（`header.origin` / `header.delegationDepth`）、锁定根会话                                                           |
-| 6    | `c-push/src/active.ts`  | 活跃标志：经 cCascade 订阅 `turn/start` 与 `turn/end`，只对根会话置位与清位                                                                                       |
-| 7    | `c-push/src/turn.ts`    | 回合末触发：订阅 `turn/end`，按结束原因决定是否交推进周期（`completed` / `max-tokens` / 网络类 `error` 续推，其余跳过）                                           |
-| 8    | `c-push/src/timer.ts`   | 定时触发：入参校验、经 cSync 的 `schedule` / `interval` 排期与撤销，缺面退回进程内定时器                                                                          |
-| 9    | `c-push/src/inject.ts`  | 注入通道：解析宿主 agent，回合末先等 `whenIdle` 再 `followup`，取不到 agent 时告警一次并跳过；cCascade 缺面时从 `agents.list()` 补认根会话                        |
-| 10   | `c-push/src/command.ts` | `push` 与 `heartbeat` 命令的声明、回执与登记，经 `ctx.get("cCommand")` 登记，缺面告警并在 `ready` 后重试一次                                                      |
-| 11   | `c-push/src/ctx.ts`     | ctx 面读取工具：`readService` / 告警出口 / `ctx.effect` 登记 / 注销函数归一                                                                                       |
-| 12   | `c-push/src/log.ts`     | 告警去重：同一原因只告警一次（键控）                                                                                                                              |
-| 13   | `c-push/src/index.ts`   | 入口 `name` / `provide` / `apply`：服务面装配、活跃标志 / 回合末 / 定时 / 命令四段接线、卸载；公共类型再导出                                                      |
+| 编号 | 文件                    | 职责                                                                                                                                                                              |
+| ---- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `c-push/src/types.ts`   | 公共类型面：`PushTrigger` / `PushDecision` / `PushJudge` / `TurnEndGate` / `PushScheduleInput` / `PushMode` / `CPush`，由 `c-push/src/index.ts` 转发导出，c-flow 只 `import type` |
+| 2    | `c-push/src/state.ts`   | 两态状态机：唯一一份推进状态、`advance` / `pause` 迁移、活跃标志、`inFlight` 重入标记、根会话锁定、已排期句柄集合与复位                                                           |
+| 3    | `c-push/src/judge.ts`   | 判定回调登记表与判定链：注册序、幂等注销、逐个 `await` 保序、单次 5 秒超时、异常隔离、首个命中即止、空正文跳过并告警一次                                                          |
+| 4    | `c-push/src/gate.ts`    | 回合末门闸登记表与等待：注册序、幂等注销、逐个 `await` 保序、单个抛错告警一次后继续                                                                                               |
+| 5    | `c-push/src/cycle.ts`   | 一次推进周期：查模式、活跃标志、重入标记与回合末门闸，复查模式后跑判定链，取到正文后交注入通道；返回跳过的原因                                                                    |
+| 6    | `c-push/src/session.ts` | 会话面的结构读取：实参取会话 id、判子代理会话（`header.origin` / `header.delegationDepth`）、锁定根会话                                                                           |
+| 7    | `c-push/src/active.ts`  | 活跃标志：经 cCascade 订阅 `turn/start` 与 `turn/end`，只对根会话置位与清位                                                                                                       |
+| 8    | `c-push/src/turn.ts`    | 回合末触发：订阅 `turn/end`，按结束原因决定是否交推进周期；周期延后一拍微任务，让同事件其它订阅者先登记本轮待决工作                                                               |
+| 9    | `c-push/src/timer.ts`   | 定时触发：入参校验、经 cSync 的 `schedule` / `interval` 排期与撤销，缺面退回进程内定时器                                                                                          |
+| 10   | `c-push/src/inject.ts`  | 注入通道：解析宿主 agent，回合末先等 `whenIdle` 并复查模式再 `followup`，取不到 agent 时告警一次并跳过；cCascade 缺面时从 `agents.list()` 补认根会话                              |
+| 11   | `c-push/src/command.ts` | `push` 与 `heartbeat` 命令的声明、回执与登记，经 `ctx.get("cCommand")` 登记，缺面告警并在 `ready` 后重试一次                                                                      |
+| 12   | `c-push/src/ctx.ts`     | ctx 面读取工具：`readService` / 告警出口 / `ctx.effect` 登记 / 注销函数归一                                                                                                       |
+| 13   | `c-push/src/log.ts`     | 告警去重：同一原因只告警一次（键控）                                                                                                                                              |
+| 14   | `c-push/src/index.ts`   | 入口 `name` / `provide` / `apply`：服务面装配、门闸登记、活跃标志 / 回合末 / 定时 / 命令四段接线、卸载；公共类型再导出                                                            |
 
 状态机：
 
@@ -45,9 +47,9 @@
 
 两个触发时机：
 
-1. 回合末：经 `cCascade.subscribe("turn/end", "notify", callback)` 订阅（`IMPLEMENTATION.md` 5.5 表第 3 行，notify 类，实参 `(session, event)`）；只对根会话生效，按结束原因决定是否交推进周期：`completed` / `max-tokens` / 网络连接类 `error` 续推，`aborted` / `blocked` / 其余 `error` / `interrupted` / `forked` 跳过并告警一次（2026-12-15 口径，见第 7 节 7.8 与第 8 节偏差 12）。
+1. 回合末：经 `cCascade.subscribe("turn/end", "notify", callback)` 订阅（`IMPLEMENTATION.md` 5.5 表第 3 行，notify 类，实参 `(session, event)`）；只对根会话生效，按结束原因决定是否交推进周期：`completed` / `max-tokens` / 网络连接类 `error` 续推，`aborted` / `blocked` / 其余 `error` / `interrupted` / `forked` 跳过并告警一次（2026-12-15 口径，见第 7 节 7.8 与第 8 节偏差 12）。周期延后一拍微任务再跑，让同一 `turn/end` 的其它订阅者（如 c-flow）先登记本轮待决工作，回合末门闸才能等到它。
 2. 定时：经 `cSync.schedule(delayMs, callback)` 与 `cSync.interval(intervalMs, callback)` 排期（5.1）。c-sync 只把撤销挂在自己的 ctx effect 上，不挂调用方，故本包必须自己保存返回的注销函数并在 `pause` 与卸载时调用。
-3. 两个时机落到同一个入口：先查当前模式，再查活跃标志（只对定时）与重入标记，都通过才跑判定链；模式为暂停、会话活跃（定时）、或正在判定时直接跳过并给出原因。
+3. 两个时机落到同一个入口：先查当前模式，再查活跃标志（只对定时）与重入标记；回合末再等全部门闸并复查模式；都通过才跑判定链；模式为暂停、会话活跃（定时）、或正在判定时直接跳过并给出原因。
 
 判定回调调用顺序与异常处理：
 
@@ -63,7 +65,7 @@
 2. agent 解析顺序：`turn/end` 实参上 `session.agent` → `ctx.get("agents")` 按会话 id 反查 → `agents.list()` 里按会话 id 匹配；三级都取不到时告警一次并跳过本次注入（记为「无可用 agent」，不计失败、不重试）。
 3. 不经 c-guide：本包与 c-guide 的边界是「时机与条件固定」（`PACKAGES.md` 第 13 节「与 c-guide 分工」），一次性注入直接用宿主 `followup`，不写保持位、不做内容匹配与去重。
 4. `followup` 抛错或返回的 Promise 拒绝：只告警一次，不重试、不回滚状态。
-5. 回合末等待空闲：判定出正文后先 `await agent.whenIdle()`（宿主 `Agent.whenIdle`；缺面或等待失败退回一拍宏任务）再 `followup`，避开宿主 `turn()` 在 `turn/end` 后同步判 inbox、`kick` 尚未转 idle 的收尾竞态；等待后不复查推进模式（c-flow 本回合末刚 `pause` 时，本次已触发的注入仍用于送达停住/完成提示，暂停只挡后续触发）。定时触发不等待 `whenIdle`。
+5. 回合末等待空闲：判定出正文后先 `await agent.whenIdle()`（宿主 `Agent.whenIdle`；缺面或等待失败退回一拍宏任务）再 `followup`，避开宿主 `turn()` 在 `turn/end` 后同步判 inbox、`kick` 尚未转 idle 的收尾竞态；等空闲后复查推进模式，暂停即跳过（2026-12-18 口径，取代 7.8 中「等待后不复查模式」；见 7.10）。定时触发不等待门闸与 `whenIdle`。
 
 定时器生命周期与卸载：
 
@@ -125,7 +127,8 @@
 10. 登记与注销：`register` 返回的注销函数调用后不再调该回调，二次注销不抛错；`ctx.effect` 卸载后订阅、定时句柄、命令登记与状态全部撤销，重复卸载不抛错。
 11. 降级路径：`cCascade` / `cSync` / agent 三类缺面各有一条用例，断言只告警一次且 `apply` 不抛错；回调抛错与空正文各有一条用例，按第 5 节第 4、5 条处理。
 12. 整包：`check` / `build` / `test` 三条命令退出码 0 且用例输出 `fail 0`；文档改动后 `pnpm run check:docs` 0 错误 0 警告。
-13. 回合末空闲等待：`whenIdle` 未完成前不 `followup`，完成后注入一次；`whenIdle` 抛错告警一次并退回一拍宏任务仍注入；定时触发不等待 `whenIdle`；等待期间 `pause` 后本次注入仍投出、后续回合末不再注入。
+13. 回合末空闲等待：`whenIdle` 未完成前不 `followup`，完成后注入一次；`whenIdle` 抛错告警一次并退回一拍宏任务仍注入；定时触发不等待 `whenIdle`；等待期间 `pause` 后本次注入跳过、后续回合末也不注入。
+14. 回合末门闸：门闸未放行前不跑判定链、不等空闲、不注入；放行后注入默认推进消息；等待期间 `pause` 则复查模式跳过（零收尾回合）；同一 `turn/end` 后登记的订阅者先登记待决工作、门闸能等到它；多门闸按注册序逐个等待，单个抛错告警一次后继续；定时触发不等待门闸；注销与卸载后不再等待。
 
 本文件在实现期记录偏差；接口增补同步 `IMPLEMENTATION.md` 5.0.1 与本节。
 
@@ -177,10 +180,17 @@
 
 ### 7.8 回合末续推时机与结束原因口径（用户 2026-12-15 裁定）
 
-- 结论：保留 `turn/end` 判定点；判定出正文后先等宿主 agent 空闲（`Agent.whenIdle()`，宿主缺该面或等待失败退回一拍宏任务）再 `followup`，不再提前在回合收尾窗口内注入；等待后不复查模式（c-flow 本回合末刚 `pause` 时仍投出本次注入以送达停住/完成提示，暂停只挡后续触发）。结束原因上，`completed` / `max-tokens` / 网络连接类 `error`（`TRANSPORT` / `TIMEOUT` / `STREAM_CLOSED` / `SERVER` / `RATE_LIMIT` / `EMPTY_RESPONSE` / `MALFORMED_RESPONSE`、`HTTP_408` / `429` / `5xx`）续推；`aborted`（人工打断/取消）、`blocked`、其余 `error`（`AUTH` / `QUOTA` / `CONTEXT_WINDOW_EXCEEDED` / `UNKNOWN` 等）、`interrupted` / `forked` 跳过并告警一次；c-flow 在整树完成 / blocked / failed 的 `pause` 停住口径不变。
+- 结论：保留 `turn/end` 判定点；判定出正文后先等宿主 agent 空闲（`Agent.whenIdle()`，宿主缺该面或等待失败退回一拍宏任务）再 `followup`，不再提前在回合收尾窗口内注入；~~等待后不复查模式（c-flow 本回合末刚 `pause` 时仍投出本次注入以送达停住/完成提示，暂停只挡后续触发）~~（被 7.10 取代：回合末先等 c-flow 结算并复查模式，暂停即跳过）。结束原因上，`completed` / `max-tokens` / 网络连接类 `error`（`TRANSPORT` / `TIMEOUT` / `STREAM_CLOSED` / `SERVER` / `RATE_LIMIT` / `EMPTY_RESPONSE` / `MALFORMED_RESPONSE`、`HTTP_408` / `429` / `5xx`）续推；`aborted`（人工打断/取消）、`blocked`、其余 `error`（`AUTH` / `QUOTA` / `CONTEXT_WINDOW_EXCEEDED` / `UNKNOWN` 等）、`interrupted` / `forked` 跳过并告警一次；c-flow 在整树完成 / blocked / failed 的 `pause` 停住口径不变。
 - 理由与得失：宿主 `turn()` 在 `turn/end` 发布后同步判 `inbox.hasPending`，`kick` 收尾又只认 `wakeRequested`；c-push 的 `followup` 落在该窗口内时不会唤醒新回合（会话日志 turn 27、30、39 均有丢唤醒空档）。等 `whenIdle` 后注入最贴合宿主公开契约且改动集中在注入通道；用 `turn-stopping` 钩子更靠前但要扩事件面与契约，用宏任务延后依赖内部时序，由 c-flow 接管续推则要跨包调整边界。结束原因按用户“任务阻塞、人工打断不续推；网络波动、连接中断仍续推”的口径分类，避免修好唤醒后取消/阻塞回合被续推，也避免网络抖动导致任务停住。
-- 边界：`timer` 触发不等待 `whenIdle`；c-flow 停住/完成时本次已触发的注入仍可能多推一个收尾回合（残余，记入遗留）；不修改宿主安装包、不新增服务面方法。
+- 边界：`timer` 触发不等待 `whenIdle`；~~c-flow 停住/完成时本次已触发的注入仍可能多推一个收尾回合（残余，记入遗留）~~（已被 7.10 取代：零收尾回合）；不修改宿主安装包。
 - 实现位置：`c-push/src/inject.ts` 的 `waitForAgentIdle` / `injectText`（`waitForIdle` 选项）、`c-push/src/cycle.ts` 的回合末 `waitForIdle: true`、`c-push/src/turn.ts` 的 `TRANSIENT_ERROR_CODES` / `isTransientErrorCode` / `turnEndInfoOf` / `decideTurnEnd`，`c-push/tests/turn.test.ts` 新用例。
+
+### 7.10 回合末门闸与零收尾回合（用户 2026-12-18 裁定）
+
+- 结论：终态（整树完成 / 节点或当前任务 blocked / failed）零收尾回合。c-push 新增 `registerTurnEndGate(gate)`；c-flow 装配时登记 `() => engine.whenSettled()`。回合末周期在模式闸与重入闸后按注册序等待全部门闸，再复查模式（暂停即跳过）；判定出正文并等 `whenIdle` 后再复查一次模式（暂停即跳过）。c-flow 终态不再登记 c-guide 一次性提示，停住 / 完成说明改由 `refreshChecklist` 的 `notice` 写进保持位；非终态的进入节点 / 打回提示仍在门闸结算前登记，随后由推送消息匹配送达。
+- 理由与得失：用户要求完成即停、无多余回合；同时消除慢验收（证据命令 / 语义子代理 / 较长机械命令）下下一回合先于验收判定启动、提示漏投或旧提示重投的竞态。代价是下一回合延后到验收结算（受 c-flow 命令超时缺省 60 秒与语义子代理耗时影响），门闸不设超时；终态提示不再即时进入模型回合，由保持位在下一用户回合交给模型、TUI 状态照常显示。
+- 边界：定时触发不等待门闸；门闸抛错告警一次后继续；c-push 判定链与 5 秒超时不变；不新增宿主包装。
+- 实现位置：`c-push/src/gate.ts`、`c-push/src/cycle.ts`、`c-push/src/inject.ts`、`c-push/src/turn.ts`、`c-push/src/index.ts`、`c-push/src/types.ts`；`c-push/tests/gate.test.ts` 与 `turn.test.ts` 更新。
 
 ## 8. 实现偏差记录（实现期回写）
 
@@ -196,3 +206,4 @@
 10. 2026-12-12 真机事故后的载荷与触发口径修正（本条取代第 2 节注入实现初稿的「`followup(text)` 交纯字符串」）：宿主契约是 `followup(message: UserMessage)`，纯字符串会让回合首步读 `message.source.kind` 时抛 `Cannot read properties of undefined (reading 'kind')`，并把 `agent/inbox/spliced` 写成 `inserted: ["…"]`——v4 格式校验要求 `inserted` 是消息对象，整份会话日志因此判损坏、无法再加载（真机会话 `tui-mxkgc1lj-bbtwyzri`）。修法：`c-push/src/inject.ts` 内构造结构型消息（唯一 `id`、`role: "user"`、`text` 块、`source.kind = "c-push"`）；另在 `c-push/src/turn.ts` 的 `turn/end` 订阅处加一条：`reason.kind === "error"` 时告警一次并跳过本轮推进。用例 69 → 72。
 11. 2026-12-15 新增 `/heartbeat on|off` 命令：`c-push/src/command.ts` 自持类型补 `params` 与带参 `execute`，登记函数由单个 `push` 扩为 `push` + `heartbeat`（`registerPushCommands`）；`c-push/src/index.ts` 持有心跳排期注销句柄并组装 `PushCommandDeps`；`c-push/tests/command.test.ts` 补心跳与非法参数用例（用例 72 → 78）。`/push` 回执与 `/heartbeat` 的边界见 7.7。
 12. 2026-12-15 回合末唤醒竞态修复与结束原因口径：`c-push/src/inject.ts` 的 `injectText` 改为异步并新增 `waitForIdle` 选项与 `waitForAgentIdle`（`whenIdle` 优先、失败或缺失退回一拍宏任务）；`c-push/src/cycle.ts` 仅回合末触发传 `waitForIdle: true`；`c-push/src/turn.ts` 的结束原因判定由“只跳过 error”改为“completed / max-tokens / 网络类 error 续推，aborted / blocked / 其余 error / interrupted / forked 跳过并告警”，新增 `TRANSIENT_ERROR_CODES` / `isTransientErrorCode` / `turnEndInfoOf`；`c-push/tests/turn.test.ts` 补 8 例（用例 78 → 86），`fake-host.ts` 的 `FakeAgent` 增 `whenIdle` 与 `whenIdleGate`。口径见 7.8。
+13. 2026-12-18 新增回合末门闸与零收尾回合：新增 `c-push/src/gate.ts`（`GateRegistry` 与 `runTurnEndGates`）与服务面 `registerTurnEndGate`，内部结构 13 → 14 文件；`c-push/src/turn.ts` 回合末周期延后一拍微任务，让同事件其它订阅者先登记本轮待决工作；`c-push/src/cycle.ts` 在模式闸与重入闸后等待门闸并复查模式；`c-push/src/inject.ts` 增 `shouldInject` 在等 `whenIdle` 后复查模式；`c-push/src/types.ts` 增 `TurnEndGate` 与 `CPush.registerTurnEndGate`；`c-push/tests/gate.test.ts` 新增 6 例、`turn.test.ts` 改「等待期间 pause 注入跳过」用例（用例 86 → 92）。口径见 7.10。

@@ -26,6 +26,12 @@ export type PushJudge = (
   sessionId: string,
 ) => PushDecision | Promise<PushDecision>;
 
+/**
+ * 回合末前置门闸：c-push 在回合末判定注入前按注册序 `await`，用于等待上层（如 c-flow）
+ * 本轮推进 / 验收结算，再复查模式决定是否注入；定时触发不等待门闸。
+ */
+export type TurnEndGate = () => void | Promise<void>;
+
 /** `schedule` 的入参：首次延时与重复间隔；两者至少给一个（`c-push/PLAN.md` 第 7 节 7.1）。 */
 export interface PushScheduleInput {
   /** 首次触发延时（毫秒，可为 0）；给出即先触发一次。 */
@@ -55,6 +61,13 @@ export interface PushStatus {
 export interface CPush {
   /** 登记判定回调；返回幂等注销函数。 */
   register(judge: PushJudge): () => void;
+  /**
+   * 登记回合末前置门闸；返回幂等注销函数。
+   *
+   * 回合末周期在模式闸与重入闸通过后按注册序 `await` 全部门闸，再复查模式决定是否继续；
+   * 门闸抛错告警一次并继续。定时触发不等待门闸。
+   */
+  registerTurnEndGate(gate: TurnEndGate): () => void;
   /** 开启自动推进（幂等）。 */
   advance(): void;
   /** 暂停自动推进并撤销定时句柄（幂等）。 */

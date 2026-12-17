@@ -14,13 +14,14 @@ DSH（DeepSeek Harness）进程内插件：推进心跳 —— 只负责不让�
 
 ## 服务面（`ctx.get("cPush")`）
 
-| 编号 | 方法              | 说明                                                                                                                                    |
-| ---- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | `register(judge)` | 可选：登记自定义注入正文，返回幂等注销函数；回调签名 `(trigger, sessionId) => { inject, text? }`，可返回 Promise                        |
-| 2    | `advance()`       | 开启自动推进（幂等）；按已登记的定时参数排期                                                                                            |
-| 3    | `pause()`         | 暂停自动推进并撤销全部定时句柄（幂等）                                                                                                  |
-| 4    | `schedule(input)` | 设定推进定时（心跳），返回只撤本次排期的注销函数；不设定则不轮询                                                                        |
-| 5    | `status()`        | 只读快照 `{ scheduled, armed, mode }`（定时是否已设置 / 已排期、当前 `paused` / `automatic`），不改状态；TUI 标题栏定时符号等只读展示用 |
+| 编号 | 方法                        | 说明                                                                                                                                               |
+| ---- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `register(judge)`           | 可选：登记自定义注入正文，返回幂等注销函数；回调签名 `(trigger, sessionId) => { inject, text? }`，可返回 Promise                                   |
+| 2    | `registerTurnEndGate(gate)` | 可选：登记回合末前置门闸，返回幂等注销函数；回合末注入前按注册序 `await`，用于等上层（如 c-flow）本轮验收 / 推进结算，结束后再复查模式决定是否注入 |
+| 3    | `advance()`                 | 开启自动推进（幂等）；按已登记的定时参数排期                                                                                                       |
+| 4    | `pause()`                   | 暂停自动推进并撤销全部定时句柄（幂等）                                                                                                             |
+| 5    | `schedule(input)`           | 设定推进定时（心跳），返回只撤本次排期的注销函数；不设定则不轮询                                                                                   |
+| 6    | `status()`                  | 只读快照 `{ scheduled, armed, mode }`（定时是否已设置 / 已排期、当前 `paused` / `automatic`），不改状态；TUI 标题栏定时符号等只读展示用            |
 
 口径：
 
@@ -30,10 +31,11 @@ DSH（DeepSeek Harness）进程内插件：推进心跳 —— 只负责不让�
 4. 回调给 `inject: true` 但正文为空时跳过这次注入并告警一次，不替上层编文案，也不改投默认推进消息。
 5. 会话处于活跃（回合进行中）时定时触发不生效，只由回合结束触发；活跃标志由本包订阅 `turn/start` 与 `turn/end` 维护。
 6. 同一会话正在判定时，后到的触发直接跳过；两个触发时机不设抑制窗、不按回合号去重。
-7. 注入只经宿主 agent 的 `followup`，不经 c-guide、不写保持位、不加工标点与前后缀；任务内容不在这里（归 c-flow 经 c-guide 与 c-memory 投递）。交给 `followup` 的是结构型用户消息（唯一 `id`、`role: "user"`、`text` 块、`source.kind = "c-push"`），不是纯字符串——纯字符串会让回合首步抛 `reading 'kind'`，并把会话日志写成不合 v4 格式的记录，此后整份会话无法加载（2026-12-12 真机事故）。
-8. 回合末续推时机：判定链给出正文后先等宿主 agent 空闲（`Agent.whenIdle()`；缺面或等待失败退回一拍宏任务）再 `followup`，避开宿主 `turn/end` 后同步判 inbox / `kick` 转 idle 的收尾竞态；等待后不复查推进模式：c-flow 在本回合末刚 `pause` 时，本次已触发的注入仍会投出（用于送达停住/完成提示），暂停只挡后续触发。
+7. 注入只经宿主 agent 的 `followup`，不经 c-guide、不写保持位、不加工标点与前后缀；任务内容不在这里（归 c-flow 经 c-guide 与 c-memory 投递）。交给 `followup` 是结构型用户消息（唯一 `id`、`role: "user"`、`text` 块、`source.kind = "c-push"`），不是纯字符串——纯字符串会让回合首步抛 `reading 'kind'`，并把会话日志写成不合 v4 格式的记录，此后整份会话无法加载（2026-12-12 真机事故）。
+8. 回合末续推时机：回合末周期先等上层门闸（`registerTurnEndGate`；c-flow 用它等本轮验收 / 推进结算），再复查模式——等待期间 `pause`（如 c-flow 判定整树完成 / blocked / failed）则本次跳过，不再推收尾回合；门闸全过且仍为自动推进时才跑判定链，判定出正文后先等宿主 agent 空闲（`Agent.whenIdle()`；缺面或等待失败退回一拍宏任务），等空闲后再次复查模式，暂停同样跳过，最后 `followup`；等待空闲是为避开宿主 `turn/end` 后同步判 inbox / `kick` 转 idle 的收尾竞态。定时触发不等待门闸与空闲。
 9. 结束原因与续推：`completed`、`max-tokens` 与网络连接类 `error`（`TRANSPORT` / `TIMEOUT` / `STREAM_CLOSED` / `SERVER` / `RATE_LIMIT` / `EMPTY_RESPONSE` / `MALFORMED_RESPONSE`、`HTTP_408` / `429` / `5xx`）续推（网络类告警一次）；`aborted`（人工打断/取消）、`blocked`、其余 `error`（如 `AUTH` / `QUOTA` / `CONTEXT_WINDOW_EXCEEDED` / `UNKNOWN`）、`interrupted` / `forked` 跳过并告警一次；载荷缺 `reason` 时沿用旧口径续推。
 10. 停住口径：c-flow 在整树完成、节点 blocked / failed、人工或模型暂停时调 `pause`，本包按暂停态不续推；进程重启后默认 `paused`，需 `/push on` 开启。
+11. 回合末门闸按注册序逐个 `await`；单个抛错告警一次后继续下一道。门闸在模式闸与重入闸之后、判定链之前执行；定时触发不等待门闸。
 
 ## 命令
 
@@ -55,22 +57,23 @@ DSH（DeepSeek Harness）进程内插件：推进心跳 —— 只负责不让�
 
 ## 目录结构
 
-| 编号 | 路径                    | 内容                                                          |
-| ---- | ----------------------- | ------------------------------------------------------------- |
-| 1    | `c-push/src/types.ts`   | 公共类型面（`CPush` / `PushJudge` / `PushScheduleInput` 等）  |
-| 2    | `c-push/src/state.ts`   | 两态状态机与唯一一份推进状态                                  |
-| 3    | `c-push/src/judge.ts`   | 判定登记表与判定链（保序、超时、异常、空正文）                |
-| 4    | `c-push/src/cycle.ts`   | 一次推进周期：模式 / 活跃 / 重入三道闸加判定与注入            |
-| 5    | `c-push/src/session.ts` | 会话面结构读取与根会话判定                                    |
-| 6    | `c-push/src/active.ts`  | 活跃标志（订阅 `turn/start` 与 `turn/end`）                   |
-| 7    | `c-push/src/turn.ts`    | 回合末触发（订阅 `turn/end`）                                 |
-| 8    | `c-push/src/timer.ts`   | 定时触发与入参校验                                            |
-| 9    | `c-push/src/inject.ts`  | 注入通道（agent 三级解析、回合末等 `whenIdle` 与 `followup`） |
-| 10   | `c-push/src/command.ts` | `push` 与 `heartbeat` 命令声明与登记                          |
-| 11   | `c-push/src/ctx.ts`     | ctx 面读取工具（`readService` / 告警出口 / 卸载登记）         |
-| 12   | `c-push/src/log.ts`     | 告警出口与按原因去重                                          |
-| 13   | `c-push/src/index.ts`   | 入口 `name` / `provide` / `apply` 与装配、卸载                |
-| 14   | `c-push/tests/`         | 用例（假 ctx / 假 cCascade / `ManualClock` 拨钟，不需 Redis） |
+| 编号 | 路径                    | 内容                                                                         |
+| ---- | ----------------------- | ---------------------------------------------------------------------------- |
+| 1    | `c-push/src/types.ts`   | 公共类型面（`CPush` / `PushJudge` / `TurnEndGate` / `PushScheduleInput` 等） |
+| 2    | `c-push/src/state.ts`   | 两态状态机与唯一一份推进状态                                                 |
+| 3    | `c-push/src/judge.ts`   | 判定登记表与判定链（保序、超时、异常、空正文）                               |
+| 4    | `c-push/src/gate.ts`    | 回合末门闸登记表与按注册序等待                                               |
+| 5    | `c-push/src/cycle.ts`   | 一次推进周期：模式 / 活跃 / 重入 / 回合末门闸加判定与注入                    |
+| 6    | `c-push/src/session.ts` | 会话面结构读取与根会话判定                                                   |
+| 7    | `c-push/src/active.ts`  | 活跃标志（订阅 `turn/start` 与 `turn/end`）                                  |
+| 8    | `c-push/src/turn.ts`    | 回合末触发（订阅 `turn/end`，微任务延后交周期）                              |
+| 9    | `c-push/src/timer.ts`   | 定时触发与入参校验                                                           |
+| 10   | `c-push/src/inject.ts`  | 注入通道（agent 三级解析、回合末等 `whenIdle` 与 `followup`）                |
+| 11   | `c-push/src/command.ts` | `push` 与 `heartbeat` 命令声明与登记                                         |
+| 12   | `c-push/src/ctx.ts`     | ctx 面读取工具（`readService` / 告警出口 / 卸载登记）                        |
+| 13   | `c-push/src/log.ts`     | 告警出口与按原因去重                                                         |
+| 14   | `c-push/src/index.ts`   | 入口 `name` / `provide` / `apply` 与装配、卸载                               |
+| 15   | `c-push/tests/`         | 用例（假 ctx / 假 cCascade / `ManualClock` 拨钟，不需 Redis）                |
 
 ## 快速上手
 

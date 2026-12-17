@@ -52,15 +52,15 @@
 | 5    | `c-flow/src/ids.ts`       | 节点 id 分派：根取 `root`，其后按层级路径 `<父 id>/<深度字母><同父顺序>`（如 `root/a1`、`root/a1/b2`）                                                                                                                  |
 | 6    | `c-flow/src/store.ts`     | 存续层：四条存续键的读、写、删，写顺序（记录 → 日志 → 节点与元数据），会话 id 归一                                                                                                                                      |
 | 7    | `c-flow/src/tree.ts`      | 树操作：建根、展开、同父顺序、先序遍历、未完成列表、后继集合（回滚用）、当前节点前移                                                                                                                                    |
-| 8    | `c-flow/src/checklist.ts` | 任务清单的机械生成与保持位刷新（`cMemory.memorize("c-flow", …)`）                                                                                                                                                       |
+| 8    | `c-flow/src/checklist.ts` | 任务清单的机械生成与保持位刷新（`cMemory.memorize("c-flow", …)`）；终态 `notice` 追加进保持位                                                                                                                           |
 | 9    | `c-flow/src/hosts.ts`     | 宿主可选取用面：`subagents.startActivation` 与 `workflowEngine.start` 的结构读取，`parent` 的取法，缺面判定                                                                                                             |
 | 10   | `c-flow/src/executor.ts`  | 执行后端三类：command 走 `cRun.exec`，subagent 与 workflow 走宿主面「拉起并等结束」                                                                                                                                     |
 | 11   | `c-flow/src/accept.ts`    | 验收链：机械命令（`cRun.exec`，退出码 0）、语义子代理验收、无命令记 `skipped`、阶段记录写入、打回与重试上限                                                                                                             |
-| 12   | `c-flow/src/engine.ts`    | 推进任务：回合末触发、`inFlight` 串行标记、一次推进一个节点、中止路径、终态处理（`failed` / `blocked`）                                                                                                                 |
+| 12   | `c-flow/src/engine.ts`    | 推进任务：回合末触发、`inFlight` 串行标记、一次推进一个节点、中止路径、终态处理（`failed` / `blocked`）、`whenSettled` 结算信号、终态提示写保持位                                                                       |
 | 13   | `c-flow/src/gate.ts`      | 阶段门禁：向 `cBoundary.register` 注册 `c-flow:stage`（`pre-execute`，`judge`），只读阶段拦写类工具与 `bash` / `c_run`                                                                                                  |
 | 14   | `c-flow/src/tools.ts`     | 三个模型工具的声明与登记，缺面告警并在 `on("ready")` 重试一次                                                                                                                                                           |
 | 15   | `c-flow/src/commands.ts`  | 五个 slash 命令的声明与回执（文本缩进树与 `--json`），缺面告警并在 `on("ready")` 重试一次                                                                                                                               |
-| 16   | `c-flow/src/index.ts`     | 入口 `name` / `provide` / `apply(ctx, config)`：服务面装配、推进任务 / 门禁 / 工具 / 命令四段接线、`ctx.effect` 卸载、公共类型再导出                                                                                    |
+| 16   | `c-flow/src/index.ts`     | 入口 `name` / `provide` / `apply(ctx, config)`：服务面装配、推进任务 / 门禁 / 工具 / 命令四段接线、向 cPush 登记回合末门闸、`ctx.effect` 卸载、公共类型再导出                                                           |
 
 ### 2.1 数据结构
 
@@ -122,21 +122,22 @@
 
 同一会话同时只跑一个推进任务（`inFlight`），一次任务只推进一个节点（第 7 节 7.4）。
 
-| 编号 | 起点      | 迁移                                                                                               | 终态                                                                                                          |
-| ---- | --------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| 1    | `idle`    | 收到根会话 `turn/end`，`inFlight` 未置位                                                           | `running`                                                                                                     |
-| 2    | `idle`    | 收到 `turn/end` 但 `inFlight` 已置位，或当前会话没有树，或是子代理会话                             | `idle`（跳过并记一行原因，不告警）                                                                            |
-| 3    | `running` | 刷新清单 → 执行后端成功 → 验收通过（`passed` / `skipped`）                                         | 写阶段记录 → 变更日志 → 节点 `done` → 当前节点前移 → 刷新清单 → `idle`                                        |
-| 4    | `running` | 验收不通过且 `retries + 1 < maxRetries`                                                            | 打回：`retries + 1`、阶段记录 `failed`、变更日志 `accept`、经 c-guide 投递失败原因、清单保持原样重做 → `idle` |
-| 5    | `running` | 验收不通过且达上限                                                                                 | 阶段记录 `failed` → 变更日志 → 节点 `failed` → 刷新清单（终态）→ `cPush.pause()` → `idle`                     |
-| 6    | `running` | 执行后端运行失败                                                                                   | 阶段记录（结果按失败记）→ 变更日志 → 节点 `failed` → 刷新清单 → `cPush.pause()` → `idle`（不占重试）          |
-| 7    | `running` | 可选面缺失（`subagents` / `workflowEngine` / `cRun` / `cMemory` 取不到，或语义子代理结论解析不出） | 阶段记录 `blocked` → 节点 `blocked` → 回明确错误、不推进 → `idle`                                             |
-| 8    | `running` | 卸载、`flow rollback`、`switch` 之外的显式中止（`ctx.effect` 卸载与回滚会置中止位）                | `aborted`：不再写节点与元数据（已写的记录与日志保留），`inFlight` 复位                                        |
+| 编号 | 起点      | 迁移                                                                                               | 终态                                                                                                              |
+| ---- | --------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 1    | `idle`    | 收到根会话 `turn/end`，`inFlight` 未置位                                                           | `running`                                                                                                         |
+| 2    | `idle`    | 收到 `turn/end` 但 `inFlight` 已置位，或当前会话没有树，或是子代理会话                             | `idle`（跳过并记一行原因，不告警）                                                                                |
+| 3    | `running` | 刷新清单 → 执行后端成功 → 验收通过（`passed` / `skipped`）                                         | 写阶段记录 → 变更日志 → 节点 `done` → 当前节点前移 → 刷新清单（整树完成时附完成提示并 `cPush.pause()`）→ `idle`   |
+| 4    | `running` | 验收不通过且 `retries + 1 < maxRetries`                                                            | 打回：`retries + 1`、阶段记录 `failed`、变更日志 `accept`、经 c-guide 投递失败原因、清单保持原样重做 → `idle`     |
+| 5    | `running` | 验收不通过且达上限                                                                                 | 阶段记录 `failed` → 变更日志 → 节点 `failed` → 刷新清单（附停住提示）→ `cPush.pause()` → `idle`                   |
+| 6    | `running` | 执行后端运行失败                                                                                   | 阶段记录（结果按失败记）→ 变更日志 → 节点 `failed` → 刷新清单（附停住提示）→ `cPush.pause()` → `idle`（不占重试） |
+| 7    | `running` | 可选面缺失（`subagents` / `workflowEngine` / `cRun` / `cMemory` 取不到，或语义子代理结论解析不出） | 阶段记录 `blocked` → 节点 `blocked` → 刷新清单（附停住提示）→ `cPush.pause()` → `idle`                            |
+| 8    | `running` | 卸载、`flow rollback`、`switch` 之外的显式中止（`ctx.effect` 卸载与回滚会置中止位）                | `aborted`：不再写节点与元数据（已写的记录与日志保留），`inFlight` 复位                                            |
 
 1. 进入 `running` 时先刷新一次清单（保持位与树对齐），再按「执行后端 → 验收 → 写记录 → 前移或打回」走一遍；无论哪条出口，`inFlight` 都在收尾处复位。
 1. 中止位在每次写节点与元数据前检查一次：已置位即走第 8 行，避免卸载后还往树上写。
-1. `cPush.advance` / `cPush.pause` 只改 c-push 的两态，不改本包的树；本包只在两条终态（第 5、6 行）调 `pause`，其余情况让心跳继续。
-1. 〔2026-12-13 增补：`idle → running` 之前先看 `cPush.status().mode`，`paused`、`cPush` 缺面或 `status()` 抛错都跳过本次推进；新增「当前任务为 `failed` / `blocked`」的停住出口（只 `cPush.pause()` 加一条一次性提示，不写节点也不动重试计数），`continue` 负责把停住的节点置回 `pending` 并清重试计数；见第 9.6 节〕。
+1. `cPush.advance` / `cPush.pause` 只改 c-push 的两态，不改本包的树；终态（第 3 行整树完成、第 5、6、7 行及当前任务已停住 / 异常叶子）都调 `pause`，其余情况让心跳继续。
+1. 〔2026-12-13 增补：`idle → running` 之前先看 `cPush.status().mode`，`paused`、`cPush` 缺面或 `status()` 抛错都跳过本次推进；新增「当前任务为 `failed` / `blocked`」的停住出口（只 `cPush.pause()` 加保持位停住提示，不写节点也不动重试计数），`continue` 负责把停住的节点置回 `pending` 并清重试计数；见第 9.6 节〕。
+1. 〔2026-12-18 增补：装配时向 `cPush.registerTurnEndGate` 登记 `() => engine.whenSettled()`（装配时 cPush 尚未就绪则首次回合末补登记，装配顺序无关）；终态不登记一次性提示，停住 / 完成提示写保持位并 `dropNote()`；执行后端 `blocked` 也 `pause`（原先漏调）；零收尾回合口径见第 9.6 节〕。
 
 ## 3. 实现步骤与顺序
 
@@ -195,6 +196,7 @@
 1. 阶段门禁：只读阶段下 `write` / `edit` / `apply_patch` / `patch` / `hash_edit` / `ast_replace`（`write: true`）/ `md_logic`（`action: "replace"`）与 `bash` / `c_run` 全部回 `{ verdict: "deny", reason }`，原因含当前阶段与下一步；非只读阶段与无阶段归属的节点一律弃权；与 c-tool / c-constrain / c-run 同时命中时取先注册者原因（c-flow 是末位）。
 1. 缺面与失败的两种结果分开：假面缺失时节点 `blocked` 且回明确错误、不推进；运行失败（执行后端非 0 或抛错）时节点 `failed` 并 `cPush.pause` 一次，两者阶段记录的结果字段不同。
 1. 语义验收证据命令：带 `acceptCommand` 的 `semantic` 节点先跑证据命令，退出码 0 才起子代理且提示词含命令 / 退出码 / 输出摘要；非 0 直接打回且不起子代理；缺 `cRun` 回 `blocked`；阶段记录保留命令、退出码与输出摘要。
+1. 回合末门闸与零收尾回合（2026-12-18）：装配后 `cPush.registerTurnEndGate` 登记一项门闸且空闲时立即结算；慢后端推进在跑时门闸等它结算（`whenSettled`）后才放行；非终态先登记下一步提示再结算；整树完成 / 执行后端 failed / blocked 时先 `pause` 并结算，停住 / 完成提示写保持位、一次性提示为空，c-push 复查模式后不再注入；执行后端 blocked 也 `pause`。
 
 本文件在实现期记录偏差；接口增补同步 `IMPLEMENTATION.md` 5.0.1 / 5.0.2 / 5.0.3 与本节。
 
@@ -226,9 +228,9 @@
 
 ### 7.5 任务清单的机械生成与一次性提示
 
-- 结论：清单由任务树机械生成，只取当前节点的目标与执行规划条目并附一行推进顺序约束（用户 2026-12-07 口径：保持位只放当步要做的事，不下发完整任务树；2026-12-17 补：末尾附 `NODE_ORDER_LINE`，一次只实施当前节点、验收通过并前移后再实施下一节点，不得提前实施后续节点，越过后先停下按序补验收或回退、不得直接提交）；每次推进后写 `cMemory.memorize("c-flow", 清单)` 动态保持位。进入节点与打回原因这类一次性提示经 `cGuide.register` 投递，`delivery` 取 `steer`；进入节点的提示末行同样附该约束（与清单共用常量）。
+- 结论：清单由任务树机械生成，只取当前节点的目标与执行规划条目并附一行推进顺序约束（用户 2026-12-07 口径：保持位只放当步要做的事，不下发完整任务树；2026-12-17 补：末尾附 `NODE_ORDER_LINE`，一次只实施当前节点、验收通过并前移后再实施下一节点，不得提前实施后续节点，越过后先停下按序补验收或回退、不得直接提交）；每次推进后写 `cMemory.memorize("c-flow", 清单)` 动态保持位。进入节点与打回原因这类非终态一次性提示经 `cGuide.register` 投递，`delivery` 取 `steer`；进入节点的提示末行同样附该约束（与清单共用常量）。〔2026-12-18 增补：停住 / 完成提示不再进一次性通道，改由 `refreshChecklist` 的 `notice` 追加进保持位（有活跃树附在清单末尾；整树完成时在 `NO_TREE_CHECKLIST` 之前）；零收尾回合后没有推送消息可匹配〕。
 - 理由与得失：清单是「下一步做什么」的唯一来源，最忌模型每回合重新概括；机械拼装同一棵树得到同一份文本，压缩后重注也一致，用例可逐字断言。保持位每步在场，读清单不必翻历史；一次性提示走 c-guide 的 steer，不占保持位，也不会被压缩带走。得失是一份清单除当前节点外只多一行推进顺序约束，做不了条件分支与优先级；提示规则的匹配文本依赖 c-push 的固定推进消息（第 5 节第 11 条）。
-- 实现位置：清单与共享常量 `NODE_ORDER_LINE` 在 `c-flow/src/checklist.ts`；一次性提示在 `c-flow/src/engine.ts` 与 `c-flow/src/accept.ts` 里各登记一处（进入节点、打回原因），写新提示前先摘旧规则句柄，保证一次性。
+- 实现位置：清单与共享常量 `NODE_ORDER_LINE` 在 `c-flow/src/checklist.ts`（`composeChecklist` / `refreshChecklist` 的 `notice`）；非终态一次性提示在 `c-flow/src/engine.ts` 的 `deliverNote`（进入节点、打回原因），写新提示前先摘旧规则句柄，保证一次性。
 - 待决（交主线确认）：清单超过保持位注入上限时的截断策略；一次性提示规则的匹配文本是否改为「不匹配文本、每回合重登记」（现取匹配 c-push 固定推进消息，耦合最小）。
 
 ### 7.6 验收循环与重试语义
@@ -307,6 +309,7 @@
 | 13   | 推进改为后序验收: 只验收「自身 `pending` 且可验收」的节点（`container: true` 且仍有未完成子节点即不可验收）; 取节点沿后序, 即子节点先于父节点, 当前节点之后取不到时回绕到后序最前的可验收节点。第 7.4 节「一次推进一个节点」不变; 第 4.1 节的先序口径只用于未完成清单（`unfinished` 语义不变: 未完成 = 状态非 `done`）（2026-12-13 部分作废：保留「子节点先于父节点验收的顺序」，当前任务改为第 9.4 节的规则）                                                                                                                                                                                    | `c-flow/src/tree.ts`（`postorder` / `isAcceptable` / `nextAcceptableAfter`）、`c-flow/src/engine.ts` | 2026-12-07 |
 | 14   | 固定模式起根生成阶段骨架: 模式声明了阶段表且没有 `build` 回调时, 根节点记录最终任务目标（`container: true`、`acceptKind: "semantic"`）, 每个阶段一个子节点（`container: true`、语义验收、带 `stage: { name, order, readonly }`）, 同父顺序按阶段 `order` 升序给 1..N; 起根一次提交（一条 `create` 日志, `nodes` 含全部）, 当前节点取首个可验收节点。模式给了 `build` 回调则沿用旧行为（只建它返回的那个根）。依据用户 2026-12-07 裁定「根节点记录最终任务目标, 固定模式的阶段是根的子节点」（2026-12-13 作废：固定模式改为先 `c_flow_run new` 再 `c_flow_decompose({ mode })` 两步，见第 9.2 节） | `c-flow/src/index.ts`                                                                                | 2026-12-07 |
 | 15   | 根与阶段子节点的语义验收口径: 根的 `acceptCriteria` 取任务原文（任务为空取「当前任务」）, 阶段的 `acceptCriteria` 取该阶段声明的 `accept` 文本（为空取阶段名）, 阶段 `goal` 取「`<任务>` / `<阶段名>`」; 语义验收需要 `acceptCriteria`, 缺 `subagents` 面时节点按既有口径记 `blocked` 且不推进（2026-12-13 部分作废：阶段子节点的语义验收口径保留，根不再记录任务目标与语义验收，见第 9.2 节）                                                                                                                                                                                                    | `c-flow/src/index.ts`、`c-flow/src/accept.ts`                                                        | 2026-12-07 |
+| 16   | 2026-12-18 回合末门闸与零收尾回合：装配时向 `cPush.registerTurnEndGate` 登记 `() => engine.whenSettled()`（装配时 cPush 未就绪则首次回合末补登记；`whenSettled` 跟踪当前推进 Promise，`onTurnEnd` 与 `advance` 都登记）；`refreshChecklist` 增可选 `notice`（`composeChecklist`：有活跃树附在清单末尾，无活跃树放提示在 `NO_TREE_CHECKLIST` 之前）；终态分支改 `dropNote()` + 带提示刷新保持位 + `pausePush()`，不再 `deliverNote`；执行后端 `blocked` 补 `pausePush()`；新增 `c-flow/tests/coordination.test.ts`（5 例）与 `checklist.test.ts` 提示用例，更新既有终态断言（c-guide → 保持位）    | `c-flow/src/checklist.ts`、`c-flow/src/engine.ts`、`c-flow/src/index.ts`、`c-flow/tests/`            | 2026-12-18 |
 
 ## 9. 2026-12-13 裁定追记（口径迁移）
 
@@ -353,10 +356,10 @@
 
 1. 回合末推进先看 `cPush.status().mode`：`paused` 时跳过；`cPush` 缺面或 `status()` 抛错都按暂停处理（fail-closed）。
 1. `c_flow_run new` 建根成功后调 `cPush.pause()` 并置本包暂停态，所以建根后默认不推进；模型选「完成」时用 `c_flow_run continue` 开推进。
-1. 当前任务为 `failed` / `blocked` 时自动推进直接停下：`cPush.pause()`、投一条一次性提示（含节点 id、状态、可选下一步，例如分解成子任务或用 `continue` 重跑），不写节点也不动重试计数。
+1. 当前任务为 `failed` / `blocked` 时自动推进直接停下：`cPush.pause()`、把停住提示写进保持位（含节点 id、状态、可选下一步，例如分解成子任务或用 `continue` 重跑），不写节点也不动重试计数（2026-12-18 起不再投一次性提示）。
 1. `continue` 遇到停住的当前任务时先把该节点置回 `pending`、重试计数清零、记一条 `advance` 日志，再跑一次执行后端与验收（用户指令驱动的重试）。
-1. 整树完成时保留末节点的完成态显示并 `pause`。
-1. 实现位置：`c-flow/src/engine.ts` 的 `onTurnEnd`（门控顺序）、`runOnce`（停住分支与整树完成分支）、`applyAccept`；`continue` 的复位在 `c-flow/src/index.ts` 的 `resetStoppedCurrent`。
+1. 整树完成时保留末节点的完成态显示并 `pause`，完成提示写进保持位。
+1. 实现位置：`c-flow/src/engine.ts` 的 `onTurnEnd`（门控顺序与 `whenSettled` 登记）、`runOnce`（停住分支与整树完成分支）、`applyAccept`；`continue` 的复位在 `c-flow/src/index.ts` 的 `resetStoppedCurrent`。
 
 ### 9.7 保持不变
 
@@ -375,3 +378,11 @@
 | 5    | 第 8 节第 15 条（根与阶段子节点的语义验收口径） | 部分作废 | 阶段子节点口径保留；根不再记录任务目标与语义验收（第 9.2 节第 2、3 条） |
 | 6    | 第 1.1 至 1.3 节中关于起根与模式参数的叙述      | 作废     | 第 9.1、9.2、9.5 节                                                     |
 | 7    | 第 7.10 节「下次起根用哪个模式」                | 部分作废 | 改为「下次分解的缺省模式」（第 9.2 节第 4 条）                          |
+
+### 9.9 回合末门闸与零收尾回合（2026-12-18）
+
+1. 终态零收尾回合：整树完成、当前任务已 `failed` / `blocked`、验收 `blocked` / 达上限 `failed`、异常叶子、执行后端 `failed` / `blocked` 时，本包先 `pausePush()` 并让 `whenSettled()` 结算；c-push 回合末门闸等结算后复查模式为 `paused`，不再注入收尾回合。
+1. c-push 回合末协调：`cPush.registerTurnEndGate(gate)` 在回合末模式闸与重入闸之后、判定链之前按注册序等待；c-flow 装配时登记 `() => engine.whenSettled()`，若装配时 cPush 尚未就绪则首次回合末补登记（装配顺序无关）；旧 cPush 没有该面时静默跳过登记，退回旧注入时序。
+1. 停住 / 完成提示写保持位：终态不再登记 c-guide 一次性提示并 `dropNote()` 摘旧规则；`refreshChecklist` 增可选 `notice`，有活跃树时附在清单末尾，整树完成（无活跃树）时放在 `NO_TREE_CHECKLIST` 之前；非终态的进入节点 / 打回提示仍走 c-guide 并在门闸结算前登记。
+1. 停住出口统一：执行后端 `blocked` 补调 `cPush.pause()`（原先漏调，零收尾回合下会多推一次注入）。
+1. 实现位置：`c-flow/src/engine.ts`（`whenSettled`、终态分支、`dropNote` / `pausePush`）、`c-flow/src/checklist.ts`（`composeChecklist` / `refreshChecklist`）、`c-flow/src/index.ts`（门闸登记）；用例见 `c-flow/tests/coordination.test.ts`、`checklist.test.ts`、`engine.test.ts` 与 `entry-note.test.ts`。

@@ -194,6 +194,11 @@ export function findRootSession(
 export interface InjectOptions {
   /** 回合末触发传 true：先等宿主 agent 空闲再 `followup`, 避免落入回合收尾竞态。 */
   readonly waitForIdle?: boolean;
+  /**
+   * 等待空闲后的最后一道复查：返回 `false` 时放弃本次注入（如等待期间 `pause`）。
+   * 判定与注入之间不再复查模式时可不传。
+   */
+  readonly shouldInject?: () => boolean;
 }
 
 /** 一拍宏任务：宿主缺 `whenIdle` 或等待失败时的兜底，让当前回合收尾的微任务先跑完。 */
@@ -260,8 +265,9 @@ function deliverToAgent(
 /**
  * 注入一条正文：正文包成结构型用户消息交 `followup`, 不排队、不合并、不加工。
  *
- * `options.waitForIdle` 为真时先等宿主 agent 空闲再注入（回合末路径）；返回是否真的交出去了，
- * 取不到 agent 或调用抛错都回 `false` 并告警一次。
+ * `options.waitForIdle` 为真时先等宿主 agent 空闲再注入（回合末路径）；`options.shouldInject`
+ * 在等空闲之后、真正交付前复查（返回 `false` 时跳过本次注入）；返回是否真的交出去了，
+ * 取不到 agent、复查未通过或调用抛错都回 `false`（取不到 agent/抛错时告警一次）。
  */
 export async function injectText(
   deps: InjectDeps,
@@ -280,6 +286,9 @@ export async function injectText(
   }
   if (options.waitForIdle === true) {
     await waitForAgentIdle(agent, deps.warner);
+  }
+  if (options.shouldInject !== undefined && !options.shouldInject()) {
+    return false;
   }
   return deliverToAgent(deps, agent, text);
 }

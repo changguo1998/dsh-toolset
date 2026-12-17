@@ -330,6 +330,9 @@
   - `register`: 登记推进正文(可选)。本包是推进心跳: 默认只在回合结束注入一条推进消息, 定时(心跳)须经 `schedule` 显式设定(默认不轮询), 无登记方时用固定正文「继续当前任务：查询并完成正在进行的任务」(批次 4 定稿, 用户 2026-12-06)。
     - 判定回调: 接收触发时机(回合结束 / 定时)与会话 id, 返回是否注入与注入内容; 可返回 Promise, 本包按注册序逐个 `await`; 无人给出正文即用固定推进消息。
     - 返回: 注销函数。
+  - `registerTurnEndGate`: 登记回合末前置门闸(可选, 2026-12-18 增补)。回合末周期在模式闸与重入闸之后、判定链之前按注册序 `await` 全部门闸, 再复查模式决定是否注入; 用于等上层(如 c-flow)本轮验收 / 推进结算; 定时触发不等待门闸。
+    - 门闸回调: `() => void | Promise<void>`; 单个抛错告警一次后继续下一道。
+    - 返回: 注销函数。
   - `advance`: 开启自动推进（只对根会话生效, 子代理会话不参与）。
     - 参数: 无。
     - 返回: 无。
@@ -772,7 +775,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 ### 5.13 c-push(自主推进)
 
 - 接口:
-  - 服务: `cPush.register` 登记 / `cPush.advance` 推进 / `cPush.pause` 暂停 / `cPush.schedule` 定时
+  - 服务: `cPush.register` 登记 / `cPush.registerTurnEndGate` 回合末门闸 / `cPush.advance` 推进 / `cPush.pause` 暂停 / `cPush.schedule` 定时
   - 模型: 无
   - 库: 无
   - 宿主包装: 无
@@ -783,11 +786,11 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   3. 只管理根会话: 推进状态只有一份, 子代理会话不参与, `push on` / `off` 与 `heartbeat on` / `off` 命令即作用于根会话。
   4. 状态只有两个: 自动推进与暂停; `advance` 开启, `pause` 关闭(由上层如 c-flow 在叶节点全通过或重试达上限时调); `/heartbeat on|off` 只设置或清除心跳间隔, 不改变该状态。
   5. 定时经 cSync 取得时间, 到点由本包定时回调触发; `schedule` 的延时与间隔至少给一个, 不设缺省值; 不对外开唤醒接口。slash 命令 `/heartbeat on <秒>` 以秒为单位且必填, 只设间隔不改模式; `/heartbeat off` 清除间隔并撤销定时; `/push off` 保留间隔、`/push on` 恢复排期(2026-12-15 用户裁定)。
-  6. 判定回调可返回 Promise, 按注册序逐个 `await` 保序; 单次回调超时 5 秒跳过并告警一次, 抛错捕获后继续问下一个(都无正文则用固定推进消息); 同一会话正在判定时后到的触发直接跳过。c-flow 不登记判定回调, 它经 c-cascade 订阅 `turn/end` 自行推进。
-  7. 回合末续推时机与结束原因(2026-12-15 用户裁定): 判定出正文后先等宿主 agent 空闲(`Agent.whenIdle`; 缺面或等待失败退回一拍宏任务)再 `followup`, 避免 `turn/end` 后同步判 inbox / `kick` 转 idle 的收尾竞态; 等待后不复查模式(c-flow 本回合末刚 pause 时仍投出本次注入以送达停住/完成提示, 暂停只挡后续触发). `completed` / `max-tokens` 与网络连接类 `error`(`TRANSPORT` / `TIMEOUT` / `STREAM_CLOSED` / `SERVER` / `RATE_LIMIT` / `EMPTY_RESPONSE` / `MALFORMED_RESPONSE`、`HTTP_408` / `429` / `5xx`)续推; `aborted` / `blocked` / 其余 `error` / `interrupted` / `forked` 跳过并告警一次; 定时触发不等待空闲; c-flow 停住口径不变。
+  6. 判定回调可返回 Promise, 按注册序逐个 `await` 保序; 单次回调超时 5 秒跳过并告警一次, 抛错捕获后继续问下一个(都无正文则用固定推进消息); 同一会话正在判定时后到的触发直接跳过。c-flow 不登记判定回调, 它经 c-cascade 订阅 `turn/end` 自行推进, 并向 `cPush.registerTurnEndGate` 登记 `() => engine.whenSettled()`(2026-12-18 增补); 回合末门闸在模式闸与重入闸后、判定链前按注册序 `await`, 单个抛错告警一次后继续, 定时触发不等待门闸。
+  7. 回合末续推时机与结束原因(2026-12-15 裁定, 2026-12-18 增补): 回合末周期先等上层门闸再复查模式(等待期间 `pause` 则本次跳过), 门闸全过且仍为自动推进时才跑判定链; 判定出正文后先等宿主 agent 空闲(`Agent.whenIdle`; 缺面或等待失败退回一拍宏任务), 等空闲后再次复查模式(暂停即跳过)再 `followup`, 避免 `turn/end` 后同步判 inbox / `kick` 转 idle 的收尾竞态; 定时触发不等待门闸与空闲. `completed` / `max-tokens` 与网络连接类 `error`(`TRANSPORT` / `TIMEOUT` / `STREAM_CLOSED` / `SERVER` / `RATE_LIMIT` / `EMPTY_RESPONSE` / `MALFORMED_RESPONSE`、`HTTP_408` / `429` / `5xx`)续推; `aborted` / `blocked` / 其余 `error` / `interrupted` / `forked` 跳过并告警一次; c-flow 停住口径不变(整树完成 / blocked / failed 当回合 `pause`, 零收尾回合)。
 - 依赖: c-sync、c-cascade; c-command(命令面)。
 - 参考: 现状 `task-engine` 的推进注入、`flow-track` 的阶段记录、`background-daemon` 的定时投递。
-- 完成判据: 开启后回合结束即注入(无登记方时注入固定推进消息); 会话活跃时定时不额外注入; 定时到点注入; pause 后不再注入; 有登记方时注入内容取其返回值; 子代理会话不被推进; `/heartbeat on <秒>` 设置间隔并排期, `/heartbeat off` 清除间隔并撤定时(只设间隔不改模式); 回合末先等 `whenIdle` 再注入, `completed` / `max-tokens` / 网络类 `error` 续推, `aborted` / `blocked` / 其余 `error` 跳过。
+- 完成判据: 开启后回合结束即注入(无登记方时注入固定推进消息); 会话活跃时定时不额外注入; 定时到点注入; pause 后不再注入; 有登记方时注入内容取其返回值; 子代理会话不被推进; `/heartbeat on <秒>` 设置间隔并排期, `/heartbeat off` 清除间隔并撤定时(只设间隔不改模式); 回合末先等门闸(如 c-flow 本轮推进结算)再复查模式, 等待期间暂停则跳过; 回合末先等 `whenIdle` 再复查模式并注入, `completed` / `max-tokens` / 网络类 `error` 续推, `aborted` / `blocked` / 其余 `error` 跳过; 门闸未放行前不判定不注入、单个抛错告警后继续、定时触发不等待门闸。
 
 ### 5.14 c-file(文件交互)
 
@@ -816,21 +819,21 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - slash 命令: `flow` 回滚 / `switch` 切换流程 / `task` 任务树 / `goal` / `loop` 只读视图
 - 落地要点:
   1. 任务树模型: 每个节点带目标、执行规划、验收命令、验收标准与执行后端; 执行后端分 command / subagent / workflow — command 经 `cRun.exec` 执行, 与验收命令同一条链, 审批传 `never`; subagent 用宿主 `ctx.subagents.startActivation`; workflow 用宿主 `ctx.workflowEngine.start`(`parent` 必填、须等 `result` 再 `dispose`); 本批后两类只做到「拉起并等结束」, 不做预算与模型参数(批次 4 决策 8); 缺面回明确失败并把节点标 `blocked`, 运行失败记 `failed`(决策 9)。验收次序只看有无子节点: 有子节点就要等子节点全部 `done` 之后才可验收。当前任务 = 先序 DFS 的第一个「状态非 `done` 且(无子节点或子节点全部 `done`)」的节点, 即第一个未完成叶子; 子节点全部 `done` 的父节点优先于其后的兄弟; `failed` / `blocked` 仍是当前任务(用户 2026-12-13 裁定)。建根只有 `c_flow_run new` 一个入口(自由根), 固定模式的骨架由 `c_flow_decompose` 在当前任务下按阶段表建。
-  2. 推进时机: 本包不登记 c-push 的判定回调, 自己经 `cCascade.subscribe("turn/end", "notify", …)` 拿时机; c-push 是心跳, 只负责不让会话停下(批次 4 决策 20、21)。回合末先看推进门控: `cPush.status().mode === "paused"` 或 cPush 缺面时不推进(缺面按暂停处理)。每次回合末只推进一个节点, 同一会话同时只跑一个推进任务(`inFlight` 标记), 卸载与回滚时中止。
-  3. 任务清单: 由任务树机械生成, 只写当前任务一段(当前节点的目标与执行规划条目, 不下发完整任务树, 批次 5 后续小修), 不经模型; 每次推进后写 `cMemory.memorize("c-flow", 清单)` 动态保持位, 每步在场、压缩后重注; 没有活跃工作(从未建树, 或活跃树已整棵完成)时保持位写「开始任务时优先建任务树」(用户 2026-12-14 裁定), 有活跃树时不写这句。整树进度由 `cFlow.status` 的未完成清单承担; 进入节点、打回原因与停住原因这类一次性提示经 `cGuide.register` 投递。进入节点的提示 = 目标 + 阶段文案 + 验收命令/标准 + 分支行(用户 2026-12-14 裁定): 阶段文案由模式声明的阶段项给(`FlowStageDecl.note`, 纯静态、不做占位符, 建节点时抄进 `FlowNodeStage.note`), 阶段名与执行规划首条都不进提示; 分支行两种 —— 叶子「先判断本节点能否拆分: 能就用 `c_flow_decompose` 拆分当前节点, 不能就按验收口径执行」, 父节点验收轮(子任务已全部完成)「现在做验收: 按验收命令/标准逐条核对」; 投递时机三处: 验收通过后前移、建树后进入根节点、分解后进入首个子节点。
-  4. 验收循环: 回合末刷新清单后对当前节点执行验收 — 机械命令经 `cRun.exec({ language: "bash", approval: "never" })`, 需要语义判断的节点用一次性子代理验收(节点带 `acceptCommand` 时先经 `cRun.exec` 跑证据命令: 退出码 0 才起子代理并把命令 / 退出码 / 输出摘要写入判定提示词, 非 0 直接打回且不起子代理, 缺 `cRun` 回 `blocked`; 子代理回执只取正文块, 忽略 `reasoning` 块); 语义验收标准只写仓库内可核对的事实, 用户确认类改用机械验收或由用户经 `flow set` 人工置 `done`; 通过则写阶段记录、当前节点前移、刷新清单; 不通过则打回(重试计数 +1、写阶段记录、经 c-guide 投递失败原因, 清单保持原样重做), 重试达上限(缺省 8)置 `failed` 并调 `cPush.pause()` 停住; 验收方式为 `skipped` 的节点视为通过并记一条 `skipped`(分解时缺声明已整次拒绝, 批次 4 决策 5、23), 但例外是异常叶子(无子节点 + `command` 后端无脚本 + 验收 `skipped` 且无验收标准): 判 `blocked`、写阶段记录与日志、刷清单、停 `cPush` 并投「进入提示 + 停住说明」, 不静默通过(用户 2026-12-14 裁定「要么拆分、要么执行, 否则属异常」); 有子节点的父节点验收轮不算异常。全部完成判定与 `status` 面同源: 未完成清单(状态非 `done` 的节点)为空即整树完成, 此时刷新一次清单并调 `cPush.pause()` 停掉推进循环。当前任务已是 `failed` / `blocked` 时回合末不再重跑: 自动推进停下并调 `cPush.pause()`, 经 c-guide 给一次性提示(可分解它或用 `continue` 重跑一次), 不改节点状态与重试计数。
+  2. 推进时机: 本包不登记 c-push 的判定回调, 自己经 `cCascade.subscribe("turn/end", "notify", …)` 拿时机; c-push 是心跳, 只负责不让会话停下(批次 4 决策 20、21)。回合末先看推进门控: `cPush.status().mode === "paused"` 或 cPush 缺面时不推进(缺面按暂停处理)。每次回合末只推进一个节点, 同一会话同时只跑一个推进任务(`inFlight` 标记), 卸载与回滚时中止。2026-12-18 增补: 装配时向 `cPush.registerTurnEndGate` 登记 `() => engine.whenSettled()`（装配时 cPush 尚未就绪则首次回合末补登记，装配顺序无关）; c-push 回合末注入前先等本轮推进结算, 再复查模式决定是否注入, 终态(`paused`)零收尾回合。
+  3. 任务清单: 由任务树机械生成, 只写当前任务一段(当前节点的目标与执行规划条目, 不下发完整任务树, 批次 5 后续小修), 不经模型; 每次推进后写 `cMemory.memorize("c-flow", 清单)` 动态保持位, 每步在场、压缩后重注; 没有活跃工作(从未建树, 或活跃树已整棵完成)时保持位写「开始任务时优先建任务树」(用户 2026-12-14 裁定), 有活跃树时不写这句。整树进度由 `cFlow.status` 的未完成清单承担; 进入节点与打回原因这类非终态一次性提示经 `cGuide.register` 投递(2026-12-18 起终态停住 / 完成提示改为追加进保持位: 有活跃树附清单末尾, 整树完成时在「开始任务时优先建任务树」之前; 终态不登记一次性提示并摘旧规则)。进入节点的提示 = 目标 + 阶段文案 + 验收命令/标准 + 分支行(用户 2026-12-14 裁定): 阶段文案由模式声明的阶段项给(`FlowStageDecl.note`, 纯静态、不做占位符, 建节点时抄进 `FlowNodeStage.note`), 阶段名与执行规划首条都不进提示; 分支行两种 —— 叶子「先判断本节点能否拆分: 能就用 `c_flow_decompose` 拆分当前节点, 不能就按验收口径执行」, 父节点验收轮(子任务已全部完成)「现在做验收: 按验收命令/标准逐条核对」; 投递时机三处: 验收通过后前移、建树后进入根节点、分解后进入首个子节点。
+  4. 验收循环: 回合末刷新清单后对当前节点执行验收 — 机械命令经 `cRun.exec({ language: "bash", approval: "never" })`, 需要语义判断的节点用一次性子代理验收(节点带 `acceptCommand` 时先经 `cRun.exec` 跑证据命令: 退出码 0 才起子代理并把命令 / 退出码 / 输出摘要写入判定提示词, 非 0 直接打回且不起子代理, 缺 `cRun` 回 `blocked`; 子代理回执只取正文块, 忽略 `reasoning` 块); 语义验收标准只写仓库内可核对的事实, 用户确认类改用机械验收或由用户经 `flow set` 人工置 `done`; 通过则写阶段记录、当前节点前移、刷新清单; 不通过则打回(重试计数 +1、写阶段记录、经 c-guide 投递失败原因, 清单保持原样重做), 重试达上限(缺省 8)置 `failed` 并调 `cPush.pause()` 停住(停住提示写保持位); 验收方式为 `skipped` 的节点视为通过并记一条 `skipped`(分解时缺声明已整次拒绝, 批次 4 决策 5、23), 但例外是异常叶子(无子节点 + `command` 后端无脚本 + 验收 `skipped` 且无验收标准): 判 `blocked`、写阶段记录与日志、刷清单(停住说明写保持位)、停 `cPush`, 不静默通过(用户 2026-12-14 裁定「要么拆分、要么执行, 否则属异常」); 有子节点的父节点验收轮不算异常。全部完成判定与 `status` 面同源: 未完成清单(状态非 `done` 的节点)为空即整树完成, 此时刷新一次清单(完成提示写保持位)并调 `cPush.pause()` 停掉推进循环。当前任务已是 `failed` / `blocked` 时回合末不再重跑: 自动推进停下并调 `cPush.pause()`, 停住提示写保持位(可分解它或用 `continue` 重跑一次), 不改节点状态与重试计数。执行后端 `failed` / `blocked` 同样当回合 `pause` 并把停住提示写保持位(2026-12-18 补齐 `blocked` 原先漏调的 `pause`)。
   5. 变更日志逐步记录(改了哪些节点与字段), 回滚 = 删目标节点之后的节点、把目标节点置回未验收、追加一条 `rollback` 记录, 不可逆, 只由用户下指令触发(决策 18)。
   6. 存续经 cMemory 的 S 级(会话级), 细分到每条一条: `flow-meta` / `meta`、`flow-node` / `node/<id>`、`flow-stage` / `stage/<序号>`、`flow-log` / `log/<序号>`; 重启后按会话恢复; 跨会话共享任务树不在本期(决策 1、2)。
   7. 服务面: `register`(固定模式注册) / `decompose` / `status` / `select`(按任务与流程类型列模式: 无任务描述回候选清单, 唯一候选直接选定, 多候选回清单交调用方显式指定; 分解模式切换由 `switch` 记待用模式承担); 接口见 5.0.1。
   8. 命令面: `flow`(回滚与人工置状态, 须用户下指令; `set` 见 5.0.3 第 5 条) / `switch`(切换流程, 只记「下次分解的缺省模式」) / `task`(只读任务树) / `goal` / `loop`(只读视图: 当前节点目标 / 循环状态); 数据取 `status`, 不做开关; 命令树见 5.0.3。
-  9. 与 c-push: 本包逻辑上包含 c-push, c-push 是节点内部的操作-检查循环; 本包经其服务面驱动, `c_flow_run` 的 continue / pause 分别调 `cPush.advance` / `cPush.pause`; 回合末是否推进以 `cPush.status().mode` 为准; 用户也可经 `push` 命令直接暂停。
+  9. 与 c-push: 本包逻辑上包含 c-push, c-push 是节点内部的操作-检查循环; 本包经其服务面驱动, `c_flow_run` 的 continue / pause 分别调 `cPush.advance` / `cPush.pause`; 回合末是否推进以 `cPush.status().mode` 为准; 用户也可经 `push` 命令直接暂停。2026-12-18 增补: 本包向 `cPush.registerTurnEndGate` 登记 `() => engine.whenSettled()`, 让 c-push 回合末注入等本轮推进结算后再复查模式; 终态 `pause` 后不再有收尾回合。
   10. 阶段拦截: 本包直接向 cBoundary 注册「工具执行前」判别, 回调按当前阶段判定; 只读阶段拦内置写类工具名单并整体拦 `bash` 与 `c_run`(不做命令解析), 返回 `deny`; 不经过 c-constrain, 也不按阶段反复登记。
   11. 不决定执行者: 本包只定任务是什么; 多智仆的拉起、编组与投递归 c-group, 执行者由上下文或其他包安排。
   12. 宿主 goal 与 todo 在测试 profile 里停挂, 由本包承担同等能力; 在用 profile 的停挂留到切换时。
   13. 建根与阶段骨架(用户 2026-12-13 裁定): 分两步 —— 先 `c_flow_run new` 建自由根(根记录最终任务目标, 建完即暂停推进, 写一条 `create` 变更日志), 再 `c_flow_decompose({ mode })` 在当前任务(此时即根)下按模式阶段表建「每阶段一个子节点」(写一条 `expand` 变更日志)。阶段子节点目标取「父目标 / 阶段名」, 按语义验收(验收标准取该阶段 `accept` 文本, 为空取阶段名), 带阶段属性, 同父顺序按阶段 `order` 升序。`switch <mode>` 只记「下次分解的缺省模式」: 不给 `parentId` 也不给 `mode` 时按它分解。分解只针对当前任务, 不改推进状态, 建完当前任务前移到第一个新子节点。
 - 依赖: c-push、c-cascade、c-guide、c-run、c-memory、c-boundary; c-tool / c-command 的登记面; 宿主 `subagents` / `workflowEngine`(可选, 缺面 fail-closed)。
 - 参考: 现状 `task-engine`(树与推进)、`flow-track`(流程定义与回滚)、`plan-mode`(阶段与门禁)、`flow-arbiter`(流程仲裁)、`goal-contract`(完成条件)。
-- 完成判据: 建树后能推进到节点验收; 验收失败打回并重做, 达上限停住; command 后端经 `cRun.exec` 且不弹审批; 回滚可回到任一节点; 重启后按会话恢复任务树; 阶段记录与变更日志可查; 任务清单在保持位里随推进刷新; 心跳注入后回合末自动推进; `goal` / `loop` 只读且与 `status` 一致。
+- 完成判据: 建树后能推进到节点验收; 验收失败打回并重做, 达上限停住; command 后端经 `cRun.exec` 且不弹审批; 回滚可回到任一节点; 重启后按会话恢复任务树; 阶段记录与变更日志可查; 任务清单在保持位里随推进刷新; 心跳注入后回合末自动推进; `goal` / `loop` 只读且与 `status` 一致; 回合末门闸等本轮推进结算后再由 c-push 复查模式, 终态(整树完成 / blocked / failed)零收尾回合且停住 / 完成提示写保持位、不登记一次性提示。
 
 ### 5.16 c-flow-plan(三段模式)
 

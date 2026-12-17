@@ -183,7 +183,7 @@ export class FakeCascade {
   }
 }
 
-/** 假 cPush: 记两种调用, 不真的注入心跳。 */
+/** 假 cPush: 记调用并收回合末门闸, 不真的注入心跳。 */
 export class FakePush {
   advanceCount = 0;
   pauseCount = 0;
@@ -192,6 +192,10 @@ export class FakePush {
   throwOnPause: unknown = undefined;
   /** 非 `undefined` 时 `status` 抛这个错。 */
   throwOnStatus: unknown = undefined;
+  /** 已登记的回合末门闸（按注册序）。 */
+  readonly turnEndGates: Array<() => void | Promise<void>> = [];
+  /** 非 `undefined` 时 `registerTurnEndGate` 抛这个错。 */
+  throwOnGate: unknown = undefined;
 
   advance(): void {
     this.advanceCount += 1;
@@ -207,6 +211,23 @@ export class FakePush {
   status(): { readonly mode: "automatic" | "paused" } {
     if (this.throwOnStatus !== undefined) throw this.throwOnStatus;
     return { mode: this.mode };
+  }
+
+  registerTurnEndGate(gate: () => void | Promise<void>): () => void {
+    if (this.throwOnGate !== undefined) throw this.throwOnGate;
+    this.turnEndGates.push(gate);
+    let disposed = false;
+    return (): void => {
+      if (disposed) return;
+      disposed = true;
+      const index = this.turnEndGates.indexOf(gate);
+      if (index >= 0) this.turnEndGates.splice(index, 1);
+    };
+  }
+
+  /** 模拟 c-push 回合末门闸等待: 按注册序逐个 `await`。 */
+  async waitTurnEndGates(): Promise<void> {
+    for (const gate of [...this.turnEndGates]) await gate();
   }
 }
 

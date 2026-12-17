@@ -1,11 +1,14 @@
 /**
- * c-push 一次推进周期：三道闸 + 判定链 + 注入通道。
+ * c-push 一次推进周期：模式闸 + 活跃标志 + 重入闸 + 回合末门闸 + 判定链 + 注入通道。
  *
- * 职责: 查模式、活跃标志（只对定时触发）与重入标记, 都通过后跑判定链, 命中正文交注入通道;
- *   任何一步不通过都回明确的跳过原因（不抛错、不打断事件派发与定时排期）。
+ * 职责: 查模式、活跃标志（只对定时触发）与重入标记; 回合末触发先等全部前置门闸（如 c-flow
+ *   本轮验收结算）再复查模式; 都通过后跑判定链, 命中正文交注入通道; 任何一步不通过都回明确
+ *   的跳过原因（不抛错、不打断事件派发与定时排期）。
  * 边界: 不订阅事件、不排期、不碰命令面; 事件入口在 `c-push/src/turn.ts` 与 `c-push/src/timer.ts`。
  */
 
+import { runTurnEndGates } from "./gate.ts";
+import type { GateRegistry } from "./gate.ts";
 import { askJudges } from "./judge.ts";
 import type { JudgeRegistry } from "./judge.ts";
 import type { InjectDeps } from "./inject.ts";
@@ -30,6 +33,8 @@ export interface CycleDeps {
   readonly state: PushState;
   /** 判定回调登记表。 */
   readonly judges: JudgeRegistry;
+  /** 回合末前置门闸登记表（只对 turn-end 触发等待）。 */
+  readonly gates: GateRegistry;
   /** 注入通道依赖。 */
   readonly inject: InjectDeps;
   /** 读钟（经 cSync, 缺面退回系统时间）。 */
@@ -88,6 +93,14 @@ export async function runCycle(
   state.judging = true;
   try {
     state.lastCycleAt = deps.now();
+    // 回合末先等上层门闸（c-flow 本轮验收 / 推进结算）：结算后才知终态是否 pause、提示是否已登记
+    if (trigger === "turn-end") {
+      await runTurnEndGates(deps.gates.entries(), deps.warner);
+      // 门闸等待后复查模式：等待期间 c-flow 判定终态并 pause 时不再注入（零收尾回合）
+      if (state.mode !== "automatic") {
+        return { injected: false, reason: "paused" };
+      }
+    }
     const outcome = await askJudges({
       entries: deps.judges.entries(),
       trigger,
@@ -99,16 +112,23 @@ export async function runCycle(
       return { injected: false, reason: "empty-text" };
     }
     const text = outcome.kind === "hit" ? outcome.text : PUSH_TEXT;
-    // 回合末先等宿主 agent 空闲再注入；等待后不再复查模式：c-flow 在本回合末刚 pause 时，
-    // 本次已触发的注入仍用于送达停住/完成提示，暂停只挡后续触发。
+    // 回合末等宿主 agent 空闲后再注入，等空闲后复查模式：任一时刻 pause 都挡本次注入
     const delivered = await injectText(
       deps.inject,
       state.rootSession,
       state.rootSessionId,
       text,
-      { waitForIdle: trigger === "turn-end" },
+      {
+        waitForIdle: trigger === "turn-end",
+        shouldInject: () => state.mode === "automatic",
+      },
     );
-    if (!delivered) return { injected: false, reason: "no-agent" };
+    if (!delivered) {
+      return {
+        injected: false,
+        reason: state.mode === "automatic" ? "no-agent" : "paused",
+      };
+    }
     return { injected: true, text };
   } finally {
     state.judging = false;

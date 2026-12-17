@@ -13,6 +13,7 @@ import {
   NODE_ORDER_LINE,
   NO_TREE_CHECKLIST,
   buildChecklist,
+  composeChecklist,
   refreshChecklist,
   refreshChecklistFor,
   statusMark,
@@ -190,6 +191,37 @@ test("无树与整树完成时都写「开始任务时优先建任务树」", as
     owner: "c-flow",
     text: NO_TREE_CHECKLIST,
   });
+});
+
+test("终态提示写保持位: 有活跃树附在清单末尾, 无活跃树放提示在前、常驻提示在后", async () => {
+  const memory = new FakeMemory();
+  const store = createStore(memory);
+  const warner = createWarner(() => {});
+  const activeNotice = "节点 root/a1 阻塞，推进已停住：缺 cRun";
+  await refreshChecklist(store, sampleTree(), warner, activeNotice);
+  assert.equal(
+    memory.memorizeCalls.at(-1)?.text,
+    `${buildChecklist(sampleTree())}\n\n${activeNotice}`,
+  );
+  // 整树完成（无活跃工作）: 完成提示在前, 常驻的「开始任务时优先建任务树」在后
+  const allDone = {
+    meta: META,
+    nodes: [ROOT, CHILD, FAILED, BLOCKED].map((node) => ({
+      ...node,
+      status: "done" as const,
+    })),
+  };
+  const doneNotice = "整树推进完成：最后一个节点 root 已通过验收。";
+  await refreshChecklist(store, allDone, warner, doneNotice);
+  assert.equal(
+    memory.memorizeCalls.at(-1)?.text,
+    `${doneNotice}\n\n${NO_TREE_CHECKLIST}`,
+  );
+  // 空 / 纯空白提示按无提示处理
+  assert.equal(
+    composeChecklist(sampleTree(), "   "),
+    buildChecklist(sampleTree()),
+  );
 });
 
 test("写入失败只告警一次, 不抛", async () => {

@@ -280,7 +280,7 @@ test("执行后端运行失败: 节点 failed 并暂停, 不占重试计数", as
   assert.equal(stages[0]?.code, 3);
 });
 
-test("可选面缺失: 节点 blocked, 不推进, 不暂停", async () => {
+test("可选面缺失: 节点 blocked、暂停推进, 停住提示写保持位", async () => {
   const app = await makeEngine({
     run: undefined,
     seedMeta: { ...META, currentNodeId: "root/a1" },
@@ -293,9 +293,12 @@ test("可选面缺失: 节点 blocked, 不推进, 不暂停", async () => {
     "blocked",
   );
   assert.equal(tree.meta.currentNodeId, "root/a1");
-  assert.equal(app.push.pauseCount, 0);
+  assert.equal(app.push.pauseCount, 1, "执行后端 blocked 也停住推进");
+  assert.equal(app.engine.loop().paused, true);
   const stages = await app.store.readStages(SESSION_ID);
   assert.equal(stages[0]?.result, "blocked");
+  assert.equal(app.guide.active().length, 0, "终态停住不登记一次性提示");
+  assert.match(app.memory.lastChecklist() ?? "", /阻塞，推进已停住/u);
 });
 
 test("inFlight 期间后到的回合末跳过, 不排队", async () => {
@@ -514,7 +517,10 @@ test("停住: 当前任务 failed 时推进停下并 pause, 节点与阶段记�
   assert.equal(tree.meta.currentNodeId, "root/a1");
   assert.deepEqual(await app.store.readStages(SESSION_ID), []);
   assert.equal(app.push.pauseCount, 1);
-  assert.match(app.guide.active()[0]?.text ?? "", /推进已停住/u);
+  assert.equal(app.guide.active().length, 0, "终态停住不登记一次性提示");
+  const checklist = app.memory.lastChecklist() ?? "";
+  assert.match(checklist, /推进已停住/u);
+  assert.match(checklist, /c_flow_run continue/u);
 });
 
 test("停住: 当前任务 blocked 时同样停下", async () => {
@@ -529,4 +535,43 @@ test("停住: 当前任务 blocked 时同样停下", async () => {
     "当前任务已 blocked",
   );
   assert.equal(app.push.pauseCount, 1);
+});
+
+test("whenSettled: 空闲时立即 resolve, advance 在跑时等它结算", async () => {
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const slowRun: RunFace = {
+    exec: async () => {
+      await gate;
+      return { stdout: "work", stderr: "", code: 0 };
+    },
+  };
+  const app = await makeEngine({
+    run: slowRun,
+    seedMeta: { ...META, currentNodeId: "root/a1" },
+  });
+  // 空闲：立即 resolve
+  let idleSettled = false;
+  const idleWait = app.engine.whenSettled().then(() => {
+    idleSettled = true;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(idleSettled, true);
+  await idleWait;
+  // 有推进在跑：结算前不 resolve，放行后才 resolve
+  const running = app.engine.advance("s-root", { name: "root-agent" });
+  let workingSettled = false;
+  const workWait = app.engine.whenSettled().then(() => {
+    workingSettled = true;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(workingSettled, false);
+  release?.();
+  await workWait;
+  assert.equal(workingSettled, true);
+  const result = await running;
+  assert.equal(result.kind, "advanced");
+  assert.equal(app.engine.inFlight(), false);
 });

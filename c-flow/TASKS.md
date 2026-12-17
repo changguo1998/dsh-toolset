@@ -47,6 +47,17 @@
 4. 文档：`README.md`、`DESIGN.md`、`PLAN.md`、`TASKS.md` 与 `docs/new-generation/IMPLEMENTATION.md`、`docs/new-generation/PACKAGES.md` 同步；追踪文档 `docs/archived/2026-12-17-cflow-semantic-evidence.md`。
 5. 判词误判修复（用户选 b 后追加）：`c-flow/src/hosts.ts` 的 `readResultText` 跳过 `type: "reasoning"` 块，只取正文块；`executor.test.ts` 补推理块与正文块归一断言，`accept.test.ts` 补「推理块含『不通过』、正文『通过』→ passed」用例；c-flow 用例 211 → 212（accept 22 → 23）。
 
+## 2026-12-18 变更：回合末门闸与零收尾回合
+
+用户选定方案 a + X：终态零收尾回合，c-push 回合末等 c-flow 本轮推进结算后再决定注入。
+
+1. `c-flow/src/engine.ts`：`FlowEngine` 增 `whenSettled()`（跟踪当前推进 Promise，`onTurnEnd` 与 `advance` 都登记）；终态分支改为 `dropNote()` + 带 `notice` 刷新保持位 + `pausePush()`，不再 `deliverNote`；执行后端 `blocked` 补 `pausePush()`。
+2. `c-flow/src/checklist.ts`：`refreshChecklist` 增可选 `notice`，新增 `composeChecklist`（有活跃树附在清单末尾；整树完成时放在 `NO_TREE_CHECKLIST` 之前）。
+3. `c-flow/src/index.ts`：装配时向 `cPush.registerTurnEndGate` 登记 `() => engine.whenSettled()`；装配时 cPush 尚未就绪则首次回合末补登记；旧 cPush 缺该方法时静默跳过。
+4. 测试：新增 `coordination.test.ts`（5 例：门闸等慢后端结算、非终态提示先登记再结算、整树完成零一次性提示 + 保持位完成提示、执行后端 failed / blocked 停住、cPush 晚于 c-flow 就绪时首次回合末补登记）；`checklist.test.ts` 增终态提示写保持位用例；`engine.test.ts` 增 `whenSettled` 用例并更新 blocked 暂停 / 终态提示断言；`entry-note.test.ts` 异常叶子改为断言保持位提示。
+5. 文档：同步 `README.md`、`DESIGN.md`、`PLAN.md`、`TASKS.md` 与 `docs/new-generation/IMPLEMENTATION.md`、`docs/PACKAGES.md`；追踪文档归档。
+6. 机械验收：`pnpm -C c-flow run check` / `build` / `test`（219 例）全过；全仓 `pnpm run check` / `build` / `test`、`pnpm run check:docs` 通过；详见追踪文档 `docs/archived/2026-12-18-c-push-c-flow-stop-no-closing-turn.md`。
+
 ## 真机验证（延后）
 
 本包的真机断言（subagent 与 workflow 后端、语义验收）本轮未在真实宿主内确认：部署步骤需写 `~/.dsh`，会话内不可写、提权被拒，用户裁定「真机部署测试延后」。

@@ -5,9 +5,12 @@
  *   串行标记后跑一次推进 —— 刷新清单 → 执行后端 → 验收 → 写阶段记录与变更日志 → 节点状态与
  *   当前节点 → 刷新清单; 打回按 `maxRetries` 比较, 达上限与执行后端运行失败两条终态各自
  *   `cPush.pause()` 停住; 可选面缺失标 `blocked` 且不推进。
+ *   终态（整树完成 / blocked / failed / 当前任务已停住）不再登记一次性提示: 停住 / 完成说明
+ *   追加进保持位（`refreshChecklist` 的 `notice`）并 `dropNote()`, 配合 c-push 回合末门闸
+ *   实现零收尾回合; 非终态的进入节点 / 打回提示仍经 c-guide 一次性规则。
+ *   对外提供 `whenSettled()` 供装配层登记到 c-push 的回合末门闸, 等本轮推进结算后再注入。
  * 边界: 不接管 c-push 的推进状态（只调 `advance` / `pause` / `status`, `c-flow/PLAN.md`
- *   第 7.4 节）;
- *   不判活干得对不对（验收在 `c-flow/src/accept.ts`）; 不缓存任务树（每次现读）。
+ *   第 7.4 节）; 不判活干得对不对（验收在 `c-flow/src/accept.ts`）; 不缓存任务树（每次现读）。
  * 中止: 卸载与 `flow rollback` 置中止位, 每次写节点与元数据前检查一次
  *   （`c-flow/DESIGN.md` 第 3.3 节）。
  */
@@ -40,7 +43,7 @@ import type {
   ResolvedFlowConfig,
 } from "./types.ts";
 
-/** `cPush` 的结构面（只取 `advance` / `pause` / `status`; 与 `CPush` 结构兼容）。 */
+/** `cPush` 的结构面（只取 `advance` / `pause` / `status` 与可选门闸登记; 与 `CPush` 结构兼容）。 */
 export interface PushFace {
   /** 开启自动推进。 */
   advance(): void;
@@ -48,6 +51,11 @@ export interface PushFace {
   pause(): void;
   /** 只读快照（本包只读 `mode`）。 */
   status(): { readonly mode: "paused" | "automatic" };
+  /**
+   * 登记回合末前置门闸（新 cPush 提供; 旧面缺失时静默跳过登记, 退回旧注入时序）。
+   * 门闸在本轮推进结算后 resolve, c-push 据此在注入前复查模式。
+   */
+  registerTurnEndGate?(gate: () => void | Promise<void>): () => void;
 }
 
 /** `cGuide` 的结构面（只取 `register`; 与 `CGuide` 结构兼容）。 */
@@ -114,6 +122,11 @@ export type AdvanceResult =
 export interface FlowEngine {
   /** 是否正在跑推进任务（串行标记）。 */
   inFlight(): boolean;
+  /**
+   * 等当前推进结算: 有在跑（或刚由本回合末触发）的推进时等它完成; 空闲时立即 resolve。
+   * 装配层把它登记为 c-push 的回合末门闸, 让注入晚于验收 / 停住判定。
+   */
+  whenSettled(): Promise<void>;
   /** 当前循环状态（`loop` 命令与 `status` 读它）。 */
   loop(): FlowLoopState;
   /** 记一次暂停/开启的结果（由服务面 `continue` / `pause` 与终态处调）。 */
@@ -262,6 +275,17 @@ export function createEngine(deps: EngineDeps): FlowEngine {
   let message = "空闲";
   let rootSessionId: string | undefined;
   let noteHandle: { readonly id: string; dispose(): void } | undefined;
+  /** 最近一次推进的结算信号（c-push 回合末门闸等它）；没有在跑时为已 resolve 的 Promise。 */
+  let settled: Promise<void> = Promise.resolve();
+
+  /** 登记一次推进的结算信号并原样返回该 Promise。 */
+  const trackWork = <T>(work: Promise<T>): Promise<T> => {
+    settled = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    return work;
+  };
 
   /** 循环状态按「在跑 / 已暂停 / 空闲」三值算。 */
   const loop = (): FlowLoopState => {
@@ -286,11 +310,12 @@ export function createEngine(deps: EngineDeps): FlowEngine {
   };
 
   /**
-   * 投递一条一次性提示（进入节点、打回原因、停住原因）。
+   * 投递一条一次性提示（进入节点、打回原因）。
    *
    * 匹配文本取配置的 `pushMessage`（缺省与 c-push 的固定推进消息同文）: 规则在模型看到推进
    * 消息的那一步命中, 因此「心跳把人叫起来、c-guide 顺手递上这一步要做什么」是一条链
-   * （`c-flow/DESIGN.md` 第 4.3 节）。
+   * （`c-flow/DESIGN.md` 第 4.3 节）。停住 / 完成提示不走这里, 改由 `refreshChecklist` 写保持位
+   * （终态零收尾回合, 没有推送消息可匹配）。
    */
   const deliverNote = (text: string): void => {
     const guide = deps.getGuide();
@@ -319,7 +344,7 @@ export function createEngine(deps: EngineDeps): FlowEngine {
     }
   };
 
-  /** 让 c-push 停住的统一出口（两条终态用）。 */
+  /** 让 c-push 停住的统一出口（终态用）。 */
   const pausePush = (): void => {
     paused = true;
     const push = deps.getPush();
@@ -413,19 +438,27 @@ export function createEngine(deps: EngineDeps): FlowEngine {
       if (persisted === "aborted") {
         return { kind: "aborted", reason: abortReason };
       }
+      const nextNode = findNode(nodesAfter, metaAfter.currentNodeId);
+      if (!moved || nextNode === undefined) {
+        message = `节点 ${node.id} 已通过，整树推进完成`;
+        // 整树完成即停（零收尾回合）: 完成提示写保持位, 不登记一次性提示; c-push 门闸等本轮结算后
+        // 复查模式为 paused, 不再注入收尾回合。
+        await refreshChecklist(
+          store,
+          { meta: metaAfter, nodes: nodesAfter },
+          warner,
+          `整树推进完成：最后一个节点 ${node.id} 已通过验收（推进已暂停，等待用户指示）。`,
+        );
+        dropNote();
+        // 任务清单已全部完成: 停掉推进循环（用户 2026-12-06 口径: 回合末检查是否全部完成, 完成即停）
+        pausePush();
+        return { kind: "advanced", nodeId: node.id, nextNodeId: null };
+      }
       await refreshChecklist(
         store,
         { meta: metaAfter, nodes: nodesAfter },
         warner,
       );
-      const nextNode = findNode(nodesAfter, metaAfter.currentNodeId);
-      if (!moved || nextNode === undefined) {
-        message = `节点 ${node.id} 已通过，整树推进完成`;
-        deliverNote(`整树推进完成：最后一个节点 ${node.id} 已通过验收。`);
-        // 任务清单已全部完成: 停掉推进循环（用户 2026-12-06 口径: 回合末检查是否全部完成, 完成即停）
-        pausePush();
-        return { kind: "advanced", nodeId: node.id, nextNodeId: null };
-      }
       message = `节点 ${node.id} 已通过（${outcome.kind}），当前节点 ${nextNode.id}`;
       deliverNote(enterNote(nextNode, entryRoleOf(nodesAfter, nextNode)));
       return {
@@ -459,6 +492,7 @@ export function createEngine(deps: EngineDeps): FlowEngine {
       if (persisted === "aborted") {
         return { kind: "aborted", reason: abortReason };
       }
+      const notice = `节点 ${node.id}（${stageNameOf(node)}）阻塞，推进已停住：${outcome.reason}`;
       await refreshChecklist(
         store,
         {
@@ -466,13 +500,13 @@ export function createEngine(deps: EngineDeps): FlowEngine {
           nodes: replaceNode(tree.nodes, nodeBlocked),
         },
         warner,
+        notice,
       );
       message = `节点 ${node.id} 阻塞：${outcome.reason}`;
-      // 停住口径（裁定 13）：blocked 与 failed 一样当回合即 pause，不等下一回合末的检查
+      // 停住口径（裁定 13）：blocked 与 failed 一样当回合即 pause，不等下一回合末的检查;
+      // 停住提示写保持位并摘掉旧的一次性提示（零收尾回合）。
+      dropNote();
       pausePush();
-      deliverNote(
-        `节点 ${node.id}（${stageNameOf(node)}）阻塞，推进已停住：${outcome.reason}`,
-      );
       return { kind: "blocked", nodeId: node.id, reason: outcome.reason };
     }
 
@@ -505,16 +539,19 @@ export function createEngine(deps: EngineDeps): FlowEngine {
     if (persisted === "aborted") {
       return { kind: "aborted", reason: abortReason };
     }
+    const notice = reachedLimit
+      ? `节点 ${node.id}（${stageNameOf(node)}）验收连续不通过，打回已达上限 ${config.maxRetries}，推进已暂停。最后一次原因：${outcome.reason}`
+      : undefined;
     await refreshChecklist(
       store,
       { meta: metaRetry, nodes: replaceNode(tree.nodes, nodeAfter) },
       warner,
+      notice,
     );
     if (reachedLimit) {
       message = `节点 ${node.id} 打回达上限（${config.maxRetries}），推进已停止`;
-      deliverNote(
-        `节点 ${node.id}（${stageNameOf(node)}）验收连续不通过，打回已达上限 ${config.maxRetries}，推进已暂停。最后一次原因：${outcome.reason}`,
-      );
+      // 达上限停住: 停住提示写保持位, 摘掉旧的一次性提示（零收尾回合）。
+      dropNote();
       pausePush();
       return { kind: "failed", nodeId: node.id, reason: outcome.reason };
     }
@@ -556,7 +593,14 @@ export function createEngine(deps: EngineDeps): FlowEngine {
       const current = currentTaskOf(tree.nodes, tree.meta.rootId);
       if (current === undefined) {
         message = "没有待验收的节点，整树推进完成";
-        // 全部完成即停掉推进循环（同上一处口径）
+        // 全部完成即停掉推进循环（同上一处口径）; 完成提示写保持位（零收尾回合）。
+        await refreshChecklist(
+          store,
+          tree,
+          warner,
+          "整树推进完成：没有待验收的节点（推进已暂停，等待用户指示）。",
+        );
+        dropNote();
         pausePush();
         return { kind: "skipped", reason: "整树推进完成" };
       }
@@ -564,9 +608,14 @@ export function createEngine(deps: EngineDeps): FlowEngine {
       // 停住的当前任务不再自动推进: 等用户指令或模型先分解它（裁定第 13 条）
       if (current.status === "failed" || current.status === "blocked") {
         message = `当前任务 ${current.id} 已 ${current.status}，推进停住`;
-        deliverNote(
+        // 停住提示写保持位, 摘掉旧的一次性提示（零收尾回合）。
+        await refreshChecklist(
+          store,
+          tree,
+          warner,
           `当前任务 ${current.id}（${stageNameOf(current)}）状态为 ${current.status}，推进已停住。\n可以把它分解成子任务（c_flow_decompose），或用 c_flow_run continue 让它重跑一次。`,
         );
+        dropNote();
         pausePush();
         return { kind: "skipped", reason: `当前任务已 ${current.status}` };
       }
@@ -617,22 +666,25 @@ export function createEngine(deps: EngineDeps): FlowEngine {
         if (persisted === "aborted") {
           return { kind: "aborted", reason: abortReason };
         }
+        const notice =
+          exec.kind === "blocked"
+            ? `节点 ${current.id}（${stageNameOf(current)}）阻塞，推进已停住：${summary}`
+            : `节点 ${current.id}（${stageNameOf(current)}）执行失败，推进已暂停：${summary}`;
         await refreshChecklist(
           store,
           { meta: metaAfter, nodes: replaceNode(tree.nodes, nodeAfter) },
           warner,
+          notice,
         );
         if (exec.kind === "blocked") {
           message = `节点 ${current.id} 阻塞：${summary}`;
-          deliverNote(
-            `节点 ${current.id}（${stageNameOf(current)}）阻塞，推进已停住：${summary}`,
-          );
+          // 停住即停: 补齐执行后端 blocked 的 pause（原先漏调, 零收尾回合下会多推一次注入）。
+          dropNote();
+          pausePush();
           return { kind: "blocked", nodeId: current.id, reason: summary };
         }
         message = `节点 ${current.id} 执行失败：${summary}`;
-        deliverNote(
-          `节点 ${current.id}（${stageNameOf(current)}）执行失败，推进已暂停：${summary}`,
-        );
+        dropNote();
         pausePush();
         return { kind: "failed", nodeId: current.id, reason: summary };
       }
@@ -681,10 +733,11 @@ export function createEngine(deps: EngineDeps): FlowEngine {
           store,
           { meta: metaAfter, nodes: replaceNode(tree.nodes, nodeBlocked) },
           warner,
+          `${enterNote(current, "leaf")}\n${ABNORMAL_ENTRY_LINE}`,
         );
         message = `节点 ${current.id} 异常停住：${reason}`;
+        dropNote();
         pausePush();
-        deliverNote(`${enterNote(current, "leaf")}\n${ABNORMAL_ENTRY_LINE}`);
         return { kind: "blocked", nodeId: current.id, reason };
       }
 
@@ -713,6 +766,7 @@ export function createEngine(deps: EngineDeps): FlowEngine {
 
   return {
     inFlight: (): boolean => inFlight,
+    whenSettled: (): Promise<void> => settled,
     loop,
     setPaused: (value: boolean): void => {
       paused = value;
@@ -736,6 +790,7 @@ export function createEngine(deps: EngineDeps): FlowEngine {
       retries = 0;
       message = "空闲";
       rootSessionId = undefined;
+      settled = Promise.resolve();
       dropNote();
     },
     onTurnEnd: (args: readonly unknown[]): void => {
@@ -796,7 +851,9 @@ export function createEngine(deps: EngineDeps): FlowEngine {
         return;
       }
       const parent = resolveParent(session, sessionId, deps.getAgents?.());
-      void runOnce(sessionId, parent).catch((error: unknown) => {
+      // 登记本轮推进的结算信号：c-push 回合末门闸等它完成后再复查模式、决定是否注入
+      const work = trackWork(runOnce(sessionId, parent));
+      void work.catch((error: unknown) => {
         warner.warnOnce(
           "advance-throw",
           `推进任务抛错（已忽略, 不改宿主事件）: ${String(error)}`,
@@ -808,7 +865,7 @@ export function createEngine(deps: EngineDeps): FlowEngine {
       parent: unknown,
     ): Promise<AdvanceResult> => {
       if (inFlight) return { kind: "skipped", reason: "推进任务正在跑" };
-      return runOnce(sessionId, parent);
+      return trackWork(runOnce(sessionId, parent));
     },
     announceEntry: (nodes: readonly FlowNode[], node: FlowNode): void => {
       deliverNote(enterNote(node, entryRoleOf(nodes, node)));

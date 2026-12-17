@@ -3,9 +3,11 @@
  *
  * 职责: 经 cCascade 的 notify 订阅 `turn/end`（实参 `(session, event)`）, 只处理根会话; 按结束原因
  *   决定是否交推进周期: `completed` / `max-tokens` 与网络连接类 `error` 续推, `aborted` / `blocked` /
- *   其余 `error` / `interrupted` / `forked` 跳过并告警一次（用户 2026-12-15 口径）。
+ *   其余 `error` / `interrupted` / `forked` 跳过并告警一次（用户 2026-12-15 口径）。周期延后一拍
+ *   微任务再跑，让同一 `turn/end` 的其它订阅者先登记本轮待决工作（回合末门闸据此等待）。
  * 边界: 不维护活跃标志（在 `c-push/src/active.ts`）, 不做定时（在 `c-push/src/timer.ts`）;
- *   不回写宿主事件, 判定异常一律在周期内消化; 注入前等宿主空闲在 `c-push/src/inject.ts`。
+ *   不回写宿主事件, 判定异常一律在周期内消化; 注入前等宿主空闲与门闸在 `c-push/src/cycle.ts` 与
+ *   `c-push/src/inject.ts`。
  */
 
 import { asDisposer } from "./ctx.ts";
@@ -172,11 +174,15 @@ export function subscribeTurnEnd(
             `回合因网络/连接类错误结束（code=${decision.transientErrorCode}），仍按自动推进续推`,
           );
         }
-        void deps.runCycle("turn-end").catch((error: unknown) => {
-          deps.warner.warnOnce(
-            "cycle-failed",
-            `回合末触发跑判定周期时抛错（已忽略, 不改宿主事件）：${String(error)}`,
-          );
+        // 延后一拍微任务再跑周期：让同一 turn/end 的其它订阅者（如 c-flow）先登记本轮推进结算，
+        // 回合末门闸才能等到本轮待决工作；微任务里所有同步 notify 回调都已返回。
+        queueMicrotask(() => {
+          void deps.runCycle("turn-end").catch((error: unknown) => {
+            deps.warner.warnOnce(
+              "cycle-failed",
+              `回合末触发跑判定周期时抛错（已忽略, 不改宿主事件）：${String(error)}`,
+            );
+          });
         });
       },
       { ctx: deps.ctx },

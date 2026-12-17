@@ -1,9 +1,10 @@
 /**
  * c-push 插件入口（DSH bundle 接入面）：服务面装配与卸载。
  *
- * 职责: 声明 bundle 条目与服务面 `cPush`, 装配唯一一份推进状态、判定登记表与判定链, 串联
- *   活跃标志（`c-push/src/active.ts`）→ 回合末触发（`c-push/src/turn.ts`）→ 定时触发（`c-push/src/timer.ts`）
- *   → `push` / `heartbeat` 命令（`c-push/src/command.ts`）, 并把卸载挂到 `ctx.effect`。
+ * 职责: 声明 bundle 条目与服务面 `cPush`, 装配唯一一份推进状态、判定登记表、回合末门闸登记表
+ *   与判定链, 串联活跃标志（`c-push/src/active.ts`）→ 回合末触发（`c-push/src/turn.ts`）→
+ *   定时触发（`c-push/src/timer.ts`）→ `push` / `heartbeat` 命令（`c-push/src/command.ts`）,
+ *   并把卸载挂到 `ctx.effect`。
  * 边界: 不 import 依赖包源码（一律 `ctx.get` 加结构类型）; 装配期异常只告警, 不掀翻宿主启动; 卸载幂等。
  * 契约: `docs/new-generation/IMPLEMENTATION.md` 5.0.1 / 5.0.3 / 5.13; 功能边界见 `PACKAGES.md` 第 13 节。
  */
@@ -14,6 +15,7 @@ import type { PushCommandDeps } from "./command.ts";
 import { attachEffect, createCtxWarner, readService } from "./ctx.ts";
 import { runCycle } from "./cycle.ts";
 import type { CycleDeps } from "./cycle.ts";
+import { GateRegistry } from "./gate.ts";
 import { JudgeRegistry, JUDGE_TIMEOUT_MS } from "./judge.ts";
 import type { Warner } from "./log.ts";
 import { advanceMode, createState, pauseMode, resetState } from "./state.ts";
@@ -35,6 +37,7 @@ export type {
   PushScheduleInput,
   PushStatus,
   PushTrigger,
+  TurnEndGate,
 } from "./types.ts";
 
 /** bundle 条目 id（与 cordis.patch.yml / profile 层一致）。 */
@@ -92,10 +95,12 @@ export function apply(ctx: unknown, config?: PushConfig): () => void {
   const warner = createCtxWarner(ctx, name);
   const state = createState();
   const judges = new JudgeRegistry();
+  const gates = new GateRegistry();
   const timeoutMs = resolveTimeout(config?.judgeTimeoutMs, warner);
   const cycleDeps: CycleDeps = {
     state,
     judges,
+    gates,
     inject: { ctx, warner },
     now: () => readNow(ctx),
     timeoutMs,
@@ -114,6 +119,7 @@ export function apply(ctx: unknown, config?: PushConfig): () => void {
 
   const service: CPush = {
     register: (judge) => judges.add(judge),
+    registerTurnEndGate: (gate) => gates.add(gate),
     advance: (): void => {
       advanceMode(state);
       if (state.schedule !== undefined) {
@@ -252,6 +258,7 @@ export function apply(ctx: unknown, config?: PushConfig): () => void {
     disarmTimers(state);
     heartbeatDisposer = undefined;
     judges.clear();
+    gates.clear();
     resetState(state);
   };
 
