@@ -307,7 +307,7 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
 - 缺面说明：状态列的 Pin / Daemon / Group 三块在本仓暂无服务面，**数据面暂缺，整块省略**；`/symbol-unify`
   偏好照常记账与显示标题图标，但当前仓未承接 `symbol-normalizer` 规则包，开启时提示输出原文透传。
 
-按裁定不做：状态列 Pin / Daemon / Group 三块的数据面（本仓暂无服务面，整块省略；挂起项与恢复条件见 `docs/BACKLOG.md` §5）。
+按裁定不做：状态列 Pin / Daemon / Group 三块的数据面（本仓暂无服务面，整块省略）。
 
 ## 模型面工具（`c_log`）
 
