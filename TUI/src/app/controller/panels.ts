@@ -281,7 +281,7 @@ export function localCommandHost(deps: PanelDeps): LocalCommandHost {
       // 无启动器声明交接文件时只提示、不退出（旧代 /restart 口径；退出确认面板不列该项）
       if (restartHandoffPath() === undefined) {
         deps.notice(
-          "重启不可用：需由启动器启动（未设置 DSH_RESTART_FILE）",
+          "重启不可用：需由启动器启动（未设置 DSH_TUI_RESTART_FILE 或 DSH_RESTART_FILE）",
           "warn",
         );
         return;

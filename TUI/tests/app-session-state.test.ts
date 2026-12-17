@@ -125,6 +125,51 @@ test("切换会话：先 flush 上一会话快照，再按新会话快照回填"
   app.dispose({ exit: false });
 });
 
+test("模型 / 模式 / 策略变化触发快照落盘（日志缺失时的兜底）", async () => {
+  const { io, writes } = memoryIO();
+  const { app, flush } = createTestApp({
+    sessionState: io,
+    sessionStateSaveMs: 5,
+  });
+  await flush();
+  app.applyEvent({
+    type: "model-selection",
+    sessionId: "session-1",
+    provider: "p",
+    model: "m",
+    reasoningEffort: "high",
+  });
+  await settle();
+  assert.deepEqual(writes.at(-1)?.state.model, {
+    provider: "p",
+    model: "m",
+    reasoningEffort: "high",
+  });
+  app.applyEvent({
+    type: "mode",
+    sessionId: "session-1",
+    kind: "plan",
+    value: "on",
+  });
+  app.applyEvent({
+    type: "mode",
+    sessionId: "session-1",
+    kind: "sandbox",
+    value: "workspace-write",
+  });
+  app.applyEvent({
+    type: "approval-policy",
+    sessionId: "session-1",
+    policy: "never",
+  });
+  await settle();
+  const modes = writes.at(-1)?.state.modes;
+  assert.equal(modes?.plan, "on");
+  assert.equal(modes?.sandbox, "workspace-write");
+  assert.equal(modes?.policy, "never");
+  app.dispose({ exit: false });
+});
+
 test("dispose：待写快照立即落盘", async () => {
   const { io, store } = memoryIO();
   const { app, press, flush } = createTestApp({

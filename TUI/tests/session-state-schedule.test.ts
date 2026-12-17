@@ -22,7 +22,7 @@ import {
   SESSION_STATE_SAVE_MS,
   type SessionStateIO,
 } from "../src/app/runtime/session-state.ts";
-import { initialState } from "../src/app/state.ts";
+import { initialState, reduceState } from "../src/app/state.ts";
 
 function tempRoot(): string {
   return mkdtempSync(join(tmpdir(), "tui-state-"));
@@ -71,7 +71,7 @@ test("恢复计划：不可识别主题丢弃，其余字段照常", () => {
   );
 });
 
-test("snapshotOfState：只收四项本地开关，不含宿主可见状态", () => {
+test("snapshotOfState：无模型/模式时只收四项本地开关", () => {
   const state = {
     ...initialState("light"),
     statusColumnVisible: false,
@@ -83,6 +83,58 @@ test("snapshotOfState：只收四项本地开关，不含宿主可见状态", ()
     statusColumn: false,
     lowerPanes: state.lowerPanesVisible,
     symbolUnify: false,
+  });
+});
+
+test("snapshotOfState：当前会话有模型/模式/策略时一并收作日志缺失兜底", () => {
+  let state = reduceState(initialState("dark"), {
+    type: "session-switch",
+    id: "session-1",
+    title: "t",
+  });
+  state = reduceState(state, {
+    type: "model-selection",
+    sessionId: "session-1",
+    provider: "p",
+    model: "m",
+    reasoningEffort: "high",
+  });
+  state = reduceState(state, {
+    type: "mode",
+    sessionId: "session-1",
+    kind: "plan",
+    value: "on",
+  });
+  state = reduceState(state, {
+    type: "mode",
+    sessionId: "session-1",
+    kind: "sandbox",
+    value: "workspace-write",
+  });
+  state = reduceState(state, {
+    type: "mode",
+    sessionId: "session-1",
+    kind: "permission",
+    value: "auto",
+  });
+  state = reduceState(state, {
+    type: "approval-policy",
+    sessionId: "session-1",
+    policy: "never",
+  });
+  assert.deepEqual(snapshotOfState(state), {
+    version: 1,
+    model: { provider: "p", model: "m", reasoningEffort: "high" },
+    theme: "dark",
+    statusColumn: true,
+    lowerPanes: state.lowerPanesVisible,
+    symbolUnify: state.symbolUnify,
+    modes: {
+      plan: "on",
+      sandbox: "workspace-write",
+      permission: "auto",
+      policy: "never",
+    },
   });
 });
 

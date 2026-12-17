@@ -237,7 +237,7 @@ export const EXIT_CONFIRM_WINDOW_MS = CTRL_C_DOUBLE_MS;
 
 /**
  * 落快照的四项本地开关是否变化（主题 / 状态列显隐 / 下半区显隐 / 符号统一）。
- * 只有这四项随会话持久化——其余状态属宿主日志或进程本地，不进 `tui-state.json`。
+ * 这四项只在 TUI 侧存在；模型 / 模式 / 策略另由 `sessionFactsChanged` 判。
  */
 function localSwitchesChanged(prev: AppState, next: AppState): boolean {
   return (
@@ -245,6 +245,21 @@ function localSwitchesChanged(prev: AppState, next: AppState): boolean {
     prev.statusColumnVisible !== next.statusColumnVisible ||
     prev.lowerPanesVisible !== next.lowerPanesVisible ||
     prev.symbolUnify !== next.symbolUnify
+  );
+}
+
+/**
+ * 落快照的当前会话事实是否变化（模型 / 模式 / 策略）。
+ * 三项在宿主日志缺失时作兜底；旧代在 `model-selection` / `mode` / `approval-policy`
+ * 事件时调度落盘（`wiring.ts:700-706`），新代统一按状态变化判定。
+ */
+function sessionFactsChanged(prev: AppState, next: AppState): boolean {
+  const sid = next.activeSessionId;
+  if (sid === null || sid === "") return false;
+  return (
+    prev.modelBySession[sid] !== next.modelBySession[sid] ||
+    prev.modeBySession[sid] !== next.modeBySession[sid] ||
+    prev.policyBySession[sid] !== next.policyBySession[sid]
   );
 }
 
@@ -831,7 +846,10 @@ export class App {
       if (this.#autoCleanEmpty && prev.activeSessionId !== null) {
         this.#cleanAfterSwitch();
       }
-    } else if (!this.#restoring && localSwitchesChanged(prev, next)) {
+    } else if (
+      !this.#restoring &&
+      (localSwitchesChanged(prev, next) || sessionFactsChanged(prev, next))
+    ) {
       this.#sessionState.schedule(next.activeSessionId, next);
     }
     // 需交互面板关闭（提交 / 取消 / 超时）→ 停止催促响铃；统一在此判定覆盖按键与事件路径

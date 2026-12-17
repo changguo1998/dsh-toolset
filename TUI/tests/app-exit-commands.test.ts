@@ -41,6 +41,8 @@ test("/restart 未声明交接文件时只提示、不退出", async () => {
   await flush();
   assert.deepEqual(exits, [], "无启动器时不退出");
   assert.match(contentText(), /重启不可用/u);
+  assert.match(contentText(), /DSH_TUI_RESTART_FILE/u, "提示含新主名");
+  assert.match(contentText(), /DSH_RESTART_FILE/u, "提示含旧兼容名");
 });
 
 test("/restart 声明交接文件（旧名 DSH_RESTART_FILE）时写入会话 id（0600）", async () => {

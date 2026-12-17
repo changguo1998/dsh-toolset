@@ -1,11 +1,12 @@
 // TUI/src/app/runtime/session-state.ts — 会话状态快照的读写口径与落盘调度（`tui-state.json`）
 //
 // 快照本体（结构 / 路径 / 损坏丢弃）在 `adapter/session-ui-state.ts`；本文件只做两件事：
-//   1. `snapshotOfState`：把当前 `AppState` 里**TUI 本地**的几项开关折成快照载荷；
+//   1. `snapshotOfState`：把当前 `AppState` 里 TUI 本地开关（主题/状态列/下半区/符号统一）
+//      与当前会话的模型 / 模式 / 策略兜底折成快照载荷；
 //   2. `createSessionStateSaver`：400ms 合并多次变更（旧代 `SESSION_STATE_SAVE_MS` 同口径），
 //      切换会话与 dispose 前 `flush()` 立即落盘。
-// 落盘写的是「标记时的活跃会话」；只写本地开关，宿主自己掌握的状态（模型、plan/sandbox 等）
-// 不进快照——那些由宿主会话日志回放，TUI 不重复记录。
+// 落盘写的是「标记时的活跃会话」；App 在本地开关变化或当前会话模型 / 模式 / 策略变化时
+// 标记落盘（前者是 TUI 独有状态，后者作宿主日志缺失时的兜底，不替代宿主日志）。
 
 import type { SessionUiState } from "../adapter/session-ui-state.ts";
 import type { ThemeId } from "../../renderer/theme.ts";
