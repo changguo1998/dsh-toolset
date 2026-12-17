@@ -28,24 +28,31 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 
 ## 2. 事件接入
 
-- 直接订阅宿主事件（不经 `c-cascade`）：`session/event` 内的 turn、step、tool、assistant、user、title、goal、todo、sandbox、approval-policy、model-selection、agent-preset、compaction 等；另有 `agent/assistant-stream`、`agent/status`、`subagent/start`、`subagent/end`（即时刷新 Agents 块）、`goal/activation-changed`、`approval/request`、`user-questions/request`。
-- `session/event` 按 `seq` 守卫：`seq <= lastSeq` 丢弃、非当前活跃会话丢弃、间隙接受不补缺。
-- 审批面板以 `cBoundary` 观察者身份注册在 `approval` 时机，**只缓存历史上下文**；面板数据另从 `approval/request` 取；`cBoundary` 缺失时面板照常，只是少了历史上下文。
-- 正文块身份目前按「固定 index + 工具调用后 +1」派生，未采用宿主 `chunk.index`，故同 step 内「正文 → 工具 → 正文」的第二段正文另起块。
+- 直接订阅宿主事件（不经 `c-cascade`）：`session/event` 内的 turn、step、tool、assistant（`assistant/attempt` 结算与 `assistant/message` 最终化 / `finalize`）、user、title、goal、todo、plan / sandbox / permission、approval-policy、model-selection、agent-preset、compaction（`compaction/summary` 与 `compaction/prune`）等；另有 `agent/assistant-stream`、`agent/status`、`subagent/start`、`subagent/end`（即时刷新 Agents 块）、`goal/activation-changed`、`approval/request`、`user-questions/request`。
+- `session/event` 按 `seq` 守卫：`seq <= lastSeq` 丢弃、非当前活跃会话丢弃、间隙接受不补缺；交付与压缩剪枝遮蔽（`compaction-prune.seqs`）都按 `seq` 关联。全部归一出站事件带 `seq` 元数据。
+- 审批面板以 `cBoundary` 观察者身份注册在 `approval` 时机，**只缓存历史上下文**；面板数据另从 `approval/request` 取，`tool/call` 参数按 `callId` 进 `approval-tool-calls` 缓存供明细回查（上限 64 条）；`cBoundary` 缺失时面板照常，只是少了历史上下文；`approval-closed` 带 id 只关对应面板，面板内任意操作即停超时并隐藏倒计时。
+- 正文块身份按 `(sessionId, turn, step, blockIndex)` 派生：流式块按块累计文本，`assistant/attempt` 到达时按块去重（同文不重复落）；同 step 内「正文 → 工具 → 正文」的第二段正文另起块。
+- 其他注入与事件：`notice` 形态 / `agent/inbox/spliced` 去重、`inbox-claim` 认领排队块、`feedback` / `schedule` / `tool-ptc-dispatch*` / `workflow` / `command` 配对 / `hook` 结果（含 exitCode）/ `code-dispatch` / `rule-injection`；`c-push` 与 `c-memory` 来源纳入注入白名单；`surfaceOp` 事件跳过；`jobs-changed` 另经 `jobs.events` 订阅即时刷新。
 - 状态行性能读数（TTFB / 解码速率）在 `adapter/host-events.ts` 采集：`step/start` 记起点、流帧首块与 `tool/call` / `tool/result` 内容累计估算 token、`assistant/message` 收尾归零，经 `performance` 归一事件送状态层；纯计算在 `adapter/perf.ts`，口径见 `TUI/README.md`。
+- 交付入口做两项文本保护：跨来源整段纯空白分片丢弃（同来源内部空白保留）；非打印控制字符剔除并计数，turn 结束告警一次后清零。启动重放期间到达的交付先挂起，重放落定后补发。
 
 ## 3. 状态与绘制
 
-- `AppState` 是**显示状态**（缓冲行、光标、滚动、焦点、面板、状态行取值），用完即弃、不落盘；宿主日志与持久化是另一层，两者不混。
-- 绘制节律：`paint()` 标脏 + 同一 tick 合帧（microtask 冲刷），另有跨回合帧率上限；事件 burst 不逐事件重绘。
+- `AppState` 是**显示状态**（缓冲行、光标、滚动、焦点、面板、状态行取值），用完即弃、不落盘；宿主日志与持久化是另一层，两者不混。会话级本地事实（主题、状态列 / 下半区显隐、符号统一）与模型 / 模式 / 策略快照另落 `<会话目录>/tui-state.json`（`adapter/session-ui-state.ts`，400ms 合并写）。
+- 绘制节律：`paint()` 标脏 + 同一 tick 合帧（microtask 冲刷），另有跨帧帧率上限（真机缺省 100ms ≈ 10Hz，`0` 为不限）；事件 burst 不逐事件重绘。
 - 滚动位置用「段键 + 段内行」表达，段键失效回落「距底偏移」，故底部新增、窗口 resize、向上扩窗都不移动锚定内容。
+- 状态列随状态行 1 秒节拍首拍即探（`runtime/status-column.ts`）：值变化才落状态；隐藏时只刷标题栏靶子 / flow-track；状态行节拍器同样首拍立即执行。
+- 声音提醒（`runtime/lifecycle.ts` 的 `createBell`）：`notify.enabled` 缺省开启；任务结束一声；审批 / 问答弹出即一声，超过 `notify.idleThresholdMs`（缺省 8s）后每秒催，任意按键即停。
+- 配置热更新：`internal/update` 钩子由 `config-hot-update.ts` 分类，`theme` 就地切换，其余键只提示重启、不重建 fiber。
 
 ## 4. 命令面
 
-- 36 条本地界面命令（含 `cls` / `exit` / `thinking` / `usage` / `context` 五个别名）的目录在 `src/app/commands.ts`、分派在 `runtime/local-commands.ts`；命令目录是 `/help` 与补全的单一来源，**不登记**进 `cCommand`（2026-12-12 裁定，宿主命令表只读）。
-- slash 行三段路由：本地目录 → 宿主命令表 → **fail-close**（未知命令只给提示，绝不把 slash 行当用户消息发给模型）。
+- 40 条本地界面命令（含 `cls` / `exit` / `thinking` / `usage` / `context` / `clean` 六个别名）的目录在 `src/app/commands.ts`、分派在 `runtime/local-commands.ts`，动作在 `controller/command-actions.ts` 与 `controller/panels.ts`；命令目录是 `/help` 与补全的单一来源，**不登记**进 `cCommand`（2026-12-12 裁定，宿主命令表只读）。`/help` 的键位段与 `runtime/keys.ts` 实际绑定同源，命令段合并本地目录、`cCommand` 与宿主 `commands.list` 三源。
+- slash 行三段路由：本地目录 → 宿主命令表 → **fail-close**（未知命令只给提示，绝不把 slash 行当用户消息发给模型）；`/memory <子命令>`、`/permission <预设>` 等显式转交宿主命令。
 - 本地命令与宿主同名时保留宿主命令（`c-command` 侧告警 `host-name-conflict`）。
 - 补全候选来自命令目录：`cCommand.completions()` 投影（本仓插件登记）与宿主 `commands.list(undefined)` 全局视图（宿主原生命令 `/compact` / `/feedback` / `/goal`，不经 `cCommand`）按序合并，同名只留先到者；本地界面命令在两侧都优先；`@` 文件提及走宿主 `fileReferences`（60ms 去抖 + 在途取消），服务缺失即整特性关闭。
+- 配置命令：`/settings` 只读 `settings.describe()`（secret 脱敏）；`/config` 解析 `/config [list|show <id>|set <id> <key>=<value>|unset <id> <key>]`，经 `configEditor.edit` 写 profile patch，写入前按 `CONFIG_KEY_TYPES` 校验已知键（宿主无运行时 schema 的键由 TUI 侧兜底），失败 / 无服务只提示。
+- `/fork` 走宿主 `sessions.fork` 并以中文映射错误码；`/clean` 与 `/cleanquit` 等价，仅打开退出确认面板；`/symbol-unify` 保留开关 / 标题图标 / 快照，当前仓未承接 `symbol-normalizer` 时开启会提示输出原文透传。
 
 ### 4.1 模型面工具 `c_log`
 
@@ -55,22 +62,28 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 
 ## 5. 会话恢复与本地能力
 
-- 启动恢复：`--resume <id>` / `-c` 经 `agents.resume({ resumeSessionId })`；恢复后由 `runtime/session-replay.ts` 逐条重放历史（读口链：live 内存事件 → `readSurface` → `readSession`），`thinking` 不还原、纯空白丢弃。
+- 启动恢复：`--resume <id>` / `-c` 经 `agents.resume({ resumeSessionId })`；恢复后由 `runtime/session-replay.ts` 逐条重放历史（读口链：live 内存事件 → `readSurface` → `readSession`），`thinking` 不还原、纯空白丢弃、`withTurnBoundaries` 补回合边界（live 事件为空时回落持久化读取）。
+- 恢复回填链（`controller/restore.ts`）：模型按「日志 `model/selection` → 快照 model → 最近 `request/header` → 宿主实时默认」；模式按「日志末条 → 快照 → 宿主 `permissionPresets` 默认」（plan 为布尔，缺省 off）；策略按「日志 → 快照 → 宿主默认」。快照由 `runtime/session-state.ts` 在状态变化时写 `model` / `modes` / `policy`。
 - 启动模型参数：`--provider` / `--model` / `--effort` 经 `runtime/lifecycle.ts` 的 `parseStartupArgs` 解析（两种写法、空值忽略、未知参数忽略）；`runtime/startup-model.ts` 的 `planStartupRoute` 并入初始路由（命令行 > 宿主 `agentDefaultModel`，`--model` 拆 provider / model / effort 三段），`main.ts` 在会话句柄就绪后同步 `planStartupSelection` + `Agent.model.select`（首请求即生效；恢复会话缺字段按记录选择补齐），`app.start()` 后由 `App.applyStartupModel`（`controller/command-actions.ts`）按模型目录校验、effort 未命中回退最低等级并回显状态行与 notice；组合不存在只告警并保留命令行路由。
 - 显示开关（主题、状态列显隐、下半区、符号统一）落 `<会话目录>/tui-state.json`，400ms 合并写，切换会话与 `dispose` 前 flush。
-- `>` 走 `steer`、`<` 走 `followup` 排队、`!` 打断并发送、`$` 本地 shell：`sh -c` 非交互、30 秒超时、单流 2 万字符截断、`guard.inspectCommand` 复查 fail-open；命令与输出写会话目录 `shell.log`（1 MiB 轮转为 `.1`），notice 给路径与行区间，模型经 `c_log` 工具按来源读取。
+- 退出链（`controller/lifecycle.ts` + `adapter/exit-guards.ts`）：`/quit` 与退出确认面板的「退出 dsh」走 `finishExit`（退出阶段清理空会话并上屏、5 秒超时保护、释放句柄与渲染器后 `exit(0)`）；「清理并退出」在句柄释放后、渲染器关闭前删本会话目录；`/restart` 写交接文件（`DSH_TUI_RESTART_FILE` 优先，兼容 `DSH_RESTART_FILE`）后以退出码 75 退出、跳过清理；无启动器声明交接文件时 `/restart` 只提示「重启不可用」不退出。初始句柄由 App 托管释放，`process.once("exit")` 仅作兜底并随卸载移除。
+- `>` 走 `steer`、`<` 走 `followup` 排队、`!` 先把排队内容按序并入再打断并发送、`$` 本地 shell：`sh -c` 非交互、30 秒超时、单流 2 万字符截断、`guard.inspectCommand` 复查 fail-open；提交即回显 `$ <命令>`，`dispose` 后迟到回执丢弃；命令与输出写会话目录 `shell.log`（1 MiB 轮转为 `.1`），notice 给路径与行区间，模型经 `c_log` 工具按来源读取。
+- `/init` 按当前会话 cwd 判 `AGENTS.md` 是否存在，直接发送初始化指令并回显 `/init`；`/provider <名>` 与 `/effort <等级>` 按目录校验后只改对应字段。
 
 ## 6. 装配与降级
 
-- 入口 `inject = ["agents", "cmdlineArgs", "sessionTitle", "llm"]`；`agents.create` 与 `agents.resume` 前用 `withAgentFactory` 有界等宿主 `dsh-agent-loop` 注册工厂（仅对 `no agent factory` 重试 50ms × 至 3000ms）。
+- 入口 `inject = ["agents", "cmdlineArgs", "sessionTitle", "llm"]`；`agents.create` 与 `agents.resume` 前用 `withAgentFactory` 有界等宿主 `dsh-agent-loop` 注册工厂（仅对 `no agent factory` 重试 50ms × 至 3000ms）；`-c` 取最近会话先等 `sessionQuery` / `cPath` 并发装载（3 秒），再按同目录 + 持久化 + 非活跃 + 编辑时间取最新。
+- 配置来源：**profile patch > 包内 `tui.config.json` > 内置默认**；`main.ts` 归一 `messageGutter` / 顶层 `theme` / 审批超时（`approval.timeoutMs` > `approvalTimeoutMs` > 60s）/ `frameIntervalMs`（缺省 100）/ `notify` / `session.autoCleanEmpty`（缺省 true），并向 App 注入 `cwd`、`initialHandle`、`jobs` 订阅、`settings` / `configEditor` / `symbolNormalizer` 等服务惰读。`internal/update` 钩子一律否决重建，可热应用键（`theme`）就地生效，其余键提示需重启。
 - bundle 声明（`TUI/cordis.patch.yml`）：插入本包条目与宿主 `tool-ask-user`（`@deepseek-ai/dsh-tool-ask-user`，提供模型侧 `ask_user_question`；宿主 `user-questions` 服务由 `dsh-base` 挂载，面板与应答链见第 2 节与 README「面板」）；停用 `dsh-base` 的 `session-title-llm`，由本包 `tui-title-cutoff` 独占会话标题 provider。
 - 装配失败直写 stderr：宿主 boot 期会把 `ctx.logger` 的 warn 收进 `startupLogs`，成功启动时不输出，只写 logger 等于故障不可见。
 - 所有宿主面一律 `ctx.get`（严格模式下读未 `inject` 的属性会抛错），缺面时降级告警一次。
 
 ## 7. 已知边界
 
-1. 控制器 `src/app/index.ts` 约 1786 行：面板层、生命周期与退出链、会话恢复、会话切换与新建、命令动作组五块已搬出到 `controller/` 下五个模块；剩下的装配面（起停、按键与提交入口、`#runHostCommand`、各 deps 构造器等）仍在 `index.ts`。
+1. 控制器 `src/app/index.ts` 约 2050 行：面板层、生命周期与退出链、会话恢复、会话切换与新建、命令动作组五块已搬出到 `controller/` 下五个模块；剩下的装配面（起停、按键与提交入口、`#runHostCommand`、各 deps 构造器等）仍在 `index.ts`。
 2. 旧代适配层已于 2026-12-13 删除（`dsh.ts` 旧工厂与 10 个分面文件、4 份旧用例；`adapter/types.ts` 保留为纯类型桶）；`adapter/session-ui-state.ts` 是活代码，读写 `tui-state.json`。
 3. 状态列接 Goal、Todo、Jobs、Agents、Task 五块与 Memory 块（C 级保持项）；Pin、Daemon、Group 三块因新代无对应服务面整块省略。Todo 与 Task 同取 `cFlow.status({ sessionId })`：Todo 列「当前节点 + 同父兄弟」，Task 列「根 → 当前节点」路径。
 4. `c_log` 的两个来源按需读取：shell 依赖会话目录已落盘（会话尚未持久化时回明确失败），notice 依赖宿主读取面可用（缺失时回明确失败）。
-5. 词条与取舍的由来见 `docs/archived/2026-12-07-new-gen-batch7.md`（批次 7 追踪文档）。
+5. `localLog` 段与旧 `config.provider` / `config.model` / `config.reasoningEffort` 回落不承接（`shell.log` + `c_log` 与宿主 `agentDefaultModel` 基线替代）；`config-edit.ts` 的旧键类型表仅用于 `/config` 编辑校验，运行期不消费。
+6. `symbol-normalizer` 规则包未承接：`/symbol-unify` 只记录偏好并显示标题图标，开启时提示输出原文透传；审批倒计时沿用状态行 1s 节拍，不另设定时器。
+7. 词条与取舍的由来见 `docs/archived/2026-12-07-new-gen-batch7.md`（批次 7 追踪文档）与 `docs/archived/2026-12-16-tui-parity-repair.md`。

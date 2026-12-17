@@ -82,7 +82,6 @@ function closeOtherPanels(host: ListPanelHost): void {
   if (state.history !== null) host.dispatch({ type: "history-close" });
   if (state.picker !== null) host.dispatch({ type: "picker-close" });
   if (state.statusPanel !== null) host.dispatch({ type: "status-panel-close" });
-  if (state.jobsPanel !== null) host.dispatch({ type: "jobs-panel-close" });
 }
 
 /** 面板内容保鲜间隔（ms；旧代 `/agents` 2 秒重拉同口径）。 */
@@ -196,6 +195,8 @@ export function enterListPanel(host: ListPanelHost): void {
   const row = panel.rows[panel.index];
   if (row === undefined) return;
   if (row.blockedReason !== undefined) {
+    // 先关面板再提示，否则提示被面板遮住（旧代同口径）
+    host.dispatch({ type: "command-panel-close" });
     host.notice(row.blockedReason, "warn");
     return;
   }

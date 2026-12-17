@@ -13,18 +13,49 @@ import type { NoticeLine } from "../state.ts";
 /** `/help` 输出的一行（`NoticeLine` 结构：可带悬挂缩进与紧凑豁免）。 */
 export type HelpLine = NoticeLine;
 
-/** 键位表（顺序固定：编辑 → 提交 → 滚动 → 视图 → 补全 → 退出）。 */
+/** 键位表（顺序固定：滚动 → 编辑 → 提交与模式 → 历史 / 清空 → 视图与焦点 → 退出）。
+ *  逐项与 `runtime/keys.ts` 实际绑定对齐（含面板焦点语义与 Ctrl 键组合）。 */
 const HELP_KEY_ROWS: readonly { cmd: string; desc: string }[] = [
-  { cmd: "Enter", desc: "提交输入（slash 行按命令面路由，不发模型）" },
+  {
+    cmd: "↑/↓",
+    desc: "补全候选间移动；无焦点时输入区按行移光标；有焦点时滚动对应面板一行",
+  },
+  { cmd: "C-↑/↓", desc: "半屏滚动（回合区 / 会话区）" },
+  {
+    cmd: "PgUp/PgDn",
+    desc: "面板整页滚动；有焦点时会话区跳上 / 下一条用户输入；无焦点时输入行首 / 行尾",
+  },
+  {
+    cmd: "Home/End",
+    desc: "有焦点时翻到最旧已加载内容 / 回到最新；无焦点时输入行首 / 行尾",
+  },
   { cmd: "←/→", desc: "输入区光标移动" },
-  { cmd: "Home/End", desc: "光标跳到当前行首 / 行尾" },
-  { cmd: "Backspace", desc: "删除光标前字符；Delete 删除光标后字符" },
-  { cmd: "↑/↓", desc: "回合区滚动一行；补全候选打开时在候选间移动" },
-  { cmd: "PgUp/PgDn", desc: "会话区翻半屏" },
-  { cmd: "Tab", desc: "接受补全候选（命令名 / `@` 文件提及）" },
-  { cmd: "Esc", desc: "收起补全候选；否则清空输入区" },
+  {
+    cmd: "Backspace",
+    desc: "删除光标前字符（Delete 删光标后字符）；光标在开头时回退输入模式到 `>`",
+  },
+  {
+    cmd: "Enter",
+    desc: "按输入模式提交（`>` 发送 / `<` 排队等下一回合 / `!` 打断并发送 / `/` 命令 / `$` 本地 shell）",
+  },
+  {
+    cmd: "$ / < / ! /",
+    desc: "光标在输入开头时按之切换输入模式（`/` 同时是斜杠命令前缀；Backspace 回退 `>`）",
+  },
+  { cmd: "C-p/n", desc: "输入历史回溯（上一条 / 下一条；面板焦点下不接管）" },
+  { cmd: "C-j", desc: "输入区插入换行（Enter 仍为提交）" },
   { cmd: "C-l", desc: "强制整帧重绘" },
-  { cmd: "C-c", desc: "连按两次退出（1.5 秒内）" },
+  {
+    cmd: "C-e/t/s",
+    desc: "聚焦会话区 / 回合区 / 状态列（状态列再按收起；Esc 空输入退出焦点）",
+  },
+  { cmd: "Tab", desc: "接受补全候选（命令名 / `@` 文件提及）" },
+  {
+    cmd: "Esc",
+    desc: "关闭面板 / 收起补全候选；空输入且有焦点时退出焦点（不打断运行、不丢正文）",
+  },
+  { cmd: "C-c", desc: "连按两次打开退出确认面板（750ms 内）；单次只提示" },
+  { cmd: "C-d", desc: "请求退出（仅空闲且输入区为空时）" },
 ];
 
 /** 命令段一行：`/name` + 说明（说明里已含用法时不再重复）。 */
@@ -60,6 +91,7 @@ export function buildHelpLines(
   return [
     { text: "按键：", noCompact: true },
     ...helpTableLines(HELP_KEY_ROWS),
+    { text: "面板内按键见提示行区（随面板切换）。", noCompact: true },
     { text: "本地命令、插件命令与宿主命令：", noCompact: true },
     ...helpTableLines(helpCommandRows(hostCommands)),
     {

@@ -49,7 +49,25 @@ import {
   acceptCompletion,
   moveCompletionFocus,
 } from "../runtime/completion.ts";
+import {
+  CONFIG_USAGE,
+  ConfigValueError,
+  configsEqual,
+  deleteConfigPath,
+  formatConfigDetail,
+  formatConfigEntries,
+  formatConfigValue,
+  parseConfigCommand,
+  setConfigPath,
+  validateConfigSetValue,
+} from "../config-edit.ts";
+import {
+  configEntries,
+  editConfigEntry,
+  readSettings,
+} from "../adapter/host-config.ts";
 import { permissionStatusPanel } from "../runtime/status-panel.ts";
+import { resolveShellCwd } from "../runtime/local-shell.ts";
 import type { SubmitChannel } from "../adapter/host-session.ts";
 import type { NoticeTone } from "../adapter/types.ts";
 import type { AppState, StateAction } from "../state.ts";
@@ -70,6 +88,10 @@ export interface CommandServices {
   readonly sessionTitle?: (() => unknown) | undefined;
   /** 宿主命令表 `commands` 惰读（slash 行派发出口）。 */
   readonly commands?: (() => unknown) | undefined;
+  /** 宿主 settings 服务惰读（/settings 只读展示）。 */
+  readonly settings?: (() => unknown) | undefined;
+  /** 宿主 config-editor 服务惰读（/config 条目配置编辑）。 */
+  readonly configEditor?: (() => unknown) | undefined;
 }
 
 /** 控制器交给命令动作层的结构面（只暴露动作实际用到的成员）。 */
@@ -87,6 +109,10 @@ export interface CommandDeps {
   refresh(): void;
   /** 提交当前输入（`/init` 把初始化指令当一轮消息发出）。 */
   submit(): SubmitChannel;
+  /** 直接发送用户文本（不污染输入历史；`echoText` 用于 `/init` 回显命令名）。 */
+  sendUserText?(text: string, echoText?: string): void;
+  /** 会话/命令工作目录（缺省 `process.cwd()`；`/init` 判 AGENTS.md 用）。 */
+  cwd?(): string | undefined;
   /** 渲染器当前尺寸（补全可视范围按它算）。 */
   size(): Size;
   /** 渲染器换调色板（其内部使 delta 帧缓存失效）。 */
@@ -104,6 +130,10 @@ export interface CommandActions {
   sendInitPrompt(): void;
   reprobeCharWidth(): void;
   selectModelSpec(spec: string): void;
+  /** `/provider <name>`：只改 provider，保留当前 model / effort；组合或等级不存在 → 告警不操作 */
+  selectProvider(provider: string): void;
+  /** `/effort <level>`（含 `/thinking`）：只改思考等级；未命中 → 告警不操作 */
+  selectEffort(level: string): void;
   /** 启动参数模型落地（`--provider` / `--model` / `--effort` 的目录校验与归一）。 */
   applyStartupModel(args: StartupModelApplyArgs): Promise<void>;
   renameSession(title: string): Promise<void>;
@@ -114,6 +144,10 @@ export interface CommandActions {
   runHostCommand(
     line: string,
   ): Promise<HostCommandResult | undefined> | undefined;
+  /** `/settings`：只读展示全部设置（secret 脱敏）；服务缺失/读取失败只告警。 */
+  runSettings(): void;
+  /** `/config`：条目配置 list/show/set/unset（写经 configEditor.edit）。 */
+  runConfig(line: string): void;
   applyTheme(id: ThemeId): void;
   clearTranscript(): void;
   acceptCompletion(): void;
@@ -142,13 +176,22 @@ export function createCommandActions(deps: CommandDeps): CommandActions {
     deps.notice("已复制最后一条回复到剪贴板", "success");
   }
 
-  /** `/init`：当前目录已有 AGENTS.md → 提示跳过；否则把初始化指令作为一轮消息发出 */
+  /** `/init`：当前目录已有 AGENTS.md → 提示跳过；否则把初始化指令作为一轮消息直接发出，
+   *  本地回显 `/init`（不写输入区、不污染输入历史；目录按状态行 cwd（`~` 展开）回落配置 cwd）。 */
   function sendInitPrompt(): void {
-    if (existsSync(join(process.cwd(), "AGENTS.md"))) {
-      deps.notice("当前目录已有 AGENTS.md，跳过初始化指令", "info");
+    const dir =
+      resolveShellCwd(deps.getState().systemStatus.cwd) ??
+      deps.cwd?.() ??
+      process.cwd();
+    if (existsSync(join(dir, "AGENTS.md"))) {
+      deps.notice("AGENTS.md 已存在，跳过初始化", "info");
       return;
     }
-    // 先回落 steer 模式：调用点在 slash 派发中，模式仍是 slash 会被当成未知命令
+    if (deps.sendUserText !== undefined) {
+      deps.sendUserText(INIT_PROMPT, "/init");
+      return;
+    }
+    // 兜底（测试替身未注入 sendUserText 时）：仍走提交路径，但直接提交发送文本
     deps.dispatch({ type: "input-mode", mode: "steer" });
     deps.dispatch({
       type: "input",
@@ -215,6 +258,126 @@ export function createCommandActions(deps: CommandDeps): CommandActions {
         }
       },
       () => deps.notice("模型目录不可用，无法直切", "warn"),
+    );
+  }
+
+  /** `/provider <name>`：只改 provider，保留当前 model 与 effort（旧代 handleProviderSwitch 同口径）；
+   *  目标组合不存在 / 当前思考等级在目标 provider 不可用 → 告警并保持原选择。 */
+  function selectProvider(provider: string): void {
+    void readModelCatalog({
+      llm: deps.services.llm?.(),
+      defaultModel: deps.services.agentDefaultModel?.(),
+      agent: deps.services.agent(),
+    }).then(
+      async (catalog) => {
+        const cur = catalog.current;
+        if (cur?.provider === undefined || cur.model === undefined) {
+          deps.notice("no current model; use /model first", "warn");
+          return;
+        }
+        const apply = (selection: {
+          provider: string;
+          model: string;
+          reasoningEffort?: string;
+        }): void => {
+          try {
+            selectAgentModel(deps.services.agent(), selection);
+            deps.notice(`已切换模型：${modelLabel(selection)}`, "success");
+          } catch (error) {
+            deps.notice(
+              error instanceof Error ? error.message : String(error),
+              "warn",
+            );
+          }
+        };
+        if (provider === cur.provider) {
+          apply({
+            provider: cur.provider,
+            model: cur.model,
+            ...(cur.reasoningEffort === undefined
+              ? {}
+              : { reasoningEffort: cur.reasoningEffort }),
+          });
+          return;
+        }
+        const error = modelRouteError(catalog, provider, cur.model);
+        if (error !== undefined) {
+          deps.notice(error, "warn");
+          return;
+        }
+        if (cur.reasoningEffort !== undefined) {
+          const reasoning = await readModelReasoning(
+            deps.services.llm?.(),
+            provider,
+            cur.model,
+          );
+          const hit = matchEffort(reasoning?.efforts, cur.reasoningEffort);
+          if (hit === undefined) {
+            deps.notice(
+              `effort "${cur.reasoningEffort}" not available for ${provider}/${cur.model}`,
+              "warn",
+            );
+            return;
+          }
+          apply({ provider, model: cur.model, reasoningEffort: hit });
+          return;
+        }
+        apply({ provider, model: cur.model });
+      },
+      () => deps.notice("模型目录不可用，无法切换 provider", "warn"),
+    );
+  }
+
+  /** `/effort <level>`（含 `/thinking`）：只改思考等级（旧代 handleEffortSwitch 同口径）；
+   *  未命中当前模型可选等级（含当前等级）→ 告警并保持原选择。 */
+  function selectEffort(level: string): void {
+    void readModelCatalog({
+      llm: deps.services.llm?.(),
+      defaultModel: deps.services.agentDefaultModel?.(),
+      agent: deps.services.agent(),
+    }).then(
+      async (catalog) => {
+        const cur = catalog.current;
+        if (cur?.provider === undefined || cur.model === undefined) {
+          deps.notice("no current model; use /model first", "warn");
+          return;
+        }
+        const reasoning = await readModelReasoning(
+          deps.services.llm?.(),
+          cur.provider,
+          cur.model,
+        );
+        let hit = matchEffort(reasoning?.efforts, level);
+        if (
+          hit === undefined &&
+          cur.reasoningEffort !== undefined &&
+          cur.reasoningEffort.toLowerCase() === level.toLowerCase()
+        ) {
+          hit = cur.reasoningEffort;
+        }
+        if (hit === undefined) {
+          deps.notice(
+            `effort "${level}" not available for ${cur.provider}/${cur.model}`,
+            "warn",
+          );
+          return;
+        }
+        const selection = {
+          provider: cur.provider,
+          model: cur.model,
+          reasoningEffort: hit,
+        };
+        try {
+          selectAgentModel(deps.services.agent(), selection);
+          deps.notice(`已切换思考等级：${modelLabel(selection)}`, "success");
+        } catch (error) {
+          deps.notice(
+            error instanceof Error ? error.message : String(error),
+            "warn",
+          );
+        }
+      },
+      () => deps.notice("模型目录不可用，无法切换思考等级", "warn"),
     );
   }
 
@@ -466,17 +629,150 @@ export function createCommandActions(deps: CommandDeps): CommandActions {
     keepalive = undefined;
   }
 
+  /** `/settings`：只读展示全部设置（`settings.describe()` → `ns：value` 多行）；服务缺失/
+   *  读取失败 → warn；本命令不做写回（真实配置 + 乐观锁另立规格）。 */
+  function runSettings(): void {
+    const service = deps.services.settings?.();
+    if (service === undefined) {
+      deps.notice("settings 服务不可用", "warn");
+      return;
+    }
+    void readSettings(service).then(
+      (text) => {
+        if (text === undefined) {
+          deps.notice("settings 服务不可用", "warn");
+          return;
+        }
+        deps.notice(text.trim() !== "" ? text : "（无设置项）", "info");
+      },
+      () => deps.notice("settings 服务不可用", "warn"),
+    );
+  }
+
+  /** `/config`：插件条目配置编辑面（config-editor）。全部写入经 `configEditor.edit()`：
+   *  宿主负责完整候选值校验、原子写 profile patch、与 HMR 串行、更高层覆盖拒绝；宿主校验
+   *  只对有运行时 schema 的插件生效，故 set 在 `change` 回调里先过 TUI 侧值校验。 */
+  function runConfig(line: string): void {
+    const decision = parseConfigCommand(line);
+    if (decision.kind === "usage") {
+      deps.notice(`${decision.reason}\n${CONFIG_USAGE}`, "warn");
+      return;
+    }
+    const service = deps.services.configEditor?.();
+    if (service === undefined) {
+      deps.notice(
+        "config-editor 服务不可用（profile 未挂载该插件），条目配置不可编辑",
+        "warn",
+      );
+      return;
+    }
+    if (decision.kind === "list" || decision.kind === "show") {
+      void configEntries(service).then(
+        (entries) => {
+          if (entries === undefined) {
+            deps.notice(
+              "config-editor 服务不可用（profile 未挂载该插件），条目配置不可编辑",
+              "warn",
+            );
+            return;
+          }
+          if (decision.kind === "list") {
+            deps.notice(formatConfigEntries(entries), "info");
+            return;
+          }
+          const hit = entries.find((entry) => entry.id === decision.id);
+          if (hit === undefined) {
+            deps.notice(
+              `条目 ${decision.id} 不在可编辑集合内（不存在或不是 profile 直属行）`,
+              "warn",
+            );
+            return;
+          }
+          deps.notice(formatConfigDetail(hit), "info");
+        },
+        () => deps.notice("读取条目配置失败（config-editor 抛错）", "warn"),
+      );
+      return;
+    }
+    let changed = true;
+    let collapsesRow = false;
+    void editConfigEntry(service, decision.id, (current, inherited) => {
+      if (decision.kind === "set") {
+        const verdict = validateConfigSetValue(
+          decision.id,
+          decision.path,
+          decision.value,
+          [current, inherited],
+        );
+        if (!verdict.ok) throw new ConfigValueError(verdict.reason);
+        const out = setConfigPath(current, decision.path, decision.value);
+        if (!out.ok) throw new Error(out.reason);
+        collapsesRow = configsEqual(out.config, inherited);
+        return out.config;
+      }
+      const out = deleteConfigPath(current, decision.path);
+      changed = out.changed;
+      collapsesRow = configsEqual(out.config, inherited);
+      return out.config;
+    }).then(
+      () => {
+        const key = decision.path.join(".");
+        if (decision.kind === "set") {
+          const base = `已写入 ${decision.id}: ${key} = ${formatConfigValue(decision.value)}`;
+          deps.notice(
+            collapsesRow
+              ? `${base}（等于 inherited；宿主归一化删掉了本行 override 与其注释，条目仍在）`
+              : base,
+            collapsesRow ? "warn" : "success",
+          );
+          return;
+        }
+        if (!changed) {
+          deps.notice(
+            `键 ${key} 在 ${decision.id} 的本层 override 里不存在，未改动`,
+            "info",
+          );
+          return;
+        }
+        const base = `已删除 ${decision.id}: ${key}（该键回到继承值）`;
+        deps.notice(
+          collapsesRow
+            ? `${base}；本行已无 override，宿主归一化连同注释删掉了该 profile 行（条目仍由 bundle 的 insert 提供，生效值即 inherited）`
+            : base,
+          collapsesRow ? "warn" : "success",
+        );
+      },
+      (err: unknown) => {
+        if (err instanceof ConfigValueError) {
+          deps.notice(
+            `值校验失败：${err.message}；未写入 profile patch`,
+            "error",
+          );
+          return;
+        }
+        deps.notice(
+          `编辑失败：${err instanceof Error ? err.message : String(err)}`,
+          "error",
+        );
+      },
+    );
+  }
+
   return {
     copyLastReply,
     sendInitPrompt,
     reprobeCharWidth,
     selectModelSpec,
+    selectProvider,
+    selectEffort,
     applyStartupModel,
     renameSession,
     openPermissionPanel,
     applyPolicy,
     forwardHostCommand,
     runHostCommand,
+    runSettings,
+    runConfig,
     applyTheme,
     clearTranscript,
     acceptCompletion: accept,

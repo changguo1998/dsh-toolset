@@ -79,7 +79,9 @@ export function reduceGoal(
           [action.sessionId]: {
             provider: action.provider,
             model: action.model,
-            reasoningEffort: action.reasoningEffort,
+            ...(action.reasoningEffort === undefined
+              ? {}
+              : { reasoningEffort: action.reasoningEffort }),
           },
         },
       };

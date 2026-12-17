@@ -101,7 +101,6 @@ export async function openHistoryPanel(host: HistoryPanelHost): Promise<void> {
     host.dispatch({ type: "command-panel-close" });
   if (state.picker !== null) host.dispatch({ type: "picker-close" });
   if (state.statusPanel !== null) host.dispatch({ type: "status-panel-close" });
-  if (state.jobsPanel !== null) host.dispatch({ type: "jobs-panel-close" });
   host.dispatch({ type: "history-open" });
   try {
     const records = await pending;

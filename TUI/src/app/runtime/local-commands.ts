@@ -59,16 +59,28 @@ export interface LocalCommandHost {
   continueLatestSession(): void;
   /** 重命名当前会话标题（/rename；写宿主 sessionTitle，成功由事件刷新标题栏） */
   renameSession(title: string): void;
+  /** 分叉当前会话为新会话（/fork；sessions.fork，成功/失败由 App 写提示） */
+  forkSession(): void;
+  /** 只读展示全部宿主设置（/settings；secret 脱敏） */
+  runSettings(): void;
+  /** 插件条目配置编辑（/config [list|show|set|unset]；经 configEditor.edit 写 profile patch） */
+  runConfig(line: string): void;
   /** 打开共享列表面板（/task /guard /agents /memory /files） */
   openListPanel(command: ListPanelCommand, query: string): void;
   /** 复制最后一条模型回复到剪贴板（/copy；OSC52，无正文时提示） */
   copyLastReply(): void;
   /** 注入 AGENTS.md 初始化指令（/init；已有 AGENTS.md 时提示跳过） */
   sendInitPrompt(): void;
+  /** 当前是否挂载 symbol-normalizer 服务（/symbol-unify 的可用性说明用） */
+  symbolNormalizerAvailable(): boolean;
   /** 重新实测终端字符宽度并落盘（/detect-char-width） */
   reprobeCharWidth(): void;
   /** 带参直切模型（/model、/provider、/effort 的带参形态） */
   selectModelSpec(spec: string): void;
+  /** /provider <name>：只改 provider（保留 model / effort） */
+  selectProvider(provider: string): void;
+  /** /effort <level>：只改思考等级 */
+  selectEffort(level: string): void;
   /** 打开退出确认面板（/cleanquit 与退出键共用） */
   requestExitConfirm(): void;
   /** 直接重启（/restart：写交接文件 + 退出码 75） */
@@ -225,7 +237,11 @@ function runModelCommand(
 ): LocalReceipt {
   const arg = slashCommandArg(line);
   if (arg === "") return runModelPicker(phase, host);
-  host.selectModelSpec(arg);
+  // 各命令带参语义不同（旧代分离实现）：/provider 只换 provider、/effort 只换等级、
+  // /model 解析完整 spec（含可选 provider 段与 effort 后缀）。
+  if (phase === 0) host.selectProvider(arg);
+  else if (phase === 2) host.selectEffort(arg);
+  else host.selectModelSpec(arg);
   return { kind: "success" };
 }
 
@@ -391,14 +407,29 @@ export function runLocalCommand(
       return runStats(host);
     case "rename":
       return runRename(line, host);
+    case "fork":
+      host.forkSession();
+      return { kind: "success" };
+    case "settings":
+      host.runSettings();
+      return { kind: "success" };
+    case "config":
+      host.runConfig(line);
+      return { kind: "success" };
     case "task":
       return runListPanel("task", line, host);
     case "guard":
       return runListPanel("guard", line, host);
     case "agents":
       return runListPanel("agents", line, host);
-    case "memory":
+    case "memory": {
+      // 带参（search/show/delete 等）交宿主 c-memory 命令；无参才开本地列表面板
+      if (slashCommandArg(line) !== "") {
+        host.forwardHostCommand(line);
+        return { kind: "success" };
+      }
       return runListPanel("memory", line, host);
+    }
     case "files":
       return runListPanel("files", line, host);
     case "jobs":
@@ -439,20 +470,31 @@ function runInit(host: LocalCommandHost): LocalReceipt {
   return { kind: "success" };
 }
 
-/** /symbol-unify [on|off]：无参切换 */
+/** /symbol-unify [on|off]：无参切换。
+ *  当前仓库未包含 symbol-normalizer 插件：开关照常记账（标题栏图标 / 会话快照），
+ *  未挂载服务时明确提示「显示原文透传」，不谎称已统一输出。 */
 function runSymbolUnify(line: string, host: LocalCommandHost): LocalReceipt {
   const arg = slashCommandArg(line).toLowerCase();
   const current = host.getState().symbolUnify;
+  const available = host.symbolNormalizerAvailable();
+  const noticeOf = (on: boolean): string =>
+    `符号统一：${on ? "on" : "off"}` +
+    (on && !available ? "（未挂载 symbol-normalizer 服务，输出原文透传）" : "");
   if (arg === "") {
-    host.dispatch({ type: "symbol-unify", on: !current });
-    return { kind: "success", text: `符号统一：${current ? "off" : "on"}` };
+    const on = !current;
+    host.dispatch({ type: "symbol-unify", on });
+    const text = noticeOf(on);
+    host.notice(text, on && !available ? "warn" : "info");
+    return { kind: "success", text };
   }
   if (arg !== "on" && arg !== "off") {
     return { kind: "error", text: "用法：/symbol-unify [on|off]" };
   }
   const on = arg === "on";
   if (on !== current) host.dispatch({ type: "symbol-unify", on });
-  return { kind: "success", text: `符号统一：${arg}` };
+  const text = noticeOf(on);
+  host.notice(text, on && !available ? "warn" : "info");
+  return { kind: "success", text };
 }
 
 /** /detect-char-width：重测已知宽度覆盖码点并整帧重绘，结果由 App 提示 */

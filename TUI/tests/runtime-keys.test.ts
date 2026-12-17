@@ -293,3 +293,87 @@ test("handleKey：审批面板键位（y/n、Enter 按焦点、Esc 取消、←�
   handleKey(key("q"), h.options);
   assert.equal(h.state.approvalHint, "按 1/y 允许 · 2/n 拒绝 · Esc 取消");
 });
+
+test("handleKey：有正文但光标在开头时 Backspace 仍回退模式到 steer", () => {
+  const h = harness();
+  h.state = reduceState(h.state, { type: "input-mode", mode: "slash" });
+  h.state = reduceState(h.state, { type: "input", text: "abc", cursor: 0 });
+  handleKey(key("backspace"), h.options);
+  assert.equal(h.state.inputMode, "steer");
+  assert.equal(h.state.inputText, "abc", "正文不删");
+});
+
+test("handleKey：Esc 空输入且聚焦 → 退出区域焦点（panel=null），不清输入", () => {
+  const focused = harness(
+    reduceState(initialState(), { type: "focus-panel", panel: "activity" }),
+  );
+  handleKey(key("escape"), focused.options);
+  assert.equal(focused.state.focusedPanel, null);
+  assert.equal(focused.state.lowerPanesVisible, true, "只退焦点不收起面板");
+  const typed = harness(
+    reduceState(initialState(), { type: "focus-panel", panel: "history" }),
+  );
+  typed.state = reduceState(typed.state, {
+    type: "input",
+    text: "x",
+    cursor: 1,
+  });
+  handleKey(key("escape"), typed.options);
+  assert.equal(typed.state.focusedPanel, "history", "有输入时不退焦点");
+  assert.equal(typed.state.inputText, "x");
+});
+
+test("handleKey：面板焦点下 Ctrl+P/N 不接管输入历史", () => {
+  const focused = harness(
+    reduceState(initialState(), { type: "focus-panel", panel: "history" }),
+  );
+  handleKey(key("p", { ctrl: true }), focused.options);
+  handleKey(key("n", { ctrl: true }), focused.options);
+  assert.deepEqual(focused.calls, []);
+});
+
+test("审批键位：任意键停止自动超时并隐藏倒计时；↑↓ 用几何上界", () => {
+  const base = reduceState(initialState(), {
+    type: "approval",
+    approval: { id: "a1", prompt: "允许?" },
+    deadline: 1000,
+  });
+  const actions: StateAction[] = [];
+  const stopped: string[] = [];
+  const calls: string[] = [];
+  const holder = { state: base };
+  let scrollMax = 7;
+  const options: Parameters<typeof handleKey>[1] = {
+    getState: () => holder.state,
+    dispatch: (action) => {
+      actions.push(action);
+      holder.state = reduceState(holder.state, action);
+    },
+    submit: () => calls.push("submit"),
+    refresh: () => calls.push("refresh"),
+    scrollDialogue: () => calls.push("dialogue"),
+    scrollActivity: () => calls.push("activity"),
+    pageDialogue: () => calls.push("page-dialogue"),
+    pageActivity: () => calls.push("page-activity"),
+    answerApproval: (allow) => calls.push(`approval:${allow}`),
+    closeApproval: () => calls.push("close"),
+    requestExit: () => calls.push("exit"),
+    stopApprovalTimeout: (id) => stopped.push(id),
+    approvalScrollMax: () => scrollMax,
+  };
+  // 无效键也算「人在场」：停表并隐藏倒计时
+  handleKey(key("x"), options);
+  assert.deepEqual(stopped, ["a1"]);
+  assert.equal(holder.state.approvalDeadline, null, "倒计时隐藏");
+  assert.ok(
+    actions.some((a) => a.type === "approval-hint"),
+    "无效键给提示",
+  );
+  // ↑/↓ 滚动上界取几何计算值
+  scrollMax = 5;
+  handleKey(key("up"), options);
+  const scroll = actions.find((a) => a.type === "approval-scroll");
+  assert.ok(scroll !== undefined && scroll.type === "approval-scroll");
+  assert.equal(scroll.max, 5);
+  assert.equal(scroll.delta, 1);
+});

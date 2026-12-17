@@ -12,6 +12,7 @@ import {
   EXIT_CONFIRM_PANEL_ID,
   EXIT_CONFIRM_RESTART_LABEL,
   CTRL_C_DOUBLE_MS,
+  EXIT_CLEAN_TIMEOUT_MS,
   restartHandoffPath,
   writeRestartHandoff,
 } from "../adapter/exit-guards.ts";
@@ -56,9 +57,11 @@ export interface LifecycleDeps {
   readonly autoCleanEmpty: boolean;
   /** 已进入收尾（退出链中途不再继续）。 */
   disposed(): boolean;
-  /** 释放渲染器与句柄（控制器实现；`exit: true` 时不打印收尾提示）。 */
-  dispose(options?: { exit?: boolean }): void;
+  /** 释放渲染器与句柄（控制器实现；`exit: false` 只恢复终端；`beforeClose` 在句柄释放后、渲染器关闭前）。 */
+  dispose(options?: { exit?: boolean; beforeClose?: () => void }): void;
   exit(code: number): void;
+  /** 退出空会话清理超时上限（ms，缺省 `EXIT_CLEAN_TIMEOUT_MS`）。 */
+  readonly cleanTimeoutMs?: number | undefined;
   /** 最近一次 Ctrl+C 的时刻（ms）。 */
   interruptAt(): number;
   setInterruptAt(value: number): void;
@@ -216,6 +219,13 @@ function collectHostCommands(
   for (const item of listed) pushCandidate(out, seen, item);
 }
 
+/** 空会话清理结果：total = 判据命中的可清理项，removed/failed 为删除结果。 */
+export interface CleanEmptyOutcome {
+  total: number;
+  removed: number;
+  failed: number;
+}
+
 /**
  * 空会话清理（旧代同口径）：判据 `startupCleanableIds`（已持久化 + 非 live + 非当前 +
  * 无用户消息），删除用 `deleteSessionDir`（单段 id + realpath 包含性校验）。
@@ -225,9 +235,10 @@ function collectHostCommands(
 export async function cleanEmptySessions(
   deps: LifecycleDeps,
   phase: "startup" | "switch" | "exit",
-): Promise<void> {
+): Promise<CleanEmptyOutcome> {
+  const empty: CleanEmptyOutcome = { total: 0, removed: 0, failed: 0 };
   const query = asSessionQuery(deps.sessionQuery?.());
-  if (query === undefined) return;
+  if (query === undefined) return empty;
   // 空会话判定要靠适配层探针（`isEmpty` 只有 `listSessionRecords` 会算）：
   // 直接用宿主原始 `listSessions` 会拿不到该字段，清理清单恒为空。
   const store = asSessionStore(deps.sessions?.());
@@ -243,7 +254,7 @@ export async function cleanEmptySessions(
         }),
     });
   } catch {
-    return;
+    return empty;
   }
   const live = new Set<string>();
   const sessions = deps.sessions?.() as
@@ -255,23 +266,51 @@ export async function cleanEmptySessions(
   const ids = startupCleanableIds(
     records as Parameters<typeof startupCleanableIds>[0],
   ).filter((id: string) => id !== activeSessionId && !live.has(id));
-  if (ids.length === 0) return;
+  if (ids.length === 0) return empty;
   if (phase === "exit") {
     // 退出阶段：进度上屏（回合区 notice + 立即一帧），绝不裸写 stderr 到输入区
     deps.notice(`正在清理 ${ids.length} 个空会话…`, "info");
     deps.paint();
   }
+  const t0 = deps.now();
   let removed = 0;
+  let failed = 0;
   for (const id of ids) {
-    if (deleteSessionDir(id).ok) removed += 1;
+    try {
+      if (deleteSessionDir(id).ok) removed += 1;
+      else failed += 1;
+    } catch {
+      failed += 1;
+    }
   }
-  if (removed === 0) return;
+  const elapsed = Math.max(0, deps.now() - t0);
   if (phase === "exit") {
-    deps.notice(`已清理 ${removed} 个空会话`, "success");
+    if (removed === 0) {
+      deps.notice(`清理空会话失败：${failed} 个删除未生效`, "error");
+    } else {
+      deps.notice(
+        `已自动清理 ${removed} 个空会话` +
+          (failed > 0 ? `（${failed} 个失败）` : "") +
+          `（${elapsed}ms）`,
+        failed > 0 ? "warn" : "success",
+      );
+    }
     deps.paint();
-    return;
+    return { total: ids.length, removed, failed };
   }
-  deps.notice(`已自动清理 ${removed} 个空会话`, "success");
+  if (removed === 0) {
+    if (failed > 0) {
+      deps.notice(`自动清理空会话失败：${failed} 个删除未生效`, "warn");
+    }
+    return { total: ids.length, removed, failed };
+  }
+  deps.notice(
+    failed > 0
+      ? `已自动清理 ${removed} 个空会话（${failed} 个失败）`
+      : `已自动清理 ${removed} 个空会话`,
+    failed > 0 ? "warn" : "success",
+  );
+  return { total: ids.length, removed, failed };
 }
 
 /** 审批面板答复：放行 / 拒绝。 */
@@ -371,27 +410,56 @@ export function answerExitConfirm(
 
 /**
  * 退出流程（旧代同口径）：先跑退出阶段空会话清理并**把进度渲染到回合区**（不是裸写
- * stderr），清理完成后再释放句柄与渲染器；`cleanCurrent` 时随后删本会话目录。
+ * stderr），清理完成后再释放句柄与渲染器；`cleanCurrent` 时在句柄释放后、渲染器关闭前
+ * 删本会话目录，最后退出。
+ *
+ * 顺序关键：`dispose({exit:true})` 会让 renderer.close 直接 process.exit，删会话与退出码
+ * 都不可达；故这里传 `exit:false`，由 `beforeClose` 完成删除，再显式 `exit(0)`。
  */
 export async function finishExit(
   deps: LifecycleDeps,
   options: { cleanCurrent: boolean },
 ): Promise<void> {
   if (deps.disposed()) return;
-  if (deps.autoCleanEmpty) await cleanEmptySessions(deps, "exit");
-  if (deps.disposed()) return;
-  const sessionId = deps.getState().activeSessionId ?? "";
-  deps.dispose({ exit: true });
-  if (options.cleanCurrent && sessionId !== "") {
-    const outcome = deleteSessionDir(sessionId);
-    if (!outcome.ok) {
-      process.stderr.write(`[tui] warn: 清理会话失败：${outcome.reason}\n`);
+  if (deps.autoCleanEmpty) {
+    const timeoutMs = deps.cleanTimeoutMs ?? EXIT_CLEAN_TIMEOUT_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = await Promise.race([
+      cleanEmptySessions(deps, "exit").then(() => false),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(true), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+    if (timer !== undefined) clearTimeout(timer);
+    if (timedOut) {
+      deps.notice("清理空会话超时，放弃等待", "warn");
+      deps.paint();
     }
   }
+  if (deps.disposed()) return;
+  const sessionId = deps.getState().activeSessionId ?? "";
+  deps.dispose({
+    exit: false,
+    beforeClose: () => {
+      if (!options.cleanCurrent || sessionId === "") return;
+      const outcome = deleteSessionDir(sessionId);
+      if (!outcome.ok) {
+        deps.notice(`清理并退出：删除本会话失败：${outcome.reason}`, "error");
+        process.stderr.write(
+          `[tui] warn: 清理并退出删除本会话失败：${outcome.reason}\n`,
+        );
+      } else {
+        deps.notice("已删除本会话的记录与历史", "success");
+      }
+      deps.paint();
+    },
+  });
   deps.exit(0);
 }
 
-/** 「重启 dsh」：写交接文件（启动器据此恢复会话）→ 退出码 75 → 跳过清理 */
+/** 「重启 dsh」：写交接文件（启动器据此恢复会话）→ 释放句柄/恢复终端 → 以退出码 75 退出
+ *  （跳过空会话清理）。`dispose` 必须 `exit:false`，否则 renderer.close 先按 0 退出。 */
 export function quitRestart(deps: LifecycleDeps): void {
   const path = restartHandoffPath();
   const sessionId = deps.getState().activeSessionId ?? "";
@@ -403,6 +471,6 @@ export function quitRestart(deps: LifecycleDeps): void {
       );
     }
   }
-  deps.dispose({ exit: true });
+  deps.dispose({ exit: false });
   deps.exit(75);
 }

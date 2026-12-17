@@ -74,7 +74,6 @@ export function initialState(
     permissionOptions: [],
     presetOptions: [],
     jobs: [],
-    jobsPanel: null,
     commandPanel: null,
     statusColumnScroll: 0,
     focusedPanel: null, // 无焦点（会话区默认）；Ctrl+E / Ctrl+T / Ctrl+S 一键聚焦对应区域

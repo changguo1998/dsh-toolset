@@ -102,6 +102,20 @@ export interface TestAppOptions {
   cCommand?: () => unknown;
   /** 宿主命令表 commands 惰读（slash 行派发；缺省不挂载） */
   commands?: () => unknown;
+  /** 宿主 settings 服务惰读（/settings） */
+  settings?: () => unknown;
+  /** 宿主 config-editor 服务惰读（/config） */
+  configEditor?: () => unknown;
+  /** symbol-normalizer 服务惰读（/symbol-unify 可用性） */
+  symbolNormalizer?: () => unknown;
+  /** 会话/命令工作目录（缺省 process.cwd()） */
+  cwd?: string;
+  /** 展示配置 messageGutter（缺省 4） */
+  messageGutter?: number;
+  /** 初始会话句柄（验证 App 托管释放：首次切换 / 退出时释放） */
+  initialHandle?: { agent?: unknown; dispose?: () => unknown };
+  /** 退出空会话清理超时上限（ms；缺省 5000） */
+  cleanTimeoutMs?: number;
   /** fileReferences 服务惰读（`@` 提及；缺省不挂载 = 整特性关闭） */
   fileReferences?: () => unknown;
   /** `@` 提及去抖窗口（ms；缺省 60，用例注入更短值） */
@@ -217,6 +231,23 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     ...(options.cFlow === undefined ? {} : { cFlow: options.cFlow }),
     ...(options.cCommand === undefined ? {} : { cCommand: options.cCommand }),
     ...(options.commands === undefined ? {} : { commands: options.commands }),
+    ...(options.settings === undefined ? {} : { settings: options.settings }),
+    ...(options.configEditor === undefined
+      ? {}
+      : { configEditor: options.configEditor }),
+    ...(options.symbolNormalizer === undefined
+      ? {}
+      : { symbolNormalizer: options.symbolNormalizer }),
+    ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+    ...(options.messageGutter === undefined
+      ? {}
+      : { messageGutter: options.messageGutter }),
+    ...(options.initialHandle === undefined
+      ? {}
+      : { initialHandle: options.initialHandle as never }),
+    ...(options.cleanTimeoutMs === undefined
+      ? {}
+      : { cleanTimeoutMs: options.cleanTimeoutMs }),
     ...(options.fileReferences === undefined
       ? {}
       : { fileReferences: options.fileReferences }),

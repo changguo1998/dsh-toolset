@@ -27,10 +27,31 @@ test("折叠末条模型、模式、策略与 todo（todo latest-wins）", async
     "s1",
   );
   assert.deepEqual(boot?.model, { provider: "p2", model: "m2" });
+  assert.equal(boot?.modes?.plan, "on", "plan/mode 布尔 active:true → on");
   assert.equal(boot?.modes?.sandbox, "workspace-write");
   assert.equal(boot?.modes?.permission, "auto");
   assert.equal(boot?.policy, "never");
   assert.deepEqual(boot?.todos, [{ text: "b" }]);
+});
+
+test("request/header 末条 config 作模型兜底；plan 布尔 false → off", async () => {
+  const boot = await readSessionBootState(
+    query([
+      {
+        type: "request/header",
+        data: { header: { config: { provider: "p1", model: "m1" } } },
+      },
+      {
+        type: "request/header",
+        data: { header: { config: { provider: "p2", model: "m2" } } },
+      },
+      { type: "plan/mode", data: { active: false } },
+    ]),
+    "s1",
+  );
+  assert.equal(boot?.model, undefined);
+  assert.deepEqual(boot?.requestModel, { provider: "p2", model: "m2" });
+  assert.equal(boot?.modes?.plan, "off");
 });
 
 test("goal/change 按 seq 全量回放：末条不覆盖旧 goal，轮次元数据透传", async () => {

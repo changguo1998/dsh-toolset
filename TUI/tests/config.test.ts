@@ -295,3 +295,59 @@ test("审批段：approval.timeoutMs 解析与回落（BACKLOG 3.3.7）", () => 
   );
   assert.equal(normalizeConfig({}).approval, undefined, "未配置 → undefined");
 });
+
+test("normalizeTuiDisplayConfig：messageGutter 0..20 合法保留；非法回落 4 并告警", async () => {
+  const { normalizeTuiDisplayConfig } = await import("../src/app/config.ts");
+  const warnings: string[] = [];
+  const warn = (m: string): void => {
+    warnings.push(m);
+  };
+  assert.equal(
+    normalizeTuiDisplayConfig({ messageGutter: 6 }, warn).messageGutter,
+    6,
+  );
+  assert.equal(
+    normalizeTuiDisplayConfig({ messageGutter: 0 }, warn).messageGutter,
+    0,
+  );
+  assert.equal(
+    normalizeTuiDisplayConfig({ messageGutter: 20 }, warn).messageGutter,
+    20,
+  );
+  assert.equal(warnings.length, 0);
+  assert.equal(normalizeTuiDisplayConfig({}, warn).messageGutter, 4);
+  assert.equal(
+    normalizeTuiDisplayConfig({ messageGutter: 21 }, warn).messageGutter,
+    4,
+  );
+  assert.equal(
+    normalizeTuiDisplayConfig({ messageGutter: -1 }, warn).messageGutter,
+    4,
+  );
+  assert.equal(
+    normalizeTuiDisplayConfig({ messageGutter: "6" }, warn).messageGutter,
+    4,
+  );
+  assert.equal(warnings.length, 3, "每个非法值告警一次");
+  assert.match(warnings[0]!, /messageGutter/);
+});
+
+test("localLog 段已移除：normalizeConfig 不再产出 localLog（旧配置静默忽略）", () => {
+  const c = normalizeConfig({
+    localLog: { enabled: true, maxBytes: 999999, maxTextChars: 500 },
+  }) as Record<string, unknown>;
+  assert.equal(c["localLog"], undefined);
+  assert.equal(
+    (normalizeConfig({}) as Record<string, unknown>)["localLog"],
+    undefined,
+  );
+});
+
+test("main 默认值：approvalTimeoutMs 60s 兜底；frameIntervalMs 真机缺省 100", async () => {
+  const main = await import("../src/main.ts");
+  assert.equal(main.APPROVAL_TIMEOUT_DEFAULT_MS, 60_000);
+  assert.equal(main.resolveApprovalTimeoutMs(undefined, undefined), 60_000);
+  assert.equal(main.resolveApprovalTimeoutMs(30_000, undefined), 30_000);
+  assert.equal(main.resolveApprovalTimeoutMs(undefined, 45_000), 45_000);
+  assert.equal(main.DEFAULT_FRAME_INTERVAL_MS, 100);
+});

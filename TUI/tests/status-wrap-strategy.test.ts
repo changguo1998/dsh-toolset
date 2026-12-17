@@ -47,10 +47,14 @@ test("E1：L3 折叠时条目仍一条一行（不软折行）", () => {
       todoExtras("abcdefghijklmnopqrstuvwxyz"),
     ),
   );
-  // 标题 + 压成 1 行的条目 + 隐藏计数提示（条目不再软折行）
+  // 标题 + 单行条目（L3 真单行：不软折行、不超出窗口）→ 不再产生被截断行提示
   assert.match(folded[0] ?? "", /^╌╌ Todo/u, "标题行 = 规则线 + 标题");
   assert.ok(folded[1]?.startsWith("● abcdef"), `条目压 1 行: ${folded[1]}`);
-  assert.match(folded[2] ?? "", /^…\(\+\d+行\)$/u);
+  assert.equal(
+    folded.length,
+    2,
+    "L3 单行条目装入高度 3：标题 + 1 行，无隐藏提示",
+  );
 
   // 高度充裕 → 不折叠，按列宽折成多行
   const wrapped = lines(

@@ -46,6 +46,8 @@ export interface RestoreDeps {
   /** 已进入收尾（异步回执不再落状态）。 */
   disposed(): boolean;
   readonly sessionQuery: (() => unknown) | undefined;
+  /** 权限预设服务（缺面时模式默认值降级跳过，不臆造） */
+  readonly permissionPresets?: (() => unknown) | undefined;
   readonly llm: (() => unknown) | undefined;
   /** 当前 agent（值不是惰读）。 */
   agent(): unknown;
@@ -155,15 +157,98 @@ export function resetSessionDisplayFacts(deps: RestoreDeps): void {
 
 /**
  * 启动时会话状态回填（旧代 `restoreSessionState` 同口径）：**一次日志读取**折叠出
- * model / 模式（plan / sandbox / permission）/ todo / 审批策略的末条值，并**按 seq 全量**
+ * 模型 / 模式（plan / sandbox / permission）/ todo / 审批策略的末条值，并**按 seq 全量**
  * 回放 goal 变更（状态列按会话累积历史，只回填末条会丢旧 goal 与 `roundsStarted`）。
- * 读不到日志 → 模型回落宿主 `Agent.model.current()`，其余保持配置默认值。
+ *
+ * 回填链（旧代 `dsh-session.ts:199-389` 同口径）：
+ *  - 模型：日志 `model/selection` → TUI 快照 model → 最近 `request/header` → 宿主实时默认；
+ *  - 模式：日志末条 → TUI 快照 modes → 宿主 permissionPresets 默认（plan 缺省 off）；
+ *  - 策略：日志末条 → TUI 快照 policy → 宿主默认预设 approval。
+ * 读不到日志（或无 sessionQuery）时仍用快照/宿主默认兜底，不把状态留空。
  */
 export function restoreSessionModel(deps: RestoreDeps): void {
   const sessionId = deps.getState().activeSessionId;
+  if (sessionId === null) return;
+  const snapshot = deps.sessionState.read(sessionId);
+  const bootFallback = (
+    boot: Awaited<ReturnType<typeof readSessionBootState>>,
+  ): void => {
+    // —— 模型：宿主显式意图 → TUI 快照 → 最近实际使用 → 宿主实时默认 ——
+    const chosen = boot?.model ?? snapshot?.model ?? boot?.requestModel;
+    if (chosen !== undefined) {
+      deps.applyEvent({
+        type: "model-selection",
+        sessionId,
+        provider: chosen.provider,
+        model: chosen.model,
+        ...(chosen.reasoningEffort === undefined
+          ? {}
+          : { reasoningEffort: chosen.reasoningEffort }),
+      });
+    } else {
+      applySessionModel(deps);
+    }
+    // —— 宿主默认预设（全新会话会被 pin 的值；缺服务/缺项时跳过对应旋钮） ——
+    const svc = deps.permissionPresets?.() as
+      | {
+          defaultPreset?: unknown;
+          presets?: Record<string, { sandbox?: unknown; approval?: unknown }>;
+        }
+      | undefined;
+    const defName =
+      typeof svc?.defaultPreset === "string" ? svc.defaultPreset : undefined;
+    const defSpec =
+      defName !== undefined &&
+      svc?.presets !== null &&
+      typeof svc?.presets === "object"
+        ? svc.presets[defName]
+        : undefined;
+    const defSandbox =
+      typeof defSpec?.sandbox === "string" ? defSpec.sandbox : undefined;
+    const defPolicy =
+      defSpec?.approval === "ask" || defSpec?.approval === "never"
+        ? defSpec.approval
+        : undefined;
+    // —— 模式：日志末条 → 快照 → 宿主默认（plan 为 opt-in，仍无记录即 off） ——
+    const plan = boot?.modes?.plan ?? snapshot?.modes?.plan ?? "off";
+    deps.applyEvent({
+      type: "mode",
+      sessionId,
+      kind: "plan",
+      value: plan,
+    });
+    const sandbox =
+      boot?.modes?.sandbox ?? snapshot?.modes?.sandbox ?? defSandbox;
+    if (sandbox !== undefined) {
+      deps.applyEvent({
+        type: "mode",
+        sessionId,
+        kind: "sandbox",
+        value: sandbox,
+      });
+    }
+    const permission =
+      boot?.modes?.permission ?? snapshot?.modes?.permission ?? defName;
+    if (permission !== undefined) {
+      deps.applyEvent({
+        type: "mode",
+        sessionId,
+        kind: "permission",
+        value: permission,
+      });
+    }
+    const policy = boot?.policy ?? snapshot?.modes?.policy ?? defPolicy;
+    if (policy !== undefined) {
+      deps.applyEvent({
+        type: "approval-policy",
+        sessionId,
+        policy,
+      });
+    }
+  };
   const sessionQuery = asSessionQuery(deps.sessionQuery?.());
-  if (sessionId === null || sessionQuery === undefined) {
-    applySessionModel(deps);
+  if (sessionQuery === undefined) {
+    bootFallback(undefined);
     return;
   }
   void readSessionBootState(sessionQuery, sessionId).then(
@@ -171,34 +256,10 @@ export function restoreSessionModel(deps: RestoreDeps): void {
       if (deps.disposed()) return;
       if (deps.getState().activeSessionId !== sessionId) return;
       if (boot === undefined) {
-        applySessionModel(deps);
+        bootFallback(undefined);
         return;
       }
-      if (boot.model !== undefined) {
-        deps.applyEvent({
-          type: "model-selection",
-          sessionId,
-          ...boot.model,
-        });
-      } else {
-        applySessionModel(deps);
-      }
-      // 模式：plan / sandbox / permission 三类各自末条值
-      for (const [kind, value] of [
-        ["plan", boot.modes?.plan],
-        ["sandbox", boot.modes?.sandbox],
-        ["permission", boot.modes?.permission],
-      ] as const) {
-        if (value === undefined) continue;
-        deps.applyEvent({ type: "mode", sessionId, kind, value });
-      }
-      if (boot.policy !== undefined) {
-        deps.applyEvent({
-          type: "approval-policy",
-          sessionId,
-          policy: boot.policy,
-        });
-      }
+      bootFallback(boot);
       if (boot.todos !== undefined) {
         deps.applyEvent({
           type: "todo-write",
@@ -210,7 +271,11 @@ export function restoreSessionModel(deps: RestoreDeps): void {
         for (const change of boot.goals) restoreGoal(deps, change);
       }
     },
-    () => applySessionModel(deps),
+    () => {
+      if (deps.disposed()) return;
+      if (deps.getState().activeSessionId !== sessionId) return;
+      bootFallback(undefined);
+    },
   );
 }
 
@@ -273,8 +338,8 @@ export function applySessionModel(deps: RestoreDeps): void {
  * 启动即恢复的历史重放（`-c` / `--resume`）：异步读既有消息 → 折历史行 → 重放成节缓存。
  * 不阻塞首帧；读失败或会话已切走就丢弃（warn notice 由重放器给）。
  */
-export function replayResumedSessionOf(deps: RestoreDeps): void {
-  void replayResumedSession({
+export function replayResumedSessionOf(deps: RestoreDeps): Promise<void> {
+  return replayResumedSession({
     sessionId: () => deps.getState().activeSessionId,
     title: () => deps.getState().sessionTitle,
     readMessages: (id) => deps.readHistoryMessages(id),

@@ -114,6 +114,9 @@ export function createStatusTicker(options: StatusTickerOptions): StatusTicker {
   return {
     start(): void {
       if (handle !== undefined) return;
+      // 首拍立即执行（旧代 StatusTicker.start 同口径）：首秒即刷新 time/cwd/git/模型等，
+      // 不等第一个 1s 节拍；之后按间隔排期。
+      options.tick(now());
       handle = schedule(() => options.tick(now()), intervalMs);
     },
     stop(): void {
@@ -217,11 +220,17 @@ export interface LifecycleOptions {
   onStop: () => void;
 }
 
+/** 生命周期收尾选项：`exit:false` 只恢复终端；`beforeClose` 在句柄释放后、渲染器关闭前执行。 */
+export interface DisposeOptions {
+  exit?: boolean;
+  beforeClose?: () => void;
+}
+
 /** 生命周期。 */
 export interface Lifecycle {
   start(): void;
   /** 幂等：重复调用只生效第一次；`exit: false` = 只恢复终端，不结束进程 */
-  dispose(options?: { exit?: boolean }): void;
+  dispose(options?: DisposeOptions): void;
   readonly started: boolean;
   readonly disposed: boolean;
 }
@@ -241,11 +250,12 @@ export function createLifecycle(deps: LifecycleOptions): Lifecycle {
       started = true;
       deps.onStart();
     },
-    dispose(options?: { exit?: boolean }): void {
+    dispose(options?: DisposeOptions): void {
       if (disposed) return;
       disposed = true;
       try {
         deps.onStop();
+        options?.beforeClose?.();
       } finally {
         deps.renderer.close(
           options?.exit === false ? { exit: false } : undefined,

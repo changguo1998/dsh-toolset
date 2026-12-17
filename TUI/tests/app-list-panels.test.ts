@@ -158,11 +158,13 @@ test("面板内 `r` 按同一命令与过滤词手动重拉", async () => {
     },
   });
   const { app, press, flush } = createTestApp({ cFlow: counting });
+  // 状态行首拍（immediate tick）会读 cFlow 供标题栏 plan 段位；这里只统计 /task 打开后的增量
+  const before = calls;
   await runCommand(press, flush, "/task");
-  assert.equal(calls, 1, "打开时拉一次");
+  assert.equal(calls - before, 1, "打开时拉一次");
   press("r");
   await settle();
-  assert.equal(calls, 2, "`r` 手动重拉一次");
+  assert.equal(calls - before, 2, "`r` 手动重拉一次");
   assert.equal(app.state.commandPanel?.kind, "task", "面板不关");
   app.dispose({ exit: false });
 });

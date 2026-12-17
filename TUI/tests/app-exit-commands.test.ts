@@ -30,16 +30,44 @@ test("/cleanquit 打开退出确认面板，不直接退出", async () => {
   app.dispose({ exit: false });
 });
 
-test("/restart 未声明交接文件时仍以 75 退出", async () => {
+test("/restart 未声明交接文件时只提示、不退出", async () => {
   const exits: number[] = [];
-  const { press } = createTestApp({ exit: (code) => exits.push(code) });
+  const { press, contentText, flush } = createTestApp({
+    exit: (code) => exits.push(code),
+  });
   typeLine(press, "/restart");
   press("enter");
   await settle();
-  assert.deepEqual(exits, [75]);
+  await flush();
+  assert.deepEqual(exits, [], "无启动器时不退出");
+  assert.match(contentText(), /重启不可用/u);
 });
 
-test("/restart 声明交接文件时写入会话 id（0600）", async () => {
+test("/restart 声明交接文件（旧名 DSH_RESTART_FILE）时写入会话 id（0600）", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tui-restart-"));
+  const handoff = join(dir, "restart.txt");
+  const prevNew = process.env["DSH_TUI_RESTART_FILE"];
+  const prevOld = process.env["DSH_RESTART_FILE"];
+  delete process.env["DSH_TUI_RESTART_FILE"];
+  process.env["DSH_RESTART_FILE"] = handoff;
+  try {
+    const exits: number[] = [];
+    const { press } = createTestApp({ exit: (code) => exits.push(code) });
+    typeLine(press, "/restart");
+    press("enter");
+    await settle();
+    assert.deepEqual(exits, [75]);
+    assert.equal(readFileSync(handoff, "utf8").trim(), "session-1");
+  } finally {
+    if (prevNew === undefined) delete process.env["DSH_TUI_RESTART_FILE"];
+    else process.env["DSH_TUI_RESTART_FILE"] = prevNew;
+    if (prevOld === undefined) delete process.env["DSH_RESTART_FILE"];
+    else process.env["DSH_RESTART_FILE"] = prevOld;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("/restart 声明交接文件（新名 DSH_TUI_RESTART_FILE）时写入会话 id（0600）", async () => {
   const dir = mkdtempSync(join(tmpdir(), "tui-restart-"));
   const handoff = join(dir, "restart.txt");
   const prev = process.env["DSH_TUI_RESTART_FILE"];

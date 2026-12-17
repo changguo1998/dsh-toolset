@@ -21,7 +21,6 @@ import {
   buildQuestionPanelBox,
   questionCaretFor,
 } from "../components/QuestionPrompt.ts";
-import { buildJobsPanelBox } from "../components/JobsPanel.ts";
 import { buildCommandListPanelBox } from "../components/CommandListPanel.ts";
 import { buildStatusPanelBox } from "../components/StatusPanel.ts";
 import { buildCompletionBox } from "../components/CommandCompletion.ts";
@@ -81,13 +80,6 @@ function buildActivePanelBox(
     });
   if (state.statusPanel)
     return buildStatusPanelBox(state.statusPanel, activityH, contentW);
-  if (state.jobsPanel)
-    return buildJobsPanelBox(
-      state.jobs,
-      state.jobsPanel.index,
-      activityH,
-      contentW,
-    );
   if (state.commandPanel)
     return buildCommandListPanelBox(state.commandPanel, activityH, contentW);
   if (state.history)

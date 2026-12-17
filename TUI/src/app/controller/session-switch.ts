@@ -35,6 +35,8 @@ export interface SessionSwitchDeps {
   readonly agents: (() => unknown) | undefined;
   /** 建/恢复会话时透传的模型路由。 */
   readonly agentOptions: Record<string, unknown> | undefined;
+  /** 新建会话的工作目录（`config.cwd ?? process.cwd()`；缺省 `process.cwd()`）。 */
+  readonly cwd?: string | undefined;
   /** 当前会话是否在跑（宿主运行态; 忙时拒绝切换与新建）。 */
   busy?(): boolean;
   now(): number;
@@ -111,7 +113,7 @@ export async function createHostSession(
     handle = await createAgentSession({
       agents,
       sessionId,
-      cwd: process.cwd(),
+      cwd: deps.cwd ?? process.cwd(),
       ...(deps.agentOptions === undefined
         ? {}
         : { agentOptions: deps.agentOptions }),

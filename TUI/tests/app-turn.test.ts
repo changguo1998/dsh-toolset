@@ -124,7 +124,12 @@ test("notice 事件双写：回合区内容 + 状态行提示来源", () => {
   const { app, contentText } = createTestApp();
   app.applyEvent({ type: "notice", text: "压缩完成", tone: "success" });
   assert.ok(contentText().includes("压缩完成"));
-  assert.ok(app.state.local.some((line) => line.text === "压缩完成"));
+  // 展示文本补统一前缀（`[hh:mm:ss tui] 正文`）；状态缓冲与交付同源
+  assert.ok(
+    app.state.local.some(
+      (line) => line.text.includes("压缩完成") && line.text.includes("tui]"),
+    ),
+  );
 });
 
 test("session/title 更新活跃会话标题，todo/write 落状态", () => {

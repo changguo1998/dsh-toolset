@@ -94,17 +94,6 @@ export function stateFor(scene: string): AppState {
         },
       });
       break;
-    case "panel-jobsPanel":
-      s = reduceState(s, {
-        type: "jobs-changed",
-        sessionId: "cur",
-        jobs: [
-          { id: "j1", kind: "task", label: "任务一", status: "running" },
-          { id: "j2", kind: "task", label: "任务二", status: "success" },
-        ],
-      });
-      s = reduceState(s, { type: "jobs-panel-open" });
-      break;
     case "panel-history":
       s = reduceState(s, { type: "history-open" });
       s = reduceState(s, {
@@ -160,7 +149,6 @@ export const FOCUS_FRAME_SCENES: readonly string[] = [
   "panel-question@w60",
   "panel-picker@w60",
   "panel-statusPanel@w60",
-  "panel-jobsPanel@w60",
   "panel-history@w60",
   "panel-completion@w60",
 ];

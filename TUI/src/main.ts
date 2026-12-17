@@ -21,9 +21,15 @@ import { readAgentSelection } from "./app/adapter/host-model.ts";
 import {
   loadTuiConfig,
   mergeTuiConfig,
+  normalizeTuiDisplayConfig,
   type TuiConfig,
   type TuiConfigPatch,
 } from "./app/config.ts";
+import {
+  makeConfigHotUpdateHandler,
+  type LiveConfigSink,
+} from "./app/config-hot-update.ts";
+import { asAgentSessionHandle } from "./app/adapter/host-agents.ts";
 import {
   attachEffect,
   createWarner,
@@ -40,6 +46,7 @@ import {
   type StartupModelRoute,
 } from "./app/runtime/startup-model.ts";
 import { createRenderer, type Renderer } from "./renderer/index.ts";
+import { normalizeThemeId, type ThemeId } from "./renderer/theme.ts";
 import { resolveThemes, type ResolvedThemes } from "./renderer/theme-config.ts";
 
 /** bundle 条目 id（与 cordis.patch.yml / profile 层一致）。 */
@@ -55,7 +62,7 @@ export const name = "tui";
 export const inject = ["agents", "cmdlineArgs", "sessionTitle", "llm"];
 
 /** 插件配置（profile patch 的 `config` 段）：既含本插件运行项，也含 TUI 配置段
- *  （layout / notify / session / approval / localLog / colorschema，与旧代同口径并入）。 */
+ *  （layout / notify / session / approval / colorschema，与旧代同口径并入）。 */
 export interface TuiPluginConfig extends TuiConfigPatch {
   /** 启动即恢复的会话 id（等价 `--resume <id>`） */
   resume?: string | undefined;
@@ -63,10 +70,14 @@ export interface TuiPluginConfig extends TuiConfigPatch {
   continueLatest?: boolean | undefined;
   /** 会话 cwd（缺省 `process.cwd()`） */
   cwd?: string | undefined;
-  /** 审批超时（ms） */
+  /** 审批超时（ms；缺省 60_000，兼容旧式顶层键） */
   approvalTimeoutMs?: number | undefined;
-  /** 跨帧帧率上限（ms）；0 = 立即出帧 */
+  /** 跨帧帧率上限（ms）；0 = 立即出帧，缺省 100（真机 10Hz 合帧） */
   frameIntervalMs?: number | undefined;
+  /** 初始主题（旧代顶层 `theme`；`dark` / `light`，非法回落 dark；优先于 colorschema.active） */
+  theme?: ThemeId | undefined;
+  /** 用户块左缘/回复右缘对称留空（列数 0..20，缺省 4；非法回退默认并告警） */
+  messageGutter?: number | undefined;
 }
 
 /** `ctx.agents` 的结构面（只取 7a 需要的两项）。 */
@@ -121,10 +132,7 @@ interface SessionDirEntryFace {
   sessionId?: unknown;
 }
 
-/** 会话句柄（`agents.create` / `agents.resume` 的返回）。 */
-interface AgentHandleFace {
-  dispose?(): unknown;
-}
+/** 会话句柄（`agents.create` / `agents.resume` 的返回；本文件不再自行释放，交 App 托管）。 */
 
 /** 装配选项（插件入口与测试共用）。 */
 export interface AssembleOptions {
@@ -150,6 +158,24 @@ export function resolveStartupThemes(
 ): ResolvedThemes {
   return resolveThemes(config.theme);
 }
+
+/** 审批超时缺省值（ms）：1 min，与旧代 `APPROVAL_TIMEOUT_DEFAULT_MS` 同口径。 */
+export const APPROVAL_TIMEOUT_DEFAULT_MS = 60_000;
+
+/**
+ * 审批超时取用链（旧代 main.ts:682-687 同口径）：`tui.config.json` 的
+ * `approval.timeoutMs`（归一化后 ≥ 1000）> 宿主插件 config 的 `approvalTimeoutMs`
+ * > 缺省 1 min。结果同时供审批桥的裁定定时器与 App 的倒计时使用，二者同源、不漂移。
+ */
+export function resolveApprovalTimeoutMs(
+  configFileMs: number | undefined,
+  pluginConfigMs: number | undefined,
+): number {
+  return configFileMs ?? pluginConfigMs ?? APPROVAL_TIMEOUT_DEFAULT_MS;
+}
+
+/** 跨帧帧率上限默认值（ms）：真实接线压到 10Hz（旧代 main.ts:239-241 同口径）。 */
+export const DEFAULT_FRAME_INTERVAL_MS = 100;
 
 /** `ctx.agentDefaultModel` 的结构面（宿主 `@deepseek-ai/dsh-agent-default-model`）。 */
 interface AgentDefaultModelFace {
@@ -225,13 +251,23 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
 
   // 配置来源（与旧代同口径）：**profile patch > 包内 `tui.config.json` > 内置默认**。
   // patch 是 `cordis.patch.yml` 里 `- id: tui` 的 config（layout / notify / session /
-  // approval / localLog 逐段浅合并，主题段叫 `colorschema`）；文件只作开发期兜底。
+  // approval 逐段浅合并，主题段叫 `colorschema`）；文件只作开发期兜底。
+  // 旧 `localLog` 段已按 c_log / shell.log 替代方案移除，不再解析。
   const fileConfig = loadTuiConfig();
   const mergedConfig = mergeTuiConfig(fileConfig, config);
   const themeConfig = resolveStartupThemes(mergedConfig);
   for (const message of themeConfig.warnings) {
     warnOnce(`theme:${message}`, message);
   }
+  // 顶层 `theme`（旧代 DshTuiConfig.theme）：优先于 colorschema.active；非法值回落 dark
+  const startupTheme =
+    config.theme === undefined
+      ? themeConfig.active
+      : normalizeThemeId(config.theme);
+  // 展示段（messageGutter）：非法值回退默认 4 并告警一次
+  const display = normalizeTuiDisplayConfig(config, (message) =>
+    warnOnce("display-config", message),
+  );
 
   // 启动参数：命令行（宿主内层参数）优先于插件 config
   const startup = parseStartupArgs(readCmdlineArgs(ctx));
@@ -303,10 +339,17 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
   presetAgentModel(agent, startupPinned, warnOnce);
   const renderer =
     options.renderer ?? createRenderer({ themes: themeConfig.themes });
+  // 初始句柄交给 App 托管：首次 /new、/session 切换与退出/卸载统一释放（避免旧句柄常驻 live）
+  const initialHandle = asAgentSessionHandle(handle);
+  const approvalTimeoutMs = resolveApprovalTimeoutMs(
+    mergedConfig.approval?.timeoutMs,
+    config.approvalTimeoutMs,
+  );
   const app = new App({
     renderer,
     agent,
-    themeId: themeConfig.active,
+    ...(initialHandle === undefined ? {} : { initialHandle }),
+    themeId: startupTheme,
     ...(mergedConfig.notify?.enabled === undefined
       ? {}
       : { notifyEnabled: mergedConfig.notify.enabled }),
@@ -317,6 +360,8 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     ...(mergedConfig.layout === undefined
       ? {}
       : { layout: mergedConfig.layout }),
+    cwd,
+    messageGutter: display.messageGutter,
     // 空会话自动清理（旧代缺省开启：未配置即 true）
     autoCleanEmpty: mergedConfig.session?.autoCleanEmpty ?? true,
     ...(sessionId === undefined ? {} : { sessionId }),
@@ -328,6 +373,11 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     // 命令面：目录与补全候选来自 cCommand；slash 行派发走宿主命令表
     cCommand: () => readService<unknown>(ctx, "cCommand"),
     commands: () => readService<unknown>(ctx, "commands"),
+    // 配置/设置面：/settings 只读展示、/config 经 configEditor.edit 写 profile patch
+    settings: () => readService<unknown>(ctx, "settings"),
+    configEditor: () => readService<unknown>(ctx, "configEditor"),
+    // 符号归一服务（symbol-normalizer 插件可选挂载；缺失时 /symbol-unify 提示原文透传）
+    symbolNormalizer: () => readService<unknown>(ctx, "symbolNormalizer"),
     // `@` 文件提及候选（宿主 fileReferences，本 profile 由 file-reference-local 提供；缺失则整特性关闭）
     fileReferences: () => readService<unknown>(ctx, "fileReferences"),
     // 模型选择面板：目录与推理元数据来自宿主 llm；会话无记录时回落 agentDefaultModel
@@ -366,17 +416,11 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     guard: () => readService<unknown>(ctx, "guard"),
     resumedAtLaunch,
     warn,
-    // 审批超时：patch 的 approval.timeoutMs > 旧式顶层 approvalTimeoutMs（与旧代同口径）
-    ...((mergedConfig.approval?.timeoutMs ?? config.approvalTimeoutMs) ===
-    undefined
-      ? {}
-      : {
-          approvalTimeoutMs:
-            mergedConfig.approval?.timeoutMs ?? config.approvalTimeoutMs,
-        }),
-    ...(config.frameIntervalMs === undefined
-      ? {}
-      : { frameIntervalMs: config.frameIntervalMs }),
+    // 审批超时：合并后的 approval.timeoutMs > 旧式顶层 approvalTimeoutMs > 缺省 60s；
+    // 始终传入，使倒计时与审批桥的自动裁定定时器同源（旧代 main.ts:995-998 同口径）
+    approvalTimeoutMs,
+    // 跨帧帧率上限：真机默认 10Hz（旧代 main.ts:239-241）；显式 0 才立即出帧
+    frameIntervalMs: config.frameIntervalMs ?? DEFAULT_FRAME_INTERVAL_MS,
   });
 
   const unbinds: (() => void)[] = [];
@@ -476,20 +520,29 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
       warn: (message: string): void => warnOnce("title-provider", message),
     }),
   );
+  // 配置热更新（旧代 main.ts:1302-1309 同口径）：`internal/update` 钩子一律否决重建，
+  // `theme` 就地应用、其余键提示需重启；比较基准由 handler 自持。钩子注册到本 fiber。
+  const configSink: LiveConfigSink = {
+    apply: (patch) => {
+      if (patch.theme !== undefined) app.applyLiveTheme(patch.theme);
+    },
+    notice: (text) => app.configNotice(text),
+  };
+  const offUpdate = (
+    ctx as {
+      on?: (name: string, cb: unknown) => unknown;
+    }
+  ).on?.("internal/update", makeConfigHotUpdateHandler(config, configSink));
+  if (typeof offUpdate === "function") {
+    unbinds.push(offUpdate as () => void);
+  }
   const dispose = (teardown?: { exit?: boolean }): void => {
     if (disposed) return;
     disposed = true;
     disposeCLogTool();
     for (const unbind of unbinds) unbind();
+    // 句柄（含初始句柄）由 App 托管释放；不再在此重复释放
     app.dispose(teardown);
-    const disposeHandle = (handle as AgentHandleFace | undefined)?.dispose;
-    if (typeof disposeHandle === "function") {
-      try {
-        void disposeHandle.call(handle);
-      } catch {
-        // 句柄已释放：收尾继续
-      }
-    }
   };
   return { app, dispose };
 }
@@ -792,8 +845,18 @@ export async function apply(
   const warn = pickWarn(ctx, name);
   try {
     const assembly = await assemble({ ctx, config });
+    // 信号/异常退出兜底（旧代 main.ts:1310-1315 同口径）：进程退出时只恢复终端、不重入
+    // process.exit，并释放句柄/写回本地开关快照；正常卸载路径会先移除该监听。
+    const exitHook = (): void => {
+      assembly.dispose({ exit: false });
+    };
+    process.once("exit", exitHook);
+    const cleanup = (): void => {
+      process.removeListener("exit", exitHook);
+      assembly.dispose({ exit: false });
+    };
     // 卸载不结束进程（exit:false）：HMR / 插件重载会先停掉本行再重建
-    if (!attachEffect(ctx, () => assembly.dispose({ exit: false }))) {
+    if (!attachEffect(ctx, cleanup)) {
       warn("ctx 无 effect：TUI 卸载钩子未登记（宿主停用时需自行调用 dispose）");
     }
   } catch (error) {

@@ -10,6 +10,12 @@ import type {
   ApprovalOutcome,
   ApprovalRequest,
 } from "./types/session-events.ts";
+import {
+  buildApprovalPrompt as buildApprovalPromptOf,
+  type ApprovalDetail,
+} from "./normalize.ts";
+
+export type { ApprovalDetail } from "./normalize.ts";
 
 /** `cBoundary` 服务面的结构面（只取 7a 用到的两项）。 */
 interface CBoundaryFace {
@@ -122,20 +128,19 @@ export function registerApprovalObserver(
   }
 }
 
-/** 审批面板文案：工具名 + 理由 + 历史上下文里的参数摘要（多行，渲染层按宽度折行）。 */
+/** 审批面板文案：工具名 + 理由 + 命令全文 / 参数摘要（旧代 3.3.3 同口径，多行由渲染层折行）。
+ *  `detail` 来自 tool/call 参数登记表（`approval-tool-calls.ts`）；缺失时回落到历史摘要。 */
 export function buildApprovalPrompt(
   request: ApprovalRequest,
   history: ApprovalHistoryEntry | undefined,
+  detail?: ApprovalDetail,
 ): string {
-  const reason =
-    typeof request.reason === "string" && request.reason !== ""
-      ? "：" + request.reason
-      : "";
-  const head = `允许工具 ${request.toolName} 执行?${reason}`;
-  const lines = [head];
-  const summary = history?.summary?.trim() ?? "";
-  if (summary !== "") lines.push("参数：" + summary);
-  return lines.join("\n");
+  const effective =
+    detail ??
+    (history !== undefined && history.summary.trim() !== ""
+      ? { tool: history.toolName, summary: history.summary }
+      : undefined);
+  return buildApprovalPromptOf(request, effective);
 }
 
 /** 审批应答链选项。 */
@@ -146,6 +151,11 @@ export interface ApprovalBridgeOptions {
   emit: (event: DshEvent) => void;
   /** 历史上下文缓存（缺省自建，装配方传入以便与观察者共用）。 */
   history?: ApprovalHistoryCache | undefined;
+  /** tool/call 参数明细查询（旧代 ToolCallCache；按 req.callId 取命令全文） */
+  detailOf?:
+    ((callId: string | undefined) => ApprovalDetail | undefined) | undefined;
+  /** 裁定/超时/abort 后清理参数明细登记（旧代同口径，避免长会话堆积） */
+  forgetCall?: ((callId: string | undefined) => void) | undefined;
   /** 定时器入口（测试注入；缺省 setTimeout/clearTimeout）。 */
   schedule?: ((fn: () => void, ms: number) => unknown) | undefined;
   cancelSchedule?: ((handle: unknown) => void) | undefined;
@@ -184,6 +194,7 @@ interface PendingApproval {
   resolve: (outcome: ApprovalOutcome) => void;
   timer: unknown;
   deadline: number;
+  callId?: string | undefined;
 }
 
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -213,6 +224,7 @@ export function createApprovalBridge(
     if (entry === undefined) return;
     pending.delete(id);
     cancelSchedule(entry.timer);
+    if (entry.callId !== undefined) options.forgetCall?.(entry.callId);
     if (reason !== undefined)
       options.emit({ type: "approval-closed", id, reason });
     entry.resolve(outcome);
@@ -226,6 +238,7 @@ export function createApprovalBridge(
       if (typeof req?.toolName !== "string") return next();
       const id = "approval-" + seq++;
       const entry = history.find(req.callId, req.toolName);
+      const detail = options.detailOf?.(req.callId);
       const deadline = now() + timeoutMs;
       const timer = schedule(
         () => settle(id, "rejected", "timeout"),
@@ -234,10 +247,15 @@ export function createApprovalBridge(
       options.emit({
         type: "approval",
         id,
-        prompt: buildApprovalPrompt(req, entry),
+        prompt: buildApprovalPrompt(req, entry, detail),
       });
       return new Promise<ApprovalOutcome>((resolve) => {
-        pending.set(id, { resolve, timer, deadline });
+        pending.set(id, {
+          resolve,
+          timer,
+          deadline,
+          ...(req.callId === undefined ? {} : { callId: req.callId }),
+        });
         const signal = req.signal;
         if (signal?.aborted === true) {
           settle(id, "cancelled", "abort");

@@ -6,7 +6,7 @@
 //
 // 对比口径：整帧每行 {text, ansi} 精确相等（text=纯文本、ansi=段级序列化
 // 含样式差异）。覆盖：焦点态 null/history/activity/status × w60/w20、
-// 七个面板场景（approval/question/picker/statusPanel/jobsPanel/history/completion）。
+// 七个面板场景（approval/question/picker/statusPanel/history/completion/共享列表）。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

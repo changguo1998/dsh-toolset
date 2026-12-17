@@ -116,6 +116,10 @@ export interface KeyOptions {
   answerApproval: (allow: boolean) => void;
   /** 关闭审批面板（按取消裁定） */
   closeApproval: () => void;
+  /** 审批面板内已有任何操作 → 停止自动裁定定时器（旧代 BACKLOG 3.3.5） */
+  stopApprovalTimeout?: ((id: string) => void) | undefined;
+  /** 审批描述窗滚动上界（按当前几何算；缺省宽松上限） */
+  approvalScrollMax?: (() => number) | undefined;
   /** 退出请求（Ctrl+C 连按两次由调用方判定） */
   requestExit: () => void;
   /** Ctrl+D：空闲且输入区为空时的退出请求（其余情况不应调用） */
@@ -207,6 +211,8 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
   }
   // Ctrl+P / Ctrl+N：输入历史回溯（↑/↓ 专用于会话区与回合区滚动）
   if (key.ctrl && (key.name === "p" || key.name === "n")) {
+    // 面板焦点下不接管（面板自有键位；旧代 2026-10-10 口径）
+    if (state.focusedPanel !== null) return;
     options.inputHistory?.(key.name === "p" ? "prev" : "next");
     return;
   }
@@ -244,7 +250,7 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
     }
     // 旧代口径：Esc 不丢已输入正文；空输入时退出区域焦点（回到跟随最新）
     if (state.inputText === "" && state.focusedPanel !== null) {
-      options.dispatch({ type: "focus-panel", panel: state.focusedPanel });
+      options.dispatch({ type: "focus-panel", panel: null });
     }
     return;
   }
@@ -332,14 +338,13 @@ export function handleKey(key: KeyEvent, options: KeyOptions): void {
     else options.pageDialogue(-1);
     return;
   }
-  // Backspace 在输入为空且模式非默认 = 回退输入模式到 steer（旧代口径）。
-  // 必须排在 `editInput()` 之前：它对 `backspace` 恒返回编辑结果（空输入也返回原文本），
-  // 放在后面会被 `edit !== undefined` 的 return 挡成不可达分支。
+  // Backspace 在光标位于开头且模式非默认 = 回退输入模式到 steer（旧代 2026-10-27 口径：
+  // 切了模式还没输入、或有内容时把光标移到最前，都能用 Backspace 回 >）。
   if (
     key.name === "backspace" &&
     !key.ctrl &&
     !key.meta &&
-    state.inputText === "" &&
+    state.inputCursor === 0 &&
     state.inputMode !== "steer"
   ) {
     options.dispatch({ type: "input-mode", mode: "steer" });
@@ -367,6 +372,11 @@ function handleApprovalKey(
   options: KeyOptions,
 ): void {
   const id = state.approval?.id;
+  // 人在面板内有过任何操作（含无效键）→ 停止自动超时，倒计时一并隐藏（旧代 3.3.5 口径）
+  if (id !== undefined) options.stopApprovalTimeout?.(id);
+  if (state.approvalDeadline !== null) {
+    options.dispatch({ type: "approval-no-timeout" });
+  }
   switch (key.name) {
     case "1":
     case "y":
@@ -396,7 +406,7 @@ function handleApprovalKey(
       options.dispatch({
         type: "approval-scroll",
         delta: key.name === "up" ? 1 : -1,
-        max: APPROVAL_SCROLL_MAX,
+        max: options.approvalScrollMax?.() ?? APPROVAL_SCROLL_MAX,
       });
       return;
     default:

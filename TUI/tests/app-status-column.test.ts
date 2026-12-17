@@ -576,3 +576,33 @@ test("标题栏 flow-track：cFlow.status().mode 为 pipeline8 时派发 flow-tr
   assert.deepEqual(other, [false], "无模式名 → 符号按关");
   plain.dispose();
 });
+
+test("状态列隐藏：仍刷新标题栏靶子与 flow-track，不写状态列快照", async () => {
+  const targets: string[] = [];
+  const flows: boolean[] = [];
+  let extrasApplied = 0;
+  const probe = createStatusColumnProbe({
+    readCFlow: () => ({
+      status: () => Promise.resolve({ ...FLOW, mode: "pipeline8" }),
+    }),
+    readPush: () => ({ status: () => ({ mode: "automatic" }) }),
+    enabled: () => false,
+    sessionId: () => "session-1",
+    currentExtras: () => undefined,
+    currentJobs: () => [],
+    currentAgents: () => [],
+    applyExtras: () => {
+      extrasApplied += 1;
+    },
+    applyJobs: () => undefined,
+    applyAgents: () => undefined,
+    applyTaskTarget: (state) => targets.push(state),
+    applyFlowTrack: (enabled) => flows.push(enabled),
+  });
+  probe.tick();
+  await settle(8);
+  assert.deepEqual(targets, ["automatic"], "隐藏态仍按推进模式点亮靶子");
+  assert.deepEqual(flows, [true], "隐藏态仍刷新 flow-track");
+  assert.equal(extrasApplied, 0, "隐藏态不写 Task / Todo 快照");
+  probe.dispose();
+});

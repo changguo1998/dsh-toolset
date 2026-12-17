@@ -256,10 +256,12 @@ test("App 接线：panelRefreshMs=0 关闭保鲜定时（只拉一次）", async
     cFlow: () => flow,
     panelRefreshMs: 0,
   });
+  // 状态行首拍会读 cFlow 供标题栏；只断言 /task 打开后的增量
+  const before = loads;
   typeLine(press, "/task");
   press("enter");
   await flush();
   await settle(30);
-  assert.equal(loads, 1, "定时关闭时打开只拉一次");
+  assert.equal(loads - before, 1, "定时关闭时打开只拉一次");
   app.dispose({ exit: false });
 });

@@ -116,6 +116,8 @@ export function reduceView(
       // 状态列 / 下半区「隐藏即不聚焦」由本分支与 status-column / lower-panes 各自保证；
       // 二者隐藏时「再按区域键」应重新显示并聚焦（不是收起），故按可见性分派而非按焦点。
       const target = action.panel;
+      // Esc 空输入退出区域焦点（回到无焦点 = 跟随最新；不动面板显隐）
+      if (target === null) return { ...state, focusedPanel: null };
       if (target === "history") {
         // 会话区恒显示：已聚焦 → 回无焦点；未聚焦 → 聚焦
         return {

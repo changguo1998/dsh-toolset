@@ -349,7 +349,6 @@ export function frameGeometry(state: AppState, size: Size): FrameGeometry {
     state.question !== null ||
     state.picker !== null ||
     state.statusPanel !== null ||
-    state.jobsPanel !== null ||
     state.commandPanel !== null ||
     state.history !== null;
   const statusLines = renderStatusLine(

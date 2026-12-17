@@ -265,3 +265,76 @@ test("插件注入面含 sessionTitle 与 llm（自动标题依赖）", () => {
     "inject 必须声明 llm（宿主标题 helper 读 ctx.llm）",
   );
 });
+
+test("配置默认接线：顶层 theme / messageGutter / notify 缺省 / 审批超时 60s 与显式配置", async () => {
+  const { ctx } = fakeCtx({});
+  const renderer = createFakeRenderer();
+  const assembly = await assemble({
+    ctx,
+    renderer,
+    config: {
+      theme: "light",
+      messageGutter: 7,
+      notify: { enabled: false },
+      approvalTimeoutMs: 12_345,
+      frameIntervalMs: 0,
+    },
+  });
+  assert.equal(assembly.app.state.themeId, "light", "顶层 theme 生效");
+  assert.equal(assembly.app.state.messageGutter, 7, "messageGutter 灌入状态");
+  assert.equal(
+    assembly.app.state.notifyEnabled,
+    false,
+    "notify.enabled=false 生效",
+  );
+  // 审批超时始终传入：倒计时 = now + 12_345（非缺省 60s）
+  const before = Date.now();
+  assembly.app.applyEvent({ type: "approval", id: "ap1", prompt: "允许?" });
+  const deadline = assembly.app.state.approvalDeadline ?? 0;
+  assert.ok(
+    deadline - before >= 12_000 && deadline - before <= 13_000,
+    `审批倒计时按配置 12.345s（实际 ${deadline - before}）`,
+  );
+  assembly.dispose({ exit: false });
+});
+
+test("审批超时未配置时默认 60s（倒计时与裁定同源）", async () => {
+  const { ctx } = fakeCtx({});
+  const assembly = await assemble({ ctx, renderer: createFakeRenderer() });
+  const before = Date.now();
+  assembly.app.applyEvent({ type: "approval", id: "ap1", prompt: "允许?" });
+  const deadline = assembly.app.state.approvalDeadline ?? 0;
+  assert.ok(
+    deadline - before >= 59_000 && deadline - before <= 61_000,
+    `缺省 60s（实际 ${deadline - before}）`,
+  );
+  assembly.dispose({ exit: false });
+});
+
+test("配置热更新钩子：theme 就地生效、其余键提示需重启、绝不重建 fiber", async () => {
+  const { ctx, recorded } = fakeCtx({});
+  const renderer = createFakeRenderer();
+  const assembly = await assemble({
+    ctx,
+    renderer,
+    config: { theme: "dark", messageGutter: 6 },
+  });
+  const listeners = recorded.listeners.get("internal/update") ?? [];
+  assert.equal(listeners.length, 1, "注册 internal/update 钩子");
+  let nextCalls = 0;
+  listeners[0]!({ theme: "light", messageGutter: 8 }, true, () => {
+    nextCalls += 1;
+    return "restarted";
+  });
+  assert.equal(nextCalls, 0, "否决重启");
+  assert.equal(assembly.app.state.themeId, "light", "theme 就地切换");
+  assert.ok(renderer.themeIds.includes("light"), "渲染器切到 light");
+  assert.ok(
+    assembly.app.state.local.some(
+      (line) =>
+        line.text.includes("messageGutter") && line.text.includes("重启"),
+    ),
+    "非热应用键提示需重启",
+  );
+  assembly.dispose({ exit: false });
+});

@@ -132,13 +132,14 @@ export function questionHintLine(panel: QuestionPanelState): string {
   return parts.join(" · ");
 }
 
-/** 共享列表面板（/agents 另有刷新键与不同的 Enter 语义；/workflows 只读、Enter 无操作故不列） */
+/** 共享列表面板（Enter 语义随 kind：/jobs 取消、/task 折叠、其余详情；/workflows 只读） */
 export function commandPanelHint(kind: CommandPanelKind): string {
   const parts = ["[↑/↓]选择", "[PgUp/PgDn]翻页"];
   if (kind === "task") parts.push("[空格]展开/折叠");
-  if (kind === "agents") parts.push("[Enter]中断");
+  if (kind === "jobs") parts.push("[Enter]取消");
   else if (kind !== "workflows") parts.push("[Enter]详情");
-  if (kind === "agents") parts.push("[r]刷新");
+  // 面板保鲜/手动重拉（r）对所有列表命令生效；/workflows 只读无刷新
+  if (kind !== "workflows") parts.push("[r]刷新");
   parts.push("[Esc]关闭");
   return parts.join(" · ");
 }
@@ -154,7 +155,6 @@ export function hintLine(state: AppState): string {
   if (state.question) return questionHintLine(state.question);
   if (state.statusPanel) return statusPanelHintLine(state.statusPanel);
   if (state.picker) return PICKER_HINT_LINE;
-  if (state.jobsPanel) return JOBS_HINT_LINE;
   if (state.commandPanel) return commandPanelHint(state.commandPanel.kind);
   if (state.history) {
     return HISTORY_HINTS[state.history.phase] ?? HISTORY_LOADING_HINT_LINE;

@@ -170,17 +170,17 @@ test("作用域未知（turn=0）时内容交付丢弃，状态 action 照发", 
   assert.equal(plan.actions.length, 1);
 });
 
-test("notice 双写：状态事实 + 回合区内容", () => {
+test("notice 双写：状态事实 + 回合区内容（统一前缀）", () => {
   const plan = planEvent(
     { type: "notice", text: "提示", tone: "warn" },
     { turn: 1, step: 0 },
     0,
   );
   assert.deepEqual(plan.actions, [
-    { type: "notice", text: "提示", tone: "warn" },
+    { type: "notice", text: "[08:00:00 tui] 提示", tone: "warn" },
   ]);
   assert.deepEqual(plan.deliveries, [
-    { kind: "notice", text: "提示", tone: "warn" },
+    { kind: "notice", text: "[08:00:00 tui] 提示", tone: "warn" },
   ]);
 });
 

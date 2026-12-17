@@ -15,10 +15,14 @@ import type {
   GoalSnapshotLike,
   TodoItemLike,
 } from "./types/core.ts";
-import type { StreamChunk } from "./types/session-events.ts";
+import type {
+  AssistantStreamRecord,
+  StreamChunk,
+} from "./types/session-events.ts";
 import type { TurnEndReason } from "../state/types.ts";
 import { estimateOutputTokens } from "../layout/run-virt.ts";
-import { ruleInjectionTextOf } from "./normalize.ts";
+import { noticeSummaryOf, ruleInjectionTextOf } from "./normalize.ts";
+import { turnEndNotice, workSummary } from "./history-normalize.ts";
 import { LIVE_PERF_MIN_MS, perfReadingOf, type StepPerf } from "./perf.ts";
 
 /** 宿主 `session/event` 的事件信封（结构面：只读本包用到的字段）。 */
@@ -27,6 +31,24 @@ export interface HostSessionEventLike {
   seq?: unknown;
   time?: unknown;
   data?: unknown;
+  surfaceOp?: unknown;
+}
+
+/** `SurfaceOp` 是否为 replace 形态（字符串 `"replace"` 或 `{ op: "replace", … }`）。 */
+function isReplaceOp(op: unknown): boolean {
+  if (typeof op === "string") return op === "replace";
+  if (op === null || typeof op !== "object") return false;
+  return (op as { op?: unknown }).op === "replace";
+}
+
+/** 更正事件判定：`surfaceOp` 可在事件顶层或 `data` 内（旧代 `isCorrectiveEvent` 同口径）。 */
+function isCorrectiveEvent(raw: unknown): boolean {
+  if (raw === null || typeof raw !== "object") return false;
+  const event = raw as { surfaceOp?: unknown; data?: unknown };
+  if (event.surfaceOp !== undefined) return isReplaceOp(event.surfaceOp);
+  const data = event.data;
+  if (data === null || typeof data !== "object") return false;
+  return isReplaceOp((data as { surfaceOp?: unknown }).surfaceOp);
 }
 
 /** 宿主 `agent/assistant-stream` 的实时帧（结构面）。 */
@@ -43,6 +65,10 @@ interface HostStreamFrameLike {
 export interface HostEventNormalizerOptions {
   /** 当前活跃会话 id；`null` = 尚未确定（此时不按会话过滤）。 */
   activeSessionId?: () => string | null;
+  /** 全会话工具调用样本（子代理活动先于活跃过滤记录，供状态列 Agents 行 work） */
+  onAnyToolCall?: (sessionId: string, summary: string) => void;
+  /** 全会话输出用量样本（子代理输出速率，供状态列 Agents 行 tps） */
+  onAnyUsage?: (sessionId: string, tokens: number, time: number) => void;
 }
 
 /** 归一化结果的附带信息（句柄侧据此判断归属是否可知）。 */
@@ -243,18 +269,32 @@ function perfTimeOf(value: unknown): number {
  */
 export class HostEventNormalizer {
   readonly #activeSessionId: (() => string | null) | undefined;
+  readonly #onAnyToolCall:
+    ((sessionId: string, summary: string) => void) | undefined;
+  readonly #onAnyUsage:
+    ((sessionId: string, tokens: number, time: number) => void) | undefined;
   /** 每会话已见的最大 `seq`（`seq <= last` 丢弃，防重放与倒序）。 */
   readonly #lastSeq = new Map<string, number>();
   /** 每个 attempt 的 (turn, step) 归属（实时帧只带 attemptId）。 */
   readonly #attempts = new Map<string, { turn: number; step: number }>();
   /** 每个 step 已输出的正文（结算 `assistant/message` 只补缺失后缀）。 */
   readonly #emitted = new Map<string, string>();
+  /** 每块已输出文本（`assistant/attempt` 与实时帧共用，按 block 去重，旧代同口径）。 */
+  readonly #emittedByBlock = new Map<string, string>();
+  /** 已完整处理（防止结算再重复输出）的块键集合。 */
+  readonly #completedBlocks = new Set<string>();
+  /** notice 形态注入双通道去重（user/message 与 spliced 可能携带同一 id）。 */
+  readonly #renderedNoticeIds = new Set<string>();
+  /** command/run → command/done 的 commandId→name 配对（done 可只带 commandId）。 */
+  readonly #commandNames = new Map<string, string>();
   /** 各 step 的性能采集状态（key = `${sessionId}:${turn}:${step}`；B1 模型性能）。 */
   readonly #stepPerf = new Map<string, StepPerf>();
   #scope: { turn: number; step: number } = { turn: 0, step: 0 };
 
   constructor(options: HostEventNormalizerOptions = {}) {
     this.#activeSessionId = options.activeSessionId;
+    this.#onAnyToolCall = options.onAnyToolCall;
+    this.#onAnyUsage = options.onAnyUsage;
   }
 
   /** 当前 turn/step 作用域（交付归属；0/0 表示尚未收到边界事件）。 */
@@ -266,6 +306,9 @@ export class HostEventNormalizer {
   setActiveSession(): void {
     this.#attempts.clear();
     this.#emitted.clear();
+    this.#emittedByBlock.clear();
+    this.#completedBlocks.clear();
+    this.#commandNames.clear();
     this.#stepPerf.clear();
     this.#scope = { turn: 0, step: 0 };
   }
@@ -281,10 +324,24 @@ export class HostEventNormalizer {
       this.#activeSessionId?.() ??
       undefined;
     if (typeof sessionId !== "string" || sessionId === "") return EMPTY;
+    const data = (event.data ?? {}) as Record<string, unknown>;
+    const time = typeof event.time === "number" ? event.time : Date.now();
     const active = this.#activeSessionId?.();
-    // 单活跃会话：其他 live 会话（子代理 / 后台会话）的事件不进本会话视图
-    if (active !== undefined && active !== null && sessionId !== active)
+    // 单活跃会话：其他 live 会话（子代理 / 后台会话）的事件不进本会话视图，
+    // 但活动样本（工具摘要 / 输出速率）必须先记录——子代理事件只在这里可见（旧代同口径）。
+    if (active !== undefined && active !== null && sessionId !== active) {
+      this.#recordInactiveActivity(type, sessionId, data, time);
       return EMPTY;
+    }
+    // 更正事件（surfaceOp replace）在 append-only 显示面无法重写，跳过整条（仅 surface 事件）
+    if (
+      (type === "user/message" ||
+        type === "assistant/message" ||
+        type === "tool/result") &&
+      isCorrectiveEvent(event as unknown)
+    ) {
+      return EMPTY;
+    }
     // seq 守卫：同 seq 重复 / 倒序丢弃（缺 seq 的事件不参与守卫）
     const seq = event.seq;
     if (typeof seq === "number") {
@@ -292,10 +349,56 @@ export class HostEventNormalizer {
       if (seq <= last) return EMPTY;
       this.#lastSeq.set(sessionId, seq);
     }
-    const data = (event.data ?? {}) as Record<string, unknown>;
-    const time = typeof event.time === "number" ? event.time : Date.now();
     const events = this.#normalize(type, sessionId, data, time);
-    return events === EMPTY ? EMPTY : events;
+    if (events === EMPTY) return EMPTY;
+    // 交付/状态层需要宿主事件号做去重与压缩剪枝遮蔽（旧代交付带 seq）
+    return typeof seq === "number"
+      ? events.map((hit): DshEvent => ({ ...hit, seq }))
+      : events;
+  }
+
+  /** 非活跃会话的活动样本（子代理）：记录工具摘要与输出体量（4 字符 ≈ 1 token 代理口径）。 */
+  #recordInactiveActivity(
+    type: string,
+    sessionId: string,
+    data: Record<string, unknown>,
+    time: number,
+  ): void {
+    if (type === "tool/call") {
+      const name = data["name"];
+      const args =
+        typeof data["arguments"] === "string" ? data["arguments"] : "";
+      if (typeof name === "string" && name !== "") {
+        this.#onAnyToolCall?.(sessionId, workSummary(name, args));
+      }
+      if (args !== "") {
+        this.#onAnyUsage?.(
+          sessionId,
+          Math.max(1, Math.round(args.length / 4)),
+          time,
+        );
+      }
+      return;
+    }
+    if (type === "tool/result") {
+      const detail = toolResultDetail(data["message"]);
+      if (detail !== "") {
+        this.#onAnyUsage?.(
+          sessionId,
+          Math.max(1, Math.round(detail.length / 4)),
+          time,
+        );
+      }
+      return;
+    }
+    if (type === "assistant/message") {
+      const usage = data["usage"] as { outputTokens?: unknown } | undefined;
+      const out =
+        typeof usage?.outputTokens === "number" && usage.outputTokens > 0
+          ? usage.outputTokens
+          : Math.max(1, Math.round(JSON.stringify(data).length / 4));
+      this.#onAnyUsage?.(sessionId, out, time);
+    }
   }
 
   /** `agent/assistant-stream`：实时流帧 → 增量事件（`stream` / `thinking`）与性能读数。 */
@@ -370,11 +473,54 @@ export class HostEventNormalizer {
       );
       if (perfEvent !== undefined) events.push(perfEvent);
     }
-    if (chunk.type === "text-delta" && chunk.text !== "") {
-      this.#markEmitted(meta.turn, meta.step, chunk.text);
-      events.push({ type: "stream", sessionId, text: chunk.text });
+    const index = (chunk as { index?: unknown }).index;
+    const blockIndex = typeof index === "number" ? index : 0;
+    if (chunk.type === "block-start") {
+      this.#emittedByBlock.delete(
+        this.#blockKey(sessionId, meta.turn, meta.step, blockIndex),
+      );
+    } else if (chunk.type === "text-delta" && chunk.text !== "") {
+      this.#emitBlockDelta(
+        sessionId,
+        meta.turn,
+        meta.step,
+        blockIndex,
+        false,
+        chunk.text,
+        events,
+      );
     } else if (chunk.type === "reasoning-delta" && chunk.text !== "") {
-      events.push({ type: "thinking", sessionId, text: chunk.text });
+      this.#emitBlockDelta(
+        sessionId,
+        meta.turn,
+        meta.step,
+        blockIndex,
+        true,
+        chunk.text,
+        events,
+      );
+    } else if (chunk.type === "block-end") {
+      const isReasoning =
+        chunk.block?.type === "reasoning" || chunk.blockType === "reasoning";
+      const full =
+        chunk.block?.text ??
+        (chunk as StreamChunk & { text?: string }).text ??
+        "";
+      if (typeof full === "string" && full !== "") {
+        this.#emitBlockFull(
+          sessionId,
+          meta.turn,
+          meta.step,
+          blockIndex,
+          isReasoning,
+          full,
+          events,
+        );
+      } else {
+        this.#completedBlocks.add(
+          this.#blockKey(sessionId, meta.turn, meta.step, blockIndex),
+        );
+      }
     }
     return events.length === 0 ? EMPTY : events;
   }
@@ -477,6 +623,64 @@ export class HostEventNormalizer {
     this.#emitted.set(key, (this.#emitted.get(key) ?? "") + text);
   }
 
+  /** 块键：会话 + 回合 + 步 + 块序号（实时帧与结算数组共用，旧代 applyChunk 同口径）。 */
+  #blockKey(
+    sessionId: string,
+    turn: number,
+    step: number,
+    index: number,
+  ): string {
+    return `${sessionId}:${turn}:${step}:${index}`;
+  }
+
+  /** 块内增量：已完整处理的块跳过；累计块文本并交付对应 stream/thinking 事件。 */
+  #emitBlockDelta(
+    sessionId: string,
+    turn: number,
+    step: number,
+    index: number,
+    reasoning: boolean,
+    text: string,
+    events: DshEvent[],
+  ): void {
+    const key = this.#blockKey(sessionId, turn, step, index);
+    if (this.#completedBlocks.has(key)) return;
+    this.#emittedByBlock.set(key, (this.#emittedByBlock.get(key) ?? "") + text);
+    if (!reasoning) this.#markEmitted(turn, step, text);
+    events.push(
+      reasoning
+        ? { type: "thinking", sessionId, text }
+        : { type: "stream", sessionId, text },
+    );
+  }
+
+  /** 块结算：只补未输出的部分（前缀对齐；append-only 无法安全重写不一致内容）。 */
+  #emitBlockFull(
+    sessionId: string,
+    turn: number,
+    step: number,
+    index: number,
+    reasoning: boolean,
+    full: string,
+    events: DshEvent[],
+  ): void {
+    const key = this.#blockKey(sessionId, turn, step, index);
+    if (this.#completedBlocks.has(key)) return;
+    const done = this.#emittedByBlock.get(key) ?? "";
+    this.#emittedByBlock.delete(key);
+    this.#completedBlocks.add(key);
+    let rest = "";
+    if (done === "") rest = full;
+    else if (full.startsWith(done)) rest = full.slice(done.length);
+    if (rest === "") return;
+    if (!reasoning) this.#markEmitted(turn, step, rest);
+    events.push(
+      reasoning
+        ? { type: "thinking", sessionId, text: rest }
+        : { type: "stream", sessionId, text: rest },
+    );
+  }
+
   /** 按事件类型窄化（只处理 7a 子集；其余返回空数组 = 静默忽略）。 */
   #normalize(
     type: string,
@@ -497,12 +701,15 @@ export class HostEventNormalizer {
       }
       case "turn/end": {
         this.#emitted.clear();
+        this.#emittedByBlock.clear();
+        this.#completedBlocks.clear();
         const reason = turnEndReason(data["reason"]);
-        return [
+        const endEvent: DshEvent =
           reason === undefined
             ? { type: "turn-end" }
-            : { type: "turn-end", reason },
-        ];
+            : { type: "turn-end", reason };
+        const notice = turnEndNotice(data["reason"]);
+        return notice === undefined ? [endEvent] : [endEvent, notice];
       }
       case "step/start":
       case "step/end": {
@@ -565,6 +772,7 @@ export class HostEventNormalizer {
         const err = data["error"] as
           { name?: string; code?: string } | undefined;
         const meta = data["meta"];
+        const callId = toolResultCallId(message);
         // 工具结果也是输出内容 → 计入本步速率
         const perfEvents = this.#addPerfContent(
           sessionId,
@@ -582,8 +790,96 @@ export class HostEventNormalizer {
               ? (err.name ? err.name + ": " : "") + (detail || err.code || "")
               : detail,
             ...(meta === undefined ? {} : { meta }),
+            ...(callId === undefined ? {} : { callId }),
           },
         ];
+      }
+      case "assistant/attempt": {
+        // v0.1.5 起会话流式事件为一次性 assistant/attempt（stream 记录数组）：实时帧先到
+        // 则经块累计去重只补缺失；实时帧丢失 / 非流式 provider 时由这里兜底输出。
+        const stream = data["stream"];
+        if (!Array.isArray(stream) || stream.length === 0) return EMPTY;
+        const turn =
+          typeof data["turn"] === "number" ? data["turn"] : this.#scope.turn;
+        const step =
+          typeof data["step"] === "number" ? data["step"] : this.#scope.step;
+        const events: DshEvent[] = [];
+        for (const raw of stream as AssistantStreamRecord[]) {
+          if (raw === null || typeof raw !== "object") continue;
+          if (raw.type === "chunk") {
+            const chunk = raw.chunk;
+            if (chunk === undefined || chunk === null) continue;
+            const index =
+              typeof (chunk as { index?: unknown }).index === "number"
+                ? (chunk as { index: number }).index
+                : 0;
+            if (chunk.type === "block-start") {
+              this.#emittedByBlock.delete(
+                this.#blockKey(sessionId, turn, step, index),
+              );
+            } else if (chunk.type === "text-delta" && chunk.text !== "") {
+              this.#emitBlockDelta(
+                sessionId,
+                turn,
+                step,
+                index,
+                false,
+                chunk.text,
+                events,
+              );
+            } else if (chunk.type === "reasoning-delta" && chunk.text !== "") {
+              this.#emitBlockDelta(
+                sessionId,
+                turn,
+                step,
+                index,
+                true,
+                chunk.text,
+                events,
+              );
+            } else if (chunk.type === "block-end") {
+              const isReasoning =
+                chunk.block?.type === "reasoning" ||
+                chunk.blockType === "reasoning";
+              const full =
+                chunk.block?.text ??
+                (chunk as StreamChunk & { text?: string }).text ??
+                "";
+              if (typeof full === "string" && full !== "") {
+                this.#emitBlockFull(
+                  sessionId,
+                  turn,
+                  step,
+                  index,
+                  isReasoning,
+                  full,
+                  events,
+                );
+              } else {
+                this.#completedBlocks.add(
+                  this.#blockKey(sessionId, turn, step, index),
+                );
+              }
+            }
+          } else if (
+            raw.type === "text-chunks" ||
+            raw.type === "reasoning-chunks"
+          ) {
+            const full = raw.texts.join("");
+            if (full === "") continue;
+            this.#emitBlockFull(
+              sessionId,
+              turn,
+              step,
+              raw.index,
+              raw.type === "reasoning-chunks",
+              full,
+              events,
+            );
+          }
+          // tool-call-chunks 不产 stream 事件（工具调用由 tool/call 事件上屏）
+        }
+        return events.length === 0 ? EMPTY : events;
       }
       case "assistant/message": {
         const events: DshEvent[] = [];
@@ -636,24 +932,80 @@ export class HostEventNormalizer {
             tone: "info",
           });
         }
+        // 每 step 结算都定型（旧代 deliverFinalize；空正文也定型：该 step 可能只有工具调用）
+        events.push({
+          type: "finalize",
+          sessionId,
+          turn,
+          step,
+          ...(data["interrupted"] === true ? { interrupted: true } : {}),
+        });
         return events;
       }
-      case "user/message": {
-        // 人工输入由本地回显覆盖，不重复上屏；但**插件注入**（c-guide 的推进提示等）必须上屏，
-        // 否则「模型收到了什么」在界面上完全不可见（真机表现：提示只进模型、界面一片空白）。
-        const injected = ruleInjectionTextOf(data);
-        if (injected !== undefined) {
-          const rawId = data["id"];
-          return [
-            {
-              type: "rule-injection",
-              id: typeof rawId === "string" ? rawId : `${sessionId}:${time}`,
-              text: injected,
-            },
-          ];
+      case "user/message":
+      case "agent/inbox/spliced": {
+        const events: DshEvent[] = [];
+        // removedCount > 0 = 核心摘除了已认领的排队项（steer 在 step 边界、followup 在回合
+        // 开始）→ 通知认领（next-step 由认领路径转正，不重复发用户块）。
+        if (type === "agent/inbox/spliced") {
+          const removed = data["removedCount"];
+          const target = data["target"];
+          if (
+            typeof removed === "number" &&
+            removed > 0 &&
+            (target === "next-step" || target === "next-turn")
+          ) {
+            events.push({ type: "inbox-claim", target });
+          }
         }
-        // 事件本身仍推进 seq 游标
-        return EMPTY;
+        // 候选：user/message 本身；spliced 取 inserted 数组（内存会话形态）
+        const candidates: Record<string, unknown>[] = [];
+        if (type === "user/message") {
+          candidates.push(data);
+        } else {
+          const inserted = data["inserted"];
+          if (Array.isArray(inserted)) {
+            for (const item of inserted) {
+              if (item !== null && typeof item === "object") {
+                candidates.push(item as Record<string, unknown>);
+              }
+            }
+          }
+        }
+        for (const item of candidates) {
+          const rawId = item["id"];
+          const id = typeof rawId === "string" ? rawId : undefined;
+          // 双通道（user/message 与 spliced）可能携带同一注入消息 → 按 id 去重
+          if (id !== undefined && this.#renderedNoticeIds.has(id)) continue;
+          // 插件注入（无 notice form）：走用户块/规则注入实时通道
+          const ruleText = ruleInjectionTextOf(item);
+          if (ruleText !== undefined) {
+            if (id !== undefined) {
+              if (this.#renderedNoticeIds.size > 200) {
+                this.#renderedNoticeIds.clear();
+              }
+              this.#renderedNoticeIds.add(id);
+            }
+            events.push({
+              type: "rule-injection",
+              id: id ?? "",
+              text: ruleText,
+            });
+            continue;
+          }
+          // notice 形态注入：渲染为一行提示（不展开、不占用户消息块）
+          const summary = noticeSummaryOf(item);
+          if (summary === undefined) continue;
+          if (id !== undefined) {
+            if (this.#renderedNoticeIds.size > 200) {
+              this.#renderedNoticeIds.clear();
+            }
+            this.#renderedNoticeIds.add(id);
+          }
+          events.push({ type: "notice", text: summary, tone: "log" });
+        }
+        // 人工输入由本地回显覆盖，不重复上屏；事件本身仍推进 seq 游标
+        return events.length === 0 ? EMPTY : events;
       }
       case "session/title": {
         const title = data["title"];
@@ -669,6 +1021,9 @@ export class HostEventNormalizer {
               sessionId,
               operation: "clear",
               cleared: change.cleared,
+              ...(change.clearedAt === undefined
+                ? {}
+                : { clearedAt: change.clearedAt }),
             },
           ];
         }
@@ -693,15 +1048,34 @@ export class HostEventNormalizer {
         ];
       }
       case "todo/write": {
+        // 全量快照 latest-wins；非数组/异常快照按空列表清空（旧代同口径）
         const todos = data["todos"];
-        if (!Array.isArray(todos)) return EMPTY;
         return [
           {
             type: "todo-write",
             sessionId,
-            todos: todos as TodoItemLike[],
+            todos: Array.isArray(todos) ? (todos as TodoItemLike[]) : [],
           },
         ];
+      }
+      case "plan/mode": {
+        // 宿主载荷 `{active: boolean}`（DSH-CTX-API §8）；兼容字符串 on/off
+        const active = data["active"];
+        const value =
+          typeof active === "boolean"
+            ? active
+              ? "on"
+              : "off"
+            : active === "on" || active === "off"
+              ? active
+              : undefined;
+        if (value === undefined) return EMPTY;
+        return [{ type: "mode", sessionId, kind: "plan", value }];
+      }
+      case "permission/preset": {
+        const preset = data["preset"];
+        if (typeof preset !== "string" || preset === "") return EMPTY;
+        return [{ type: "mode", sessionId, kind: "permission", value: preset }];
       }
       case "sandbox/mode": {
         const mode = data["mode"];
@@ -825,6 +1199,7 @@ export class HostEventNormalizer {
           ];
         }
         if (type === "tool-workflow/agent-end") {
+          const outcome = data["outcome"];
           return [
             {
               type: "workflow",
@@ -832,6 +1207,13 @@ export class HostEventNormalizer {
               phase: "agent-end",
               label: "",
               ...seqDetail,
+              ...(typeof outcome === "string" && outcome !== ""
+                ? {
+                    detail:
+                      (typeof seq === "number" ? String(seq) + " " : "") +
+                      outcome,
+                  }
+                : {}),
               runId: run,
             },
           ];
@@ -850,13 +1232,29 @@ export class HostEventNormalizer {
       }
       case "command/run":
       case "command/done": {
-        const name = data["name"];
+        const commandId = data["commandId"];
+        const rawName = data["name"];
+        const runName = typeof rawName === "string" ? rawName : "";
+        if (
+          type === "command/run" &&
+          typeof commandId === "string" &&
+          runName !== ""
+        ) {
+          this.#commandNames.set(commandId, runName);
+        }
+        const paired =
+          type === "command/done" && typeof commandId === "string"
+            ? this.#commandNames.get(commandId)
+            : undefined;
+        if (type === "command/done" && typeof commandId === "string") {
+          this.#commandNames.delete(commandId);
+        }
         return [
           {
             type: "command",
             sessionId,
             phase: type === "command/run" ? "run" : "done",
-            name: typeof name === "string" ? name : "",
+            name: type === "command/run" ? runName : (paired ?? runName),
             ...(typeof data["text"] === "string" ? { text: data["text"] } : {}),
             ...(type === "command/done"
               ? { ok: data["kind"] === "success" }
@@ -866,16 +1264,23 @@ export class HostEventNormalizer {
       }
       case "hook/invoked":
       case "hook/result": {
+        const decision =
+          typeof data["decision"] === "string" ? data["decision"] : "";
+        const exitCode = data["exitCode"];
+        const ok =
+          type === "hook/invoked"
+            ? data["ok"] !== false && data["kind"] !== "blocked"
+            : typeof exitCode === "number"
+              ? exitCode === 0
+              : decision === "allow" || decision === "pass";
         return [
           {
             type: "hook",
             sessionId,
             phase: type === "hook/invoked" ? "invoked" : "result",
             point: typeof data["point"] === "string" ? data["point"] : "hook",
-            ...(typeof data["decision"] === "string"
-              ? { decision: data["decision"] }
-              : {}),
-            ok: data["ok"] !== false && data["kind"] !== "blocked",
+            ...(decision !== "" ? { decision } : {}),
+            ok,
           },
         ];
       }
@@ -886,6 +1291,104 @@ export class HostEventNormalizer {
             type: "compaction",
             phase: type === "compaction/start" ? "start" : "end",
             sessionId,
+          },
+        ];
+      }
+      case "compaction/summary": {
+        // 压缩摘要：text 取首个非空文本块首行入 toast；完整原始载荷随事件带出
+        const blocks = data["summary"];
+        const firstText = Array.isArray(blocks)
+          ? blocks.find(
+              (b): b is { text: string } =>
+                b !== null &&
+                typeof b === "object" &&
+                (b as { type?: unknown }).type === "text" &&
+                typeof (b as { text?: unknown }).text === "string" &&
+                (b as { text: string }).text.trim() !== "",
+            )
+          : undefined;
+        return [
+          {
+            type: "compaction-summary",
+            sessionId,
+            text: firstText?.text ?? "",
+            raw: data as never,
+          },
+        ];
+      }
+      case "compaction/prune": {
+        // 压缩剪枝：被遮蔽事件号 → 流水线打灰；同时产计数 toast
+        const seqs = Array.isArray(data["shadowedSeqs"])
+          ? data["shadowedSeqs"].filter(
+              (n): n is number => typeof n === "number",
+            )
+          : [];
+        const tokenCount =
+          typeof data["shadowedTokenCount"] === "number"
+            ? data["shadowedTokenCount"]
+            : 0;
+        return [
+          {
+            type: "compaction-prune",
+            sessionId,
+            nodeCount: seqs.length,
+            tokenCount,
+            ...(seqs.length === 0 ? {} : { seqs }),
+          },
+        ];
+      }
+      case "feedback/record": {
+        const text = data["text"];
+        return [
+          {
+            type: "feedback",
+            sessionId,
+            text: typeof text === "string" ? text : "",
+          },
+        ];
+      }
+      case "schedule/change": {
+        // schedule 提醒：{version:1, operation: create|delete|dispatch, id?}
+        const op = data["operation"];
+        if (op !== "create" && op !== "delete" && op !== "dispatch") {
+          return EMPTY;
+        }
+        const id = data["id"];
+        return [
+          {
+            type: "schedule",
+            sessionId,
+            operation: op,
+            ...(typeof id === "string" ? { id } : {}),
+          },
+        ];
+      }
+      case "tool/ptc-dispatch-start": {
+        const name = data["name"];
+        const args = data["arguments"];
+        return [
+          {
+            type: "code-dispatch",
+            sessionId,
+            phase: "start",
+            name: typeof name === "string" ? name : "",
+            summary: summarizeToolArguments(
+              typeof args === "string" ? args : "",
+            ),
+            ok: true,
+          },
+        ];
+      }
+      case "tool/ptc-dispatch": {
+        const name = data["name"];
+        return [
+          {
+            type: "code-dispatch",
+            sessionId,
+            phase: "settle",
+            name: typeof name === "string" ? name : "",
+            summary: "",
+            ok: data["isError"] !== true,
           },
         ];
       }

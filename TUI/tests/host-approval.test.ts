@@ -157,3 +157,70 @@ test("服务面缺失 / 形状不符时观察者退化为空注销", () => {
     "function",
   );
 });
+
+test("审批草稿明细：tool/call 参数登记表按 callId 取命令全文；裁定后清理", async () => {
+  const { ToolCallCache, approvalDetailOf } =
+    await import("../src/app/adapter/approval-tool-calls.ts");
+  const cache = new ToolCallCache();
+  const detail = approvalDetailOf(
+    "bash",
+    JSON.stringify({ command: "rm -rf /tmp/x", description: "清理" }),
+    "rm -rf /tmp/x",
+  );
+  assert.equal(detail.command, "rm -rf /tmp/x");
+  assert.equal(detail.summary, "rm -rf /tmp/x");
+  cache.remember(
+    "c1",
+    "bash",
+    JSON.stringify({ command: "echo hi" }),
+    "echo hi",
+  );
+  assert.equal(cache.get("c1")?.command, "echo hi");
+  cache.delete("c1");
+  assert.equal(cache.get("c1"), undefined);
+  // 非 JSON 参数：原样作命令；空参数：仅摘要
+  assert.equal(approvalDetailOf("bash", "ls -la", "ls -la").command, "ls -la");
+  assert.equal(approvalDetailOf("bash", "", "(无参数)").command, undefined);
+
+  const events: DshEvent[] = [];
+  const forgotten: string[] = [];
+  const bridge = createApprovalBridge({
+    timeoutMs: 1000,
+    emit: (event) => events.push(event),
+    now: () => 5_000,
+    schedule: () => 1,
+    cancelSchedule: () => {},
+    detailOf: (callId) => (callId === "c1" ? detail : undefined),
+    forgetCall: (callId) => {
+      if (callId !== undefined) forgotten.push(callId);
+    },
+  });
+  const pending = bridge.answerer(
+    { toolName: "bash", callId: "c1", reason: "执行命令" },
+    () => Promise.resolve("unavailable" as const),
+  );
+  assert.equal(events[0]?.type, "approval");
+  const prompt = (events[0] as { prompt: string }).prompt;
+  assert.match(prompt, /允许工具 bash 执行\?：执行命令/);
+  assert.match(prompt, /命令：\nrm -rf \/tmp\/x/);
+  // detail 的 summary 与 command 相同 → 不重复出「参数：」
+  assert.doesNotMatch(prompt, /参数：rm -rf/);
+  bridge.approve("approval-0", false);
+  assert.equal(await pending, "rejected");
+  assert.deepEqual(forgotten, ["c1"]);
+});
+
+test("buildApprovalPrompt：无明细退化单行；仅摘要不重复命令段", () => {
+  assert.equal(
+    buildApprovalPrompt({ agent: null, toolName: "read" }, undefined),
+    "允许工具 read 执行?",
+  );
+  assert.equal(
+    buildApprovalPrompt(
+      { agent: null, toolName: "bash", reason: "理由" },
+      { toolName: "bash", summary: "echo hi" },
+      { tool: "bash", command: "echo hi", summary: "echo hi" },
+    ),
+    ["允许工具 bash 执行?：理由", "命令：", "echo hi"].join("\n"),
+  );
+});

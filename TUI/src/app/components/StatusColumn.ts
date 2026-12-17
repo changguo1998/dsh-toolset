@@ -84,6 +84,8 @@ interface StatusItem {
   wrap?: WrapSpec;
   /** 自定义行（横向 box；给出时忽略 segments 的出行, 用于需要独立分配宽度的条目）。 */
   row?: Node;
+  /** 自定义行的 L3 单行变体（名称不折行；缺省 = row）。 */
+  rowSingle?: Node;
   /** 已完成（L1 先隐藏） */
   done: boolean;
   /** 进行中（L2 只留这些；L3 压 1 行） */
@@ -200,7 +202,11 @@ function headLeaf(head: FrameSegment[], width?: number): StyledText {
  *  （历史 goal 条目在 L3 本会是「标题 + 正文」两行，旧实现取 `rows[0]` 只留标题；
  *   但 goal 块 L2 起即 titleOnly，该分支不可达。） */
 function itemLeaves(item: StatusItem, level: FoldLevel): Node[] {
-  if (item.row !== undefined) return [item.row];
+  if (item.row !== undefined) {
+    return [
+      level >= 3 && item.rowSingle !== undefined ? item.rowSingle : item.row,
+    ];
+  }
   const wrap: WrapSpec = level >= 3 ? { mode: "none" } : (item.wrap ?? {});
   const body = styled(item.segments, {
     hanging: item.hanging,
@@ -286,22 +292,29 @@ function flexItem(
     active?: boolean;
   } = {},
 ): StatusItem {
-  const leaves: Node[] = [
-    styled(
-      [seg(`${symbol} `, options.fg === undefined ? {} : { fg: options.fg })],
-      { wrap: { mode: "none", hint: "none" } },
-    ),
-    styled([seg(name, options.done === true ? { fg: "gray" } : {})], {
-      wrap: { mode: "word" },
-      widthStyle: "fill",
-      widthMin: 1,
-    }),
-  ];
-  if (tail !== "")
-    leaves.push(styled([seg(tail)], { wrap: { mode: "none", hint: "none" } }));
+  // `singleLine`：L3「每条压一行」时名称也不折行（截断交拼帧层）；L0-L2 名称按词折行。
+  const build = (singleLine: boolean): Node => {
+    const leaves: Node[] = [
+      styled(
+        [seg(`${symbol} `, options.fg === undefined ? {} : { fg: options.fg })],
+        { wrap: { mode: "none", hint: "none" } },
+      ),
+      styled([seg(name, options.done === true ? { fg: "gray" } : {})], {
+        wrap: singleLine ? { mode: "none", hint: "none" } : { mode: "word" },
+        widthStyle: "fill",
+        widthMin: 1,
+      }),
+    ];
+    if (tail !== "")
+      leaves.push(
+        styled([seg(tail)], { wrap: { mode: "none", hint: "none" } }),
+      );
+    return h(leaves);
+  };
   return {
     segments: [],
-    row: h(leaves),
+    row: build(false),
+    rowSingle: build(true),
     hanging: 0,
     done: options.done ?? false,
     active: options.active ?? false,

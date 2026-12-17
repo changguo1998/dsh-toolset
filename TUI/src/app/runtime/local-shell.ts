@@ -308,6 +308,8 @@ export interface LocalShellHost {
   /** 告警出口（同 key 只报一次） */
   warn(key: string, message: string): void;
   now(): number;
+  /** 已进入收尾（迟到的执行结果丢弃，不再上屏/落文件） */
+  isDisposed?: (() => boolean) | undefined;
   /** 上屏：kind="shell" 行（回合区），由 App 双写状态缓冲与节缓存 */
   deliver(lines: readonly ShellOutputLine[]): void;
   /** 一条提示（notice 行） */
@@ -362,11 +364,14 @@ export function createLocalShell(host: LocalShellHost): LocalShell {
       if (text === "") return;
       const cwd = resolveShellCwd(host.cwd());
       const cwdLabel = cwd ?? process.cwd();
+      // 命令回显先行入回合区（用户即时看到已提交了什么；旧代 TUI#37 口径）
+      host.deliver([{ text: `$ ${text}`, tone: "info" }]);
+      if (host.isDisposed?.() === true) return;
       const checked = checkGuard(text);
       const startedAt = host.now();
-      // 命中拦截：不执行，只上屏回执 + 落一条「未执行」记录
+      // 命中拦截：不执行，只上屏回执 + 落一条「未执行」记录（回显行已先行交付）
       if (checked.receipt !== null) {
-        host.deliver(shellGuardBlockedLines(text, checked.receipt));
+        host.deliver(shellGuardBlockedLines(text, checked.receipt).slice(1));
         logNotice(host, host.sessionId(), {
           command: text,
           cwd: cwdLabel,
@@ -376,15 +381,19 @@ export function createLocalShell(host: LocalShellHost): LocalShell {
         });
         return;
       }
+      // 复查被跳过（fail-open）：紧跟命令回显留一行痕迹，不静默
+      if (checked.skipped) host.deliver([SHELL_GUARD_SKIPPED_LINE]);
       const result = await runner(text, {
         ...(cwd === undefined ? {} : { cwd }),
         timeoutMs,
         maxOutputChars,
       });
+      if (host.isDisposed?.() === true) return;
       const elapsedMs = Math.max(0, host.now() - startedAt);
-      const lines = shellResultLines(text, result, elapsedMs, timeoutMs);
-      // 复查被跳过（fail-open）：紧跟命令回显留一行痕迹，不静默
-      if (checked.skipped) lines.splice(1, 0, SHELL_GUARD_SKIPPED_LINE);
+      // 跳过 shellResultLines 的命令回显行（首行已在提交时交付）
+      const lines = shellResultLines(text, result, elapsedMs, timeoutMs).slice(
+        1,
+      );
       host.deliver(lines);
       logNotice(host, host.sessionId(), {
         command: text,

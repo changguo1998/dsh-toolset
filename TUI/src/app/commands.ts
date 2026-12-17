@@ -309,6 +309,9 @@ export type SlashRoute =
   | "copy"
   | "init"
   | "symbol-unify"
+  | "fork"
+  | "settings"
+  | "config"
   | "detect-char-width"
   | "quit-clean"
   | "quit-restart"
@@ -328,6 +331,16 @@ export const LOCAL_COMMANDS: readonly {
 }[] = [
   { name: "help", route: "help", desc: "本帮助（命令与快捷键）" },
   { name: "quit", route: "quit", desc: "退出 TUI" },
+  {
+    name: "settings",
+    route: "settings",
+    desc: "只读展示全部宿主设置项（secret 脱敏）",
+  },
+  {
+    name: "config",
+    route: "config",
+    desc: "插件条目配置：/config [list | show <id> | set <id> <key>=<value> | unset <id> <key>]",
+  },
   {
     name: "theme",
     route: "theme",
@@ -403,7 +416,7 @@ export const LOCAL_COMMANDS: readonly {
   {
     name: "task",
     route: "task",
-    desc: "任务树面板（cFlow 未完成节点；↑/↓ 选择、Enter 详情）",
+    desc: "任务树面板（cFlow 全部树：活跃树展开、已完成树与节点默认折叠；空格展开/折叠、Enter 详情、r 刷新）",
   },
   {
     name: "guard",
@@ -418,7 +431,7 @@ export const LOCAL_COMMANDS: readonly {
   {
     name: "memory",
     route: "memory",
-    desc: "记忆面板（cMemory 三级条目；Enter 详情）",
+    desc: "记忆面板（无参列 cMemory 三级条目；带 search/show/delete 等参数交宿主 /memory 命令）",
   },
   {
     name: "files",
@@ -453,12 +466,17 @@ export const LOCAL_COMMANDS: readonly {
   {
     name: "init",
     route: "init",
-    desc: "当前目录无 AGENTS.md 时注入初始化指令（模型据此写 AGENTS.md）",
+    desc: "当前会话目录无 AGENTS.md 时注入初始化指令（模型据此写 AGENTS.md）",
   },
   {
     name: "symbol-unify",
     route: "symbol-unify",
-    desc: "模型输出符号统一：/symbol-unify [on|off]（无参即切换）",
+    desc: "模型输出符号统一偏好（需 symbol-normalizer 服务；未挂载时输出原文透传）",
+  },
+  {
+    name: "fork",
+    route: "fork",
+    desc: "分叉当前会话为新会话（sessions.fork）",
   },
   {
     name: "detect-char-width",
@@ -475,6 +493,11 @@ export const LOCAL_COMMANDS: readonly {
     desc: "删本会话记录与历史后退出（弹确认面板，不可恢复）",
   },
   {
+    name: "clean",
+    route: "quit-clean",
+    desc: "同 /cleanquit（清理本会话并退出，需确认）",
+  },
+  {
     name: "restart",
     route: "quit-restart",
     desc: "写交接文件后以退出码 75 退出，由启动器重启 dsh（需启动器声明交接文件）",
@@ -488,6 +511,7 @@ export const LOCAL_ALIASES: ReadonlySet<string> = new Set([
   "thinking",
   "usage",
   "context",
+  "clean",
 ]);
 
 /** 命令名 → 路由（模块加载时构建一次；不在目录中的名字落 registry 转发） */

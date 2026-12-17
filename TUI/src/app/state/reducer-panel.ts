@@ -138,31 +138,6 @@ export function reducePanel(
           [action.sessionId]: action.policy,
         },
       };
-    case "jobs-panel-open":
-      return { ...state, jobsPanel: { index: 0 } };
-    case "jobs-panel-move": {
-      // 上下移动高亮行（clamp 到列表范围）
-      const size = state.jobs.length;
-      if (size === 0) return state;
-      const index = Math.max(
-        0,
-        Math.min(size - 1, action.focus + action.delta),
-      );
-      return { ...state, jobsPanel: { index } };
-    }
-    case "jobs-panel-page": {
-      // PgUp/PgDn 整页移动（页高由调用方按回合区可视行数给出；与 command-panel-page 同口径）
-      const size = state.jobs.length;
-      if (size === 0 || !state.jobsPanel) return state;
-      const step = Math.max(1, action.page) * action.delta;
-      const index = Math.max(
-        0,
-        Math.min(size - 1, state.jobsPanel.index + step),
-      );
-      return { ...state, jobsPanel: { index } };
-    }
-    case "jobs-panel-close":
-      return { ...state, jobsPanel: null };
     case "command-panel-open":
       // 打开共享列表面板：先置 loading，数据经 command-panel-data 到达后填充
       return {
@@ -222,17 +197,34 @@ export function reducePanel(
       // 数据 last-write-wins：仅当前面板 kind 一致时写入（挡迟到数据覆盖新面板）
       const panel = state.commandPanel;
       if (!panel || panel.kind !== action.kind) return state;
-      // 默认折叠集合按行上的 `foldDefault` 重算（活跃树展开、已完成树与已完成节点折叠）
-      const collapsed = defaultCollapsedOf(action.rows);
+      // 折叠态保持（/task 2s 保鲜重拉）：已有键沿用用户当前折叠选择（展开过的不被默认值
+      // 重新折叠，收起过的也不被默认值展开），新出现/重新出现的键才采用行上的 `foldDefault`；
+      // 随后按可见行收拢高亮。
+      const newFoldable = new Set(
+        action.rows
+          .filter((row) => row.foldable === true && row.foldKey !== undefined)
+          .map((row) => row.foldKey!),
+      );
+      const oldKeys = new Set(
+        panel.rows
+          .filter((row) => row.foldable === true && row.foldKey !== undefined)
+          .map((row) => row.foldKey!),
+      );
+      const collapsed = (panel.collapsed ?? []).filter(
+        (key) => oldKeys.has(key) && newFoldable.has(key),
+      );
+      for (const key of defaultCollapsedOf(action.rows)) {
+        if (!oldKeys.has(key) && !collapsed.includes(key)) collapsed.push(key);
+      }
       const visible = visiblePanelIndexes(action.rows, collapsed);
+      const index = visible.includes(panel.index)
+        ? panel.index
+        : (visible.find((item) => item >= panel.index) ?? visible.at(-1) ?? 0);
       return {
         ...state,
         commandPanel: {
           kind: panel.kind,
-          index: Math.max(
-            0,
-            Math.min(panel.index, Math.max(0, visible.length - 1)),
-          ),
+          index,
           rows: action.rows,
           collapsed,
           ...(action.error === undefined ? {} : { error: action.error }),

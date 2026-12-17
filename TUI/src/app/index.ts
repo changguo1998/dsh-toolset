@@ -24,6 +24,7 @@ import {
 } from "./adapter/host-alias.ts";
 import { canExitOnCtrlD, CTRL_C_DOUBLE_MS } from "./adapter/exit-guards.ts";
 import { formatNoticeLine } from "./adapter/notice-format.ts";
+import { workSummary } from "./adapter/history-normalize.ts";
 import {
   installStderrBridge,
   type StderrBridge,
@@ -38,11 +39,19 @@ import {
   registerApprovalObserver,
   type ApprovalBridge,
 } from "./adapter/host-approval.ts";
-import { applyJobDescriptions, jobDescriptionOf } from "./adapter/host-jobs.ts";
+import { ToolCallCache } from "./adapter/approval-tool-calls.ts";
+import { maxApprovalScroll } from "./components/ApprovalPrompt.ts";
+import {
+  applyJobDescriptions,
+  asJobsFace,
+  jobDescriptionOf,
+  readJobs,
+} from "./adapter/host-jobs.ts";
 import { asFileReferences } from "./adapter/host-files.ts";
 import { asCacheHitMonitor, readCacheJudge } from "./adapter/host-cache.ts";
 import {
   createContextWindowCache,
+  readAgentSelection,
   type ContextWindowCache,
 } from "./adapter/host-model.ts";
 import {
@@ -95,6 +104,7 @@ import {
   answerExitConfirm,
   cleanEmptySessions,
   closeApproval,
+  finishExit,
   quitRestart,
   requestExit,
   requestExitConfirm,
@@ -121,7 +131,12 @@ import {
 import { appendShellRecord } from "./adapter/shell-log.ts";
 import { frameGeometry } from "./layout/geometry.ts";
 import { sectionsFromBuffer } from "./layout/pipeline/replay.ts";
-import { applyDelivery, createSections } from "./layout/pipeline/sections.ts";
+import {
+  allSections,
+  applyDelivery,
+  createSections,
+  lastTextOfSources,
+} from "./layout/pipeline/sections.ts";
 import {
   mergeWidthSymbols,
   readWidthSymbols,
@@ -167,6 +182,7 @@ import {
   smallTerminal,
   SMALL_TERMINAL_NOTICE,
   type Bell,
+  type DisposeOptions,
   type Lifecycle,
   type StatusTicker,
 } from "./runtime/lifecycle.ts";
@@ -237,6 +253,14 @@ export interface AppDependencies {
   renderer: Renderer;
   /** 宿主 agent 句柄（结构面；缺失时提交返回 none 并提示） */
   agent?: unknown;
+  /** 初始会话句柄（装配入口创建/恢复后交给 App 托管：首次切换与退出时统一释放） */
+  initialHandle?: AgentSessionHandle | undefined;
+  /** 会话/命令工作目录（缺省 `process.cwd()`；`/new`、`/init`、状态行首帧共用） */
+  cwd?: string | undefined;
+  /** 展示配置 `messageGutter`（0..20，缺省 4；由 main 归一化后传入） */
+  messageGutter?: number | undefined;
+  /** 退出空会话清理超时上限（ms，缺省 5000；测试注入更短值） */
+  cleanTimeoutMs?: number | undefined;
   /** 会话 id（装配完成后不会再变，7a 单会话） */
   sessionId?: string | undefined;
   /** `cBoundary` 服务惰读（缺失时审批面板照常，只是无历史上下文缓存） */
@@ -253,6 +277,12 @@ export interface AppDependencies {
   cCommand?: (() => unknown) | undefined;
   /** 宿主命令表 `commands` 惰读（slash 行派发出口；缺失时未命中一律 fail-close） */
   commands?: (() => unknown) | undefined;
+  /** 宿主 settings 服务惰读（/settings 只读展示） */
+  settings?: (() => unknown) | undefined;
+  /** 宿主 config-editor 服务惰读（/config 条目配置编辑） */
+  configEditor?: (() => unknown) | undefined;
+  /** symbol-normalizer 服务惰读（/symbol-unify 可用性说明；本仓默认未挂载） */
+  symbolNormalizer?: (() => unknown) | undefined;
   /** `fileReferences` 服务惰读（`@` 文件提及；缺失时整特性关闭） */
   fileReferences?: (() => unknown) | undefined;
   /** `llm` 服务惰读（模型目录与推理元数据；缺失时 /model 面板不可用） */
@@ -346,6 +376,8 @@ export class App {
   /** 提交通道（/session 切换与 /new 采纳新 agent 后重建） */
   #submitter: Submitter;
   readonly #approval: ApprovalBridge;
+  /** tool/call 参数短期登记（审批草稿命令全文；裁定后清理） */
+  readonly #toolCalls: ToolCallCache;
   readonly #frameLoop: FrameLoop;
   readonly #lifecycle: Lifecycle;
   readonly #ticker: StatusTicker;
@@ -353,11 +385,18 @@ export class App {
   readonly #columnProbe: StatusColumnProbe;
   readonly #mention: MentionScheduler;
   readonly #exit: (code: number) => void;
-  /** 当前宿主 agent 句柄（切换会话后换新；`null` = 初始句柄不归本类释放） */
+  /** 当前宿主 agent 句柄（初始句柄随装配移交；切换会话后换新） */
   #agent: unknown;
   #handle: AgentSessionHandle | undefined;
+  /** 会话/命令工作目录（`config.cwd ?? process.cwd()`；`/new` 与 `/init` 使用） */
+  readonly #cwd: string;
+  /** 退出空会话清理超时上限（ms） */
+  readonly #cleanTimeoutMs: number;
   readonly #cCommand: (() => unknown) | undefined;
   readonly #commands: (() => unknown) | undefined;
+  readonly #settings: (() => unknown) | undefined;
+  readonly #configEditor: (() => unknown) | undefined;
+  readonly #symbolNormalizer: (() => unknown) | undefined;
   readonly #fileReferences: (() => unknown) | undefined;
   readonly #llm: (() => unknown) | undefined;
   readonly #agentDefaultModel: (() => unknown) | undefined;
@@ -392,6 +431,8 @@ export class App {
   readonly #bell: Bell;
   /** 运行期 stderr 桥（启动时装、收尾时还原） */
   #stderrBridge: StderrBridge | undefined;
+  /** jobs 事件订阅注销（旧代 jobs.events.subscribe 同口径；切换会话时重订） */
+  #jobsUnsub: (() => void) | undefined;
   /** 命令动作面（`controller/command-actions.ts`；控制器只做装配与派发） */
   readonly #actions: CommandActions;
   /** 当前列表面板的命令与过滤词（面板内 `r` 手动重拉用；面板关闭即清空） */
@@ -437,6 +478,9 @@ export class App {
   #steerFallbackNoticed = false;
   /** 启动即恢复（`-c` / `--resume`）：`#start` 后补一次历史重放 */
   readonly #resumedAtLaunch: boolean;
+  /** 启动恢复重放期间挂起的块交付（旧代 bootLogPending 同口径：重放会替换节缓存，
+   *  期间到达的 notice / 提示先缓存，重放落定后按序补发，避免被清掉）。 */
+  #bootLogPending: BlockDelivery[] | null = null;
   /** `$` 模式执行面（复查 → 本地子进程 → 上屏 → 落文件） */
   readonly #shell: LocalShell;
 
@@ -445,8 +489,14 @@ export class App {
     this.#now = deps.now ?? ((): number => Date.now());
     this.#exit = deps.exit ?? ((code: number): void => void process.exit(code));
     this.#agent = deps.agent;
+    this.#handle = deps.initialHandle;
+    this.#cwd = deps.cwd ?? process.cwd();
+    this.#cleanTimeoutMs = deps.cleanTimeoutMs ?? 5000;
     this.#cCommand = deps.cCommand;
     this.#commands = deps.commands;
+    this.#settings = deps.settings;
+    this.#configEditor = deps.configEditor;
+    this.#symbolNormalizer = deps.symbolNormalizer;
     this.#fileReferences = deps.fileReferences;
     this.#llm = deps.llm;
     this.#agentDefaultModel = deps.agentDefaultModel;
@@ -503,6 +553,9 @@ export class App {
         ...(deps.notifyEnabled === undefined
           ? {}
           : { notifyEnabled: deps.notifyEnabled }),
+        ...(deps.messageGutter === undefined
+          ? {}
+          : { messageGutter: deps.messageGutter }),
         // tui.config.json 的 layout 段（与旧代同口径灌进状态：状态列宽分母 / 回合区高与排列 /
         // 底部两行高；缺字段一律走布局层默认公式）
         ...(deps.layout?.footerHeight === undefined
@@ -539,6 +592,13 @@ export class App {
     this.#submitter = createSubmitter(deps.agent);
     this.#normalizer = new HostEventNormalizer({
       activeSessionId: () => this.#state.activeSessionId,
+      // 非活跃会话（子代理）的活动样本先于活跃过滤记录：状态列 Agents 行 work / tps
+      onAnyToolCall: (sessionId, summary) => {
+        this.#columnProbe.noteToolCall(sessionId, summary);
+      },
+      onAnyUsage: (sessionId, tokens, time) => {
+        this.#columnProbe.noteUsage(sessionId, tokens, time);
+      },
     });
     const history = createApprovalHistoryCache();
     const boundary = deps.boundary;
@@ -546,6 +606,7 @@ export class App {
       const off = registerApprovalObserver(boundary(), history);
       this.#unsubscribe.push(off);
     }
+    this.#toolCalls = new ToolCallCache();
     this.#approval = createApprovalBridge({
       ...(deps.approvalTimeoutMs === undefined
         ? {}
@@ -553,13 +614,19 @@ export class App {
       history,
       now: this.#now,
       emit: (event) => this.applyEvent(event),
+      detailOf: (callId) =>
+        callId === undefined ? undefined : this.#toolCalls.get(callId),
+      forgetCall: (callId) => {
+        if (callId !== undefined) this.#toolCalls.delete(callId);
+      },
     });
     this.#questionBridge = createQuestionBridge({
       emit: (event) => this.applyEvent(event),
     });
     this.#bell = createBell({
       ring: () => this.#renderer.bell?.(),
-      enabled: deps.notifyEnabled === true,
+      // 旧代缺省 = 开启（`notify.enabled` 未配置即 true）；仅显式 false 关闭
+      enabled: deps.notifyEnabled !== false,
       ...(deps.notifyIdleThresholdMs === undefined
         ? {}
         : { idleThresholdMs: deps.notifyIdleThresholdMs }),
@@ -573,6 +640,9 @@ export class App {
       onInteraction: () => this.#bell.beginInteractive(),
       // 子代理活动：立即刷新状态列 Agents 块（事件面不可靠时轮询兜底）
       onSubagentActivity: () => this.#columnProbe.tick(),
+      // 问答面板「上文」：最近一段非思考正文（模型说明 / 用户块；旧代 3.2.10）
+      questionSource: () =>
+        lastTextOfSources(this.#sections, ["assistant", "user"]),
       ...(deps.approvalTimeoutMs === undefined
         ? {}
         : { approvalTimeoutMs: deps.approvalTimeoutMs }),
@@ -641,6 +711,8 @@ export class App {
         this.dispatch({ type: "status", status: { time: formatClock(now) } });
         // cwd 与 git 摘要：与旧代同口径每拍刷新（git 单飞，未回不叠发）
         void this.#refreshStatusSources();
+        // 模型段周期刷新（接管外部切换/宿主默认模型晚到；值变化才落态）
+        this.#refreshModelStatus();
         // 会话别名（cSync.aliasList，值变化才落状态；缺面静默跳过）
         void this.#refreshSessionAlias();
         // 缓存命中判定（cacheHitMonitor，值变化才落状态；缺面不着色）
@@ -675,6 +747,7 @@ export class App {
       guard: () => deps.guard?.(),
       warn: (key, message) => this.#warnOnce(`shell:${key}`, message),
       now: this.#now,
+      isDisposed: () => this.#lifecycle.disposed,
       deliver: (lines) => this.#deliverShellLines(lines),
       notice: (text, tone) => this.#notice(text, tone),
       writeLog: (sessionId, record) => writeShellLog(sessionId, record),
@@ -702,8 +775,18 @@ export class App {
   }
 
   /** 幂等收尾：`exit: false` = 只恢复终端（宿主卸载 / 插件重载） */
-  dispose(options?: { exit?: boolean }): void {
+  dispose(options?: DisposeOptions): void {
     this.#lifecycle.dispose(options);
+  }
+
+  /** 配置热更新：就地切主题（不重建 fiber；`planConfigUpdate` 判定 theme 变化时调用）。 */
+  applyLiveTheme(theme: ThemeId): void {
+    this.#actions.applyTheme(theme);
+  }
+
+  /** 配置热更新：需重启的键提示（写回合区 notice，保留会话）。 */
+  configNotice(text: string): void {
+    this.#notice(text, "warn");
   }
 
   /** 立即出帧（首帧 / 测试）。 */
@@ -742,12 +825,22 @@ export class App {
       this.#restoreSessionModel();
       // 会话换了：命令原文 → description 的映射属于上一会话的 job，一并清掉
       this.#jobDescriptions.clear();
+      // jobs 事件订阅按 owner（活跃会话）过滤：换会话后重订并拉一次快照
+      this.#subscribeJobs();
       // 切换后按配置清一次空会话（启动与退出之外的第三个时机；启动识别那一次不算切换）
       if (this.#autoCleanEmpty && prev.activeSessionId !== null) {
         this.#cleanAfterSwitch();
       }
     } else if (!this.#restoring && localSwitchesChanged(prev, next)) {
       this.#sessionState.schedule(next.activeSessionId, next);
+    }
+    // 需交互面板关闭（提交 / 取消 / 超时）→ 停止催促响铃；统一在此判定覆盖按键与事件路径
+    if (
+      (prev.approval !== null || prev.question !== null) &&
+      next.approval === null &&
+      next.question === null
+    ) {
+      this.#bell.stopInteractive();
     }
     // `@` 提及候选来自宿主（异步）：token 变化才排一次去抖查询
     this.#mention.sync(prev);
@@ -764,9 +857,26 @@ export class App {
    * `usage` 到达时顺手解析上下文窗口（分母迟到不影响本轮显示：先显绝对量，读到再补）。
    */
   applyEvent(event: DshEvent): void {
+    // 审批失效事件只关对应面板（多审批/迟到事件不误关新面板；旧代 wiring 同口径）
+    if (
+      event.type === "approval-closed" &&
+      event.id !== this.#state.approval?.id
+    ) {
+      return;
+    }
     if (event.type === "tool-call") {
-      // 会话级活动样本：Agents 行的 `work` 段（最近一次工具调用摘要）
-      this.#columnProbe.noteToolCall(event.sessionId, event.summary);
+      // 会话级活动样本：Agents 行的 `work` 段（工具名 + 摘要，旧代 workSummary 同口径）
+      this.#columnProbe.noteToolCall(
+        event.sessionId,
+        workSummary(event.name, event.args ?? event.summary),
+      );
+      // 审批草稿明细（命令全文 / 摘要）：按 callId 登记，裁定/超时后清理（旧代 3.3.3）
+      this.#toolCalls.remember(
+        event.callId,
+        event.name,
+        event.args ?? "",
+        event.summary,
+      );
       if (event.name === "bash") {
         const mapped = jobDescriptionOf(event.args);
         if (mapped !== undefined) this.#rememberJobDescription(mapped);
@@ -783,6 +893,16 @@ export class App {
     }
     this.#bridge.onEvent(event);
     if (event.type === "usage") this.#resolveUsageWindow();
+    // turn 结束后警告：本回合剔除的非打印控制字符（渲染保护兜底；旧代 warnStrippedChars）
+    if (event.type === "turn-end") this.#warnStrippedChars();
+  }
+
+  /** turn 结束后警告本回合剔除的非打印控制字符并清零计数。 */
+  #warnStrippedChars(): void {
+    const n = this.#state.strippedChars;
+    if (n <= 0) return;
+    this.#notice(`已过滤 ${n} 个非打印控制字符（渲染保护）`, "warn");
+    this.dispatch({ type: "clear-stripped" });
   }
 
   /** 模型选择合并（`controller/restore.ts`）。 */
@@ -809,9 +929,20 @@ export class App {
     restoreSessionModel(this.#restoreDeps());
   }
 
-  /** 启动即恢复的历史重放（`controller/restore.ts`）。 */
+  /** 启动即恢复的历史重放（`controller/restore.ts`）；重放期间挂起的交付在落定后补发。 */
   #replayResumedSession(): void {
-    replayResumedSessionOf(this.#restoreDeps());
+    if (!this.#resumedAtLaunch) return;
+    this.#bootLogPending = [];
+    void this.#replayResumedSessionNow().finally(() => {
+      const pending = this.#bootLogPending;
+      this.#bootLogPending = null;
+      if (pending === null || this.#lifecycle.disposed) return;
+      for (const delivery of pending) this.#applyDelivery(delivery);
+    });
+  }
+
+  #replayResumedSessionNow(): Promise<void> {
+    return replayResumedSessionOf(this.#restoreDeps());
   }
 
   /** `$` 模式上屏：状态缓冲（`shell-lines`，旧路径与 /copy 用）与节缓存（kind="shell" 行）双写。 */
@@ -885,7 +1016,14 @@ export class App {
    */
   submit(): SubmitChannel {
     const mode = this.#state.inputMode;
-    const raw = this.#state.inputText;
+    let raw = this.#state.inputText;
+    // `!` 打断：先把已排队内容按提交顺序并入本次提交（核心打断会清空 next-turn 队列，
+    // 本机登记先留底避免静默丢输入；旧代 restoreQueued 口径），再打断并直发。
+    const mergedQueued = mode === "interrupt" && this.#state.queued.length > 0;
+    if (mergedQueued) {
+      const queuedText = this.#state.queued.map((q) => q.text).join("\n");
+      raw = raw === "" ? queuedText : queuedText + "\n" + raw;
+    }
     const text =
       mode === "slash" && raw.trim() !== "" && !raw.startsWith("/")
         ? "/" + raw
@@ -924,6 +1062,7 @@ export class App {
     const busy = this.#busy();
     // `!` 打断：先打断当前回合再直发（打断后无回合可插队，故不带 next-step）
     if (mode === "interrupt") {
+      if (mergedQueued) this.dispatch({ type: "queued-clear" });
       if (busy) this.#submitter.cancel();
       const channel = this.#submitDirect(text);
       this.#resetInputMode();
@@ -945,9 +1084,10 @@ export class App {
     return channel;
   }
 
-  /** 直发一条用户消息：本地开一轮并回显用户块，再走宿主 `followup`。 */
-  #submitDirect(text: string): SubmitChannel {
-    this.#bridge.onUserSubmit(text);
+  /** 直发一条用户消息：本地开一轮并回显用户块，再走宿主 `followup`。
+   *  `echoText` 为本地回显文本（缺省同发送文本；`/init` 回显 `/init` 而发送初始化指令）。 */
+  #submitDirect(text: string, echoText?: string): SubmitChannel {
+    this.#bridge.onUserSubmit(text, echoText);
     const channel = this.#submitter.submit(text, "next-turn");
     if (channel === "none") {
       this.dispatch({
@@ -1051,6 +1191,13 @@ export class App {
       scrollActivityHome: () => this.#frameLoop.scrollActivityHome(),
       answerApproval: (allow) => this.#answerApproval(allow),
       closeApproval: () => this.#closeApproval(),
+      stopApprovalTimeout: (id) => this.#approval.stopTimeout(id),
+      approvalScrollMax: () => {
+        const approval = this.#state.approval;
+        if (approval === null) return 0;
+        const geom = frameGeometry(this.#state, this.#renderer.getSize());
+        return maxApprovalScroll(approval, geom.activityH, geom.activityTextW);
+      },
       requestExit: () => this.#requestExit(),
       // Ctrl+D：空闲且输入区为空 → 退出确认面板（判据见 adapter/exit-guards.ts）
       exitOnCtrlD: () => {
@@ -1148,6 +1295,36 @@ export class App {
     } finally {
       this.#gitBusy = false;
     }
+  }
+
+  /**
+   * 模型段周期刷新（旧代 `refreshModelStatus` 同口径）：读当前 agent 的
+   * `model.current()`，与状态里本会话记录的选择不同才派发 `model-selection` 并刷新显示。
+   * 覆盖宿主默认模型晚到、外部切换等 agent 侧变化；值未变不重复派发。
+   */
+  #refreshModelStatus(): void {
+    const sessionId = this.#state.activeSessionId ?? "";
+    if (sessionId === "") return;
+    const sel = readAgentSelection(this.#agent);
+    if (sel === undefined) return;
+    const cur = this.#state.modelBySession[sessionId];
+    if (
+      cur !== undefined &&
+      cur.provider === sel.provider &&
+      cur.model === sel.model &&
+      (cur.reasoningEffort ?? "") === (sel.reasoningEffort ?? "")
+    ) {
+      return;
+    }
+    this.applyEvent({
+      type: "model-selection",
+      sessionId,
+      provider: sel.provider,
+      model: sel.model,
+      ...(sel.reasoningEffort === undefined
+        ? {}
+        : { reasoningEffort: sel.reasoningEffort }),
+    });
   }
 
   /**
@@ -1327,6 +1504,21 @@ export class App {
   }
 
   #applyDelivery(delivery: BlockDelivery): void {
+    // 启动恢复重放期间先挂起，重放落定后按序补发（防止被 #replayRows 替换节缓存清掉）
+    if (this.#bootLogPending !== null) {
+      this.#bootLogPending.push(delivery);
+      return;
+    }
+    // P5：宿主每 step 末尾会补发「只有换行」的文本分片（常见 "\n\n"），落进节会在思考 /
+    // 工具行后留成片空行。判据（旧代同口径）：整段仅空白且末项来源与本分片不同（或尚无
+    // 内容）→ 丢；同来源内部空白分片保留（软换行 / 段落空行语义不变）。
+    if (delivery.kind === "text" && delivery.text.trim() === "") {
+      const items = allSections(this.#sections).flatMap(
+        (section) => section.items,
+      );
+      const last = items[items.length - 1];
+      if (last === undefined || last.source !== delivery.source) return;
+    }
     this.#sections = applyDelivery(this.#sections, delivery);
     this.#state = reduceState(this.#state, {
       type: "pipeline-state",
@@ -1384,6 +1576,7 @@ export class App {
       },
       disposed: () => this.#lifecycle.disposed,
       sessionQuery: this.#sessionQuery,
+      permissionPresets: this.#permissionPresets,
       llm: this.#llm,
       agent: () => this.#agent,
       windowCache: this.#windowCache,
@@ -1414,6 +1607,7 @@ export class App {
         cancel: (id) => this.#approval.cancel(id),
       },
       autoCleanEmpty: this.#autoCleanEmpty,
+      cleanTimeoutMs: this.#cleanTimeoutMs,
       disposed: () => this.#lifecycle.disposed,
       dispose: (options) => this.dispose(options),
       exit: (code) => this.#exit(code),
@@ -1429,6 +1623,7 @@ export class App {
     return {
       agents: this.#agents,
       agentOptions: this.#agentOptions,
+      cwd: this.#cwd,
       busy: () => this.#busy(),
       now: () => this.#now(),
       handle: () => this.#handle,
@@ -1476,6 +1671,7 @@ export class App {
         cMemory: this.#cMemory,
         fileReferences: this.#fileReferences,
         sessionQuery: this.#sessionQuery,
+        symbolNormalizer: this.#symbolNormalizer,
       },
       getState: () => this.#state,
       dispatch: (action) => this.dispatch(action),
@@ -1493,13 +1689,20 @@ export class App {
       applyPolicy: (policy) => void this.#actions.applyPolicy(policy),
       forwardHostCommand: (line) => this.#actions.forwardHostCommand(line),
       renameSession: (title) => this.#actions.renameSession(title),
+      runSettings: () => this.#actions.runSettings(),
+      runConfig: (line) => this.#actions.runConfig(line),
       copyLastReply: () => this.#actions.copyLastReply(),
       sendInitPrompt: () => this.#actions.sendInitPrompt(),
       reprobeCharWidth: () => this.#actions.reprobeCharWidth(),
       selectModelSpec: (spec) => this.#actions.selectModelSpec(spec),
+      selectProvider: (provider) => this.#actions.selectProvider(provider),
+      selectEffort: (level) => this.#actions.selectEffort(level),
       requestExitConfirm: () => this.#requestExitConfirm(),
       quitRestart: () => this.#quitRestart(),
-      quit: () => this.dispose({ exit: true }),
+      // `/quit` 走统一收尾清理链（clean empty → 释放 → exit 0）
+      quit: () => {
+        void finishExit(this.#lifecycleDeps(), { cleanCurrent: false });
+      },
       exit: (code) => this.#exit(code),
       stopPanelKeepalive: () => this.#actions.stopPanelKeepalive(),
       startKeepalive: (command, query, host) => {
@@ -1537,6 +1740,8 @@ export class App {
         permissionPresets: this.#permissionPresets,
         sessionTitle: this.#sessionTitle,
         commands: this.#commands,
+        settings: this.#settings,
+        configEditor: this.#configEditor,
       },
       getState: () => this.#state,
       getSections: () => this.#sections,
@@ -1548,6 +1753,10 @@ export class App {
       warnOnce: this.#warnOnce,
       refresh: () => this.refresh(),
       submit: () => this.submit(),
+      sendUserText: (text, echoText) => {
+        void this.#submitDirect(text, echoText);
+      },
+      cwd: () => this.#cwd,
       size: () => this.#renderer.getSize(),
       setTheme: (id) => this.#renderer.setTheme(id),
       probeSymbolWidths: this.#renderer.probeSymbolWidths?.bind(this.#renderer),
@@ -1647,7 +1856,7 @@ export class App {
     if (process.env["TUI_WIDTH_PROBE"] === "0") setWidthProbeEnabled(false);
     this.#renderer.onKey((key: KeyEvent) => this.handleKey(key));
     this.#renderer.onResize(() => this.#frameLoop.paint());
-    const cwd = process.cwd();
+    const cwd = this.#cwd;
     if (cwd !== "") {
       this.#state = reduceState(this.#state, {
         type: "status",
@@ -1668,6 +1877,8 @@ export class App {
     this.restoreSessionTitle();
     // 状态行模型段初值（宿主会话日志末条 model/selection；读不到回落 Agent.model.current()）
     this.#restoreSessionModel();
+    // jobs 增量订阅（旧代 jobs.events.subscribe；不可用/抛错 → 轮询兜底，不崩）
+    this.#subscribeJobs();
     this.#ticker.start();
     this.#frameLoop.paintNow();
     // 启动即恢复（-c / --resume）：首帧后把既有消息与工具记录重放到会话区（异步，不阻塞启动）
@@ -1711,6 +1922,8 @@ export class App {
     this.#stderrBridge?.restore();
     this.#stderrBridge = undefined;
     this.#actions.stopPanelKeepalive();
+    this.#jobsUnsub?.();
+    this.#jobsUnsub = undefined;
     this.#ticker.stop();
     this.#planProbe.dispose();
     this.#columnProbe.dispose();
@@ -1729,7 +1942,7 @@ export class App {
     // 未答的提问一律按取消拒绝：绝不让宿主 ask_user_question 一直等
     this.#questionBridge.dispose();
     this.#normalizer.setActiveSession();
-    // 切换 / 新建后由本类持有的句柄一并释放（初始句柄归插件入口释放，不在 #handle 里）
+    // 释放当前句柄（含装配入口移交的初始句柄；切换/新建后由 session-switch 释放旧句柄）
     void disposeHandle(this.#handle);
     this.#handle = undefined;
   }
@@ -1737,6 +1950,43 @@ export class App {
   /** 宿主命令目录 → `state.registryCommands`（`controller/lifecycle.ts`）。 */
   #syncCommandCatalog(): void {
     syncCommandCatalog(this.#lifecycleDeps());
+  }
+
+  /**
+   * jobs 增量订阅（旧代 `jobs.events.subscribe({owner})` 同口径）：任务变化 → 推全量快照到
+   * `state.jobs`（/jobs 面板与状态列即时刷新）；订阅不可用/抛错保持 1s 轮询兜底。
+   * 切会话时按新 owner 重订。
+   */
+  #subscribeJobs(): void {
+    this.#jobsUnsub?.();
+    this.#jobsUnsub = undefined;
+    const svc = this.#jobs?.() as
+      | {
+          list?: (caller?: string) => unknown;
+          events?: {
+            subscribe?: (filter: { owner?: string }, cb: () => void) => unknown;
+          };
+        }
+      | undefined;
+    const subscribe = svc?.events?.subscribe;
+    if (typeof subscribe !== "function") return;
+    const owner = this.#state.activeSessionId ?? "";
+    const push = (): void => {
+      const sid = this.#state.activeSessionId ?? "";
+      if (sid === "" || this.#lifecycle.disposed) return;
+      const jobs = readJobs(asJobsFace(this.#jobs?.()), sid);
+      if (jobs === undefined) return;
+      const labelled = applyJobDescriptions(jobs, this.#jobDescriptions);
+      this.dispatch({ type: "jobs-changed", sessionId: sid, jobs: labelled });
+    };
+    try {
+      const off = subscribe.call(svc?.events, { owner }, push);
+      if (typeof off === "function") {
+        this.#jobsUnsub = off as () => void;
+      }
+    } catch {
+      // 订阅异常：保持轮询兜底，不影响主流程
+    }
   }
 
   #answerApproval(allow: boolean): void {

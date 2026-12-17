@@ -267,14 +267,18 @@ export function createStatusColumnProbe(
     }
   };
 
-  /** Task / Todo 两块（同一份 `cFlow.status` 快照）+ 标题栏靶子态。 */
-  const readExtrasOnce = async (sessionId: string): Promise<void> => {
+  /** Task / Todo 两块（同一份 `cFlow.status` 快照）+ 标题栏靶子态。
+   *  `titleOnly`：状态列隐藏时只刷标题栏靶子 / flow-track 符号，不碰状态列快照。 */
+  const readExtrasOnce = async (
+    sessionId: string,
+    titleOnly = false,
+  ): Promise<void> => {
     // 会话切换：上一会话的 Task / Todo 快照不属于新会话，先清空；同会话读失败仍保留旧快照。
     // 首拍（`lastSessionId` 还是 null）没有上一会话，不算切换。
-    if (lastSessionId !== null && lastSessionId !== sessionId) {
+    if (!titleOnly && lastSessionId !== null && lastSessionId !== sessionId) {
       if (options.currentExtras() !== undefined) options.applyExtras(undefined);
     }
-    lastSessionId = sessionId;
+    if (!titleOnly) lastSessionId = sessionId;
     const face = asCFlow(options.readCFlow?.());
     if (face?.status === undefined) return;
     let raw: unknown;
@@ -299,6 +303,7 @@ export function createStatusColumnProbe(
           : undefined;
       options.applyFlowTrack(mode === PIPELINE8_MODE);
     }
+    if (titleOnly) return;
     const extras: StatusExtras = {};
     const task = taskExtrasOf(raw);
     if (task !== undefined) extras.task = task;
@@ -388,14 +393,17 @@ export function createStatusColumnProbe(
     },
     tick(): void {
       if (disposed || inFlight) return;
-      if (options.enabled !== undefined && !options.enabled()) return;
       const sessionId = options.sessionId();
       if (sessionId === null || sessionId === "") return;
-      readJobsOnce(sessionId);
+      const visible =
+        options.enabled === undefined || options.enabled() === true;
+      if (visible) readJobsOnce(sessionId);
       inFlight = true;
       void (async (): Promise<void> => {
         try {
-          await readExtrasOnce(sessionId);
+          // 状态列隐藏时仍刷新标题栏靶子 / flow-track（旧代接线不随状态列显隐失效）
+          await readExtrasOnce(sessionId, !visible);
+          if (!visible) return;
           await readMemoryOnce();
           await readAgentsOnce(sessionId);
         } finally {

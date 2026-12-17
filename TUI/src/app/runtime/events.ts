@@ -10,6 +10,7 @@ import type { NoticeTone } from "../adapter/types.ts";
 import { formatNoticeLine } from "../adapter/notice-format.ts";
 import type { BlockDelivery } from "../layout/pipeline/types.ts";
 import {
+  codeDispatchLine,
   commandErrorLine,
   commandRunLine,
   hookLine,
@@ -53,6 +54,8 @@ export interface EventPlanOptions {
   onInteraction?: (() => void) | undefined;
   /** 子代理活动钩子（即时刷新状态列 Agents 块与 /agents 面板） */
   onSubagentActivity?: (() => void) | undefined;
+  /** 问答面板「上文」来源（最近一段正文；缺省不带） */
+  questionSource?: (() => string | undefined) | undefined;
 }
 
 /** 内容类事件在作用域未知时的判据：`turn = 0` 的交付会开出 0/0 假节，直接丢弃。 */
@@ -105,6 +108,7 @@ const AUX_ROW_EVENTS: ReadonlySet<DshEvent["type"]> = new Set([
   "command",
   "hook",
   "workflow",
+  "code-dispatch",
 ]);
 
 /**
@@ -204,6 +208,7 @@ export function planEvent(
         ok: event.ok,
         detail: event.detail,
         ...(event.meta === undefined ? {} : { meta: event.meta }),
+        ...(event.callId === undefined ? {} : { callId: event.callId }),
       });
       break;
     }
@@ -234,17 +239,37 @@ export function planEvent(
       break;
     }
     case "notice": {
+      // 宿主事件态 notice：展示文本补统一前缀（`[hh:mm:ss tui] 正文`），状态缓冲与交付同源
+      const shown = formatNoticeLine(event.text, now);
       actions.push({
         type: "notice",
-        text: event.text,
+        text: shown,
         ...(event.tone === undefined ? {} : { tone: event.tone }),
         ...(event.error === undefined ? {} : { error: event.error }),
       });
       deliveries.push({
         kind: "notice",
-        text: event.text,
+        text: shown,
         ...(event.tone === undefined ? {} : { tone: event.tone }),
       });
+      break;
+    }
+    case "finalize": {
+      // assistant/message 结算：标记 step 可冻结；interrupted 时另交 interrupted 块（旧代口径）
+      if (scoped(next)) {
+        deliveries.push({
+          kind: "finalize",
+          turn: event.turn,
+          step: event.step,
+        });
+        if (event.interrupted === true) {
+          deliveries.push({
+            kind: "interrupted",
+            turn: event.turn,
+            step: event.step,
+          });
+        }
+      }
       break;
     }
     case "agent-status": {
@@ -475,6 +500,48 @@ export function planEvent(
         nodeCount: event.nodeCount,
         tokenCount: event.tokenCount,
       });
+      // 被遮蔽的宿主事件号 → 流水线 box 层打灰（旧代 adapter 直接交付 shadow，不另出提示）
+      if (event.seqs !== undefined && event.seqs.length > 0) {
+        deliveries.push({ kind: "shadow", seqs: event.seqs });
+      }
+      break;
+    }
+    case "code-dispatch": {
+      actions.push({
+        type: "code-dispatch",
+        sessionId: event.sessionId,
+        phase: event.phase,
+        name: event.name,
+        summary: event.summary,
+        ok: event.ok,
+      });
+      // 开始灰行；失败红行；成功结算静默降噪（子调用多，避免刷屏）
+      const row =
+        event.phase === "start"
+          ? auxRow(
+              next,
+              options.auxIndex ?? 0,
+              codeDispatchLine(event.name, event.summary),
+              "log",
+            )
+          : event.ok
+            ? undefined
+            : auxRow(next, options.auxIndex ?? 0, "✗ " + event.name, "error");
+      if (row !== undefined) deliveries.push(row);
+      break;
+    }
+    case "schedule": {
+      actions.push({
+        type: "schedule",
+        sessionId: event.sessionId,
+        operation: event.operation,
+        ...(event.id === undefined ? {} : { id: event.id }),
+      });
+      // 仅 dispatch 到点提示（create/delete 降噪，无用户可见价值）
+      if (event.operation === "dispatch") {
+        const text = formatNoticeLine("计划提醒触发", now);
+        deliveries.push({ kind: "notice", text, tone: "log" });
+      }
       break;
     }
     case "feedback": {
@@ -482,6 +549,11 @@ export function planEvent(
         type: "feedback",
         sessionId: event.sessionId,
         text: event.text,
+      });
+      deliveries.push({
+        kind: "notice",
+        text: formatNoticeLine("反馈已记录", now),
+        tone: "success",
       });
       break;
     }
@@ -602,10 +674,12 @@ export function planEvent(
     case "question": {
       // 宿主 `user-questions/request` 归一化的提问（应答链在 `adapter/host-question.ts`）
       options.onInteraction?.();
+      const source = options.questionSource?.();
       actions.push({
         type: "question-open",
         id: event.id,
         questions: event.questions,
+        ...(source === undefined || source.trim() === "" ? {} : { source }),
       });
       break;
     }
@@ -642,6 +716,8 @@ export interface EventBridgeOptions {
   onInteraction?: (() => void) | undefined;
   /** 子代理活动钩子（状态列 Agents 块与 /agents 面板即时刷新） */
   onSubagentActivity?: (() => void) | undefined;
+  /** 问答面板「上文」来源（最近一段正文；缺省不带） */
+  questionSource?: (() => string | undefined) | undefined;
 }
 
 /** 事件是否触发排队认领（回合开始认领 followup、step 开始认领 steer）。 */
@@ -653,10 +729,11 @@ function claimTargetOf(event: DshEvent): "next-turn" | "next-step" | undefined {
 
 /** 事件桥：持有作用域与块身份，把事件展开成两条出口。 */
 export interface EventBridge {
+  get scope(): { readonly turn: number; readonly step: number };
   onEvent(event: DshEvent): void;
-  /** 用户提交（本地预测回合号）：开新回合 + 用户块交付 + 状态事实。 */
-  onUserSubmit(text: string): void;
-  readonly scope: { readonly turn: number; readonly step: number };
+  /** 用户提交（本地预测回合号）：开新回合 + 用户块交付 + 状态事实。
+   *  `echoText` 是本地回显文本（缺省同发送文本）：`/init` 回显 `/init` 而发送初始化指令。 */
+  onUserSubmit(text: string, echoText?: string): void;
 }
 
 export function createEventBridge(options: EventBridgeOptions): EventBridge {
@@ -667,8 +744,12 @@ export function createEventBridge(options: EventBridgeOptions): EventBridge {
   let auxIndex = 0;
   let callSeq = 0;
 
-  const apply = (plan: EventPlan): void => {
-    for (const delivery of plan.deliveries) options.applyDelivery(delivery);
+  const apply = (plan: EventPlan, seq?: number): void => {
+    for (const delivery of plan.deliveries) {
+      options.applyDelivery(
+        seq === undefined ? delivery : { ...delivery, seq },
+      );
+    }
     for (const action of plan.actions) options.dispatch(action);
     scope = plan.scope;
   };
@@ -699,6 +780,9 @@ export function createEventBridge(options: EventBridgeOptions): EventBridge {
         ...(options.onSubagentActivity === undefined
           ? {}
           : { onSubagentActivity: options.onSubagentActivity }),
+        ...(options.questionSource === undefined
+          ? {}
+          : { questionSource: options.questionSource }),
         ...(options.approvalTimeoutMs === undefined
           ? {}
           : { approvalDeadline: now() + options.approvalTimeoutMs }),
@@ -722,18 +806,19 @@ export function createEventBridge(options: EventBridgeOptions): EventBridge {
           });
         }
       }
-      apply(plan);
+      apply(plan, event.seq);
     },
-    onUserSubmit(text: string): void {
+    onUserSubmit(text: string, echoText?: string): void {
       const time = now();
       const turn = scope.turn + 1;
       scope = { turn, step: 0 };
       assistantIndex = 0;
       reasoningIndex = 0;
+      const shown = echoText ?? text;
       options.applyDelivery({ kind: "turn-start", turn, time });
-      options.applyDelivery({ kind: "user", turn, step: 0, text });
+      options.applyDelivery({ kind: "user", turn, step: 0, text: shown });
       options.dispatch({ type: "turn-begin", clearActivity: true, time, turn });
-      options.dispatch({ type: "user-line", text });
+      options.dispatch({ type: "user-line", text: shown });
       options.dispatch({ type: "input-status", status: "running" });
     },
   };

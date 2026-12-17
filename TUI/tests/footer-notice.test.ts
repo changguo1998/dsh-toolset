@@ -79,7 +79,7 @@ test("3.1.1 超长 notice：折行后取末尾若干行（最新可见、更早�
 
 test("3.1.1 其它模态面板（jobs / 会话）仍空白占位，不显 notice", () => {
   for (const action of [
-    { type: "jobs-panel-open" } as const,
+    { type: "command-panel-open", kind: "jobs" } as const,
     { type: "history-open" } as const,
   ]) {
     let s = reduceState(initialState(), {

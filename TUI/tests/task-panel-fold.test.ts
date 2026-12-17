@@ -201,3 +201,69 @@ test("灰字：渲染层用 gray 上色（状态色优先）", () => {
   );
   assert.match(text, /gray/u, "已完成行带 gray 前景色");
 });
+
+test("保鲜重拉（command-panel-data）保持用户折叠选择，新行沿用默认值", () => {
+  const rows: CommandPanelRow[] = [
+    { title: "活跃树", foldKey: "tree:a", foldable: true, foldDefault: false },
+    {
+      title: "活跃子",
+      foldKey: "node:a1",
+      foldParent: "tree:a",
+      foldable: false,
+      foldDefault: false,
+    },
+    { title: "已完成树", foldKey: "tree:b", foldable: true, foldDefault: true },
+    {
+      title: "已完成子",
+      foldKey: "node:b1",
+      foldParent: "tree:b",
+      foldable: false,
+      foldDefault: true,
+    },
+  ];
+  let state = reduceState(initialState(), {
+    type: "command-panel-open",
+    kind: "task",
+  });
+  state = reduceState(state, {
+    type: "command-panel-data",
+    kind: "task",
+    rows,
+  });
+  assert.deepEqual(state.commandPanel?.collapsed, ["tree:b"]);
+  // 用户折叠活跃树（当前高亮第 0 行）
+  state = reduceState(state, { type: "command-panel-fold" });
+  assert.deepEqual(state.commandPanel?.collapsed, ["tree:b", "tree:a"]);
+  // 保鲜重拉：用户折叠态保持
+  state = reduceState(state, {
+    type: "command-panel-data",
+    kind: "task",
+    rows: rows.map((r) => ({ ...r })),
+  });
+  assert.deepEqual(state.commandPanel?.collapsed, ["tree:b", "tree:a"]);
+  // 用户展开已完成树（重拉后两棵树都折叠，可见行为 0/2，高亮移到第 2 行）
+  state = reduceState(state, {
+    type: "command-panel-move",
+    delta: 1,
+  });
+  state = reduceState(state, { type: "command-panel-fold" });
+  assert.deepEqual(state.commandPanel?.collapsed, ["tree:a"]);
+  // 再次重拉：展开态不被默认值重新折叠
+  state = reduceState(state, {
+    type: "command-panel-data",
+    kind: "task",
+    rows: rows.map((r) => ({ ...r })),
+  });
+  assert.deepEqual(state.commandPanel?.collapsed, ["tree:a"]);
+  // 新出现、之前不存在的默认折叠键才采用默认
+  const nextRows: CommandPanelRow[] = [
+    ...rows,
+    { title: "新树", foldKey: "tree:c", foldable: true, foldDefault: true },
+  ];
+  state = reduceState(state, {
+    type: "command-panel-data",
+    kind: "task",
+    rows: nextRows,
+  });
+  assert.deepEqual(state.commandPanel?.collapsed, ["tree:a", "tree:c"]);
+});

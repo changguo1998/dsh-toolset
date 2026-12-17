@@ -27,7 +27,13 @@ function send(
   seq: number,
   time: number,
 ): readonly DshEvent[] {
-  return normalizer.onSessionEvent(SESSION, { type, seq, time, data });
+  // 本文件只关注性能读数；事件号由 host-events.test.ts 覆盖，这里剥离以免逐条断言重复
+  return normalizer
+    .onSessionEvent(SESSION, { type, seq, time, data })
+    .map((event) => {
+      const { seq: _seq, ...rest } = event;
+      return rest as DshEvent;
+    });
 }
 
 function frame(
@@ -151,6 +157,7 @@ test("B1: 首块到达即投 TTFB，1s 节流，思考与工具内容计入窗�
       avgTokensPerSec: 0,
       streamed: true,
     },
+    { type: "finalize", sessionId: "s1", turn: 1, step: 1 },
   ]);
   assert.equal(perfs.list.length, 3, "首投 + 跨秒第二投 + 收尾归零");
 });
@@ -435,11 +442,11 @@ test("会话切换清空采集状态；非活跃会话流帧不采集", () => {
     }),
     [],
   );
-  // 切会话：旧会话的采集条目清空，收尾不再投零值
+  // 切会话：旧会话的采集条目清空，收尾不再投零值（settle 仍定型该 step）
   n.setActiveSession();
   assert.deepEqual(
     send(n, "assistant/message", { turn: 1, step: 1 }, 2, 1300),
-    [],
+    [{ type: "finalize", sessionId: "s1", turn: 1, step: 1 }],
   );
   // 新会话重新开始采集，互不串读数
   send(n, "step/start", { turn: 1, step: 1 }, 3, 2000);
@@ -705,7 +712,7 @@ test("无 step/start 时 tool/call 与 assistant/message 不凭空建采集条�
   );
   assert.deepEqual(
     settled.map((e) => e.type),
-    ["stream"],
+    ["stream", "finalize"],
   );
 });
 

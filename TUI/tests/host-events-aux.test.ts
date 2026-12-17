@@ -46,6 +46,7 @@ test("llm/retry：退避轮次与失败事实归成重试 toast（消费 maxRetr
       delayMs: 2500,
       code: "TRANSPORT",
       message: "连接被重置",
+      seq: 1,
     },
   ]);
 });
@@ -64,7 +65,7 @@ test("llm/retry：mode=always 无 maxRetries 时 max 退一格为 attempt + 1", 
     failure: { code: "NETWORK" },
   });
   assert.deepEqual(events, [
-    { type: "retry", attempt: 2, max: 3, delayMs: 0, code: "NETWORK" },
+    { type: "retry", attempt: 2, max: 3, delayMs: 0, code: "NETWORK", seq: 1 },
   ]);
 });
 
@@ -77,7 +78,7 @@ test("llm/retry-started：轮次归成 retry-started 事件", () => {
     retry: 1,
   });
   assert.deepEqual(events, [
-    { type: "retry-started", sessionId: "s1", attempt: 1 },
+    { type: "retry-started", sessionId: "s1", attempt: 1, seq: 1 },
   ]);
 });
 
@@ -92,6 +93,7 @@ test("tool-workflow/*：四相归成 workflow 事件（run 名称 / 成员 label
         phase: "run-start",
         label: "review",
         runId: "w1",
+        seq: 1,
       },
     ],
   );
@@ -110,6 +112,7 @@ test("tool-workflow/*：四相归成 workflow 事件（run 名称 / 成员 label
         label: "impl",
         detail: "2",
         runId: "w1",
+        seq: 2,
       },
     ],
   );
@@ -126,8 +129,9 @@ test("tool-workflow/*：四相归成 workflow 事件（run 名称 / 成员 label
         sessionId: "s1",
         phase: "agent-end",
         label: "",
-        detail: "2",
+        detail: "2 completed",
         runId: "w1",
+        seq: 3,
       },
     ],
   );
@@ -141,6 +145,7 @@ test("tool-workflow/*：四相归成 workflow 事件（run 名称 / 成员 label
         label: "",
         detail: "done",
         runId: "w1",
+        seq: 4,
       },
     ],
   );

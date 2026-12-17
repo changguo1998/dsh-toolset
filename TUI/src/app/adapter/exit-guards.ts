@@ -22,12 +22,21 @@ export const EXIT_CONFIRM_RESTART_LABEL = "重启 dsh";
 /** `Ctrl+C` 双击判定窗口（ms；旧代 `CTRL_C_DOUBLE_MS`） */
 export const CTRL_C_DOUBLE_MS = 750;
 
-/** 重启交接文件路径（启动器经环境变量声明；缺省 / 空串 = 不支持重启） */
+/** 退出时空会话清理的最长等待（ms）：防会话服务挂起把退出卡死（旧代 5000ms 同口径）。 */
+export const EXIT_CLEAN_TIMEOUT_MS = 5000;
+
+/**
+ * 重启交接文件路径（启动器经环境变量声明；缺省 / 空串 = 不支持重启）。
+ * 兼容旧代 `DSH_RESTART_FILE`（在用启动器 `~/fff/config/aliases.d/10-ai.sh:132` 仍设旧名）
+ * 与新名 `DSH_TUI_RESTART_FILE`；新名优先，旧名兜底，两者皆空视为无启动器。
+ */
 export function restartHandoffPath(
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
-  const path = env["DSH_TUI_RESTART_FILE"];
-  return path === undefined || path === "" ? undefined : path;
+  const next = env["DSH_TUI_RESTART_FILE"];
+  if (next !== undefined && next !== "") return next;
+  const legacy = env["DSH_RESTART_FILE"];
+  return legacy === undefined || legacy === "" ? undefined : legacy;
 }
 
 /**

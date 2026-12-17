@@ -324,3 +324,35 @@ test("命令面：宿主命令表只读——本地命令不登记，宿主目�
   assert.ok(names.includes("model"), "宿主目录（completions 投影）也并入");
   app.dispose({ exit: false });
 });
+
+test("/help：键位表与真实绑定一致，命令表含新增命令与 /task 折叠描述", async () => {
+  const { app, press, contentText, flush } = createTestApp();
+  typeLine(press, "/help");
+  press("enter");
+  await flush();
+  await settle();
+  const content = contentText();
+  for (const row of [
+    "C-↑/↓",
+    "C-p/n",
+    "C-e/t/s",
+    "Backspace",
+    "PgUp/PgDn",
+    "Home/End",
+  ]) {
+    assert.ok(content.includes(row), `键位表含 ${row}`);
+  }
+  assert.match(content, /任务树面板（cFlow 全部树/u, "/task 描述含多树");
+  assert.match(content, /空格展开\/折叠/u, "/task 描述含折叠键");
+  assert.doesNotMatch(content, /循环焦点/u, "不再宣称 Tab 循环焦点");
+  for (const cmd of [
+    "/settings",
+    "/config",
+    "/fork",
+    "/clean",
+    "/symbol-unify",
+  ]) {
+    assert.ok(content.includes(cmd), `本地命令表含 ${cmd}`);
+  }
+  app.dispose({ exit: false });
+});

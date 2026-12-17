@@ -46,6 +46,7 @@ import {
   readHistoryTitle,
 } from "../adapter/host-history.ts";
 import { setApprovalPolicy as writeApprovalPolicy } from "../adapter/host-policy.ts";
+import { forkErrorMessage } from "../adapter/session-records.ts";
 import { maxDescScrollFor } from "../components/QuestionPrompt.ts";
 import { frameGeometry } from "../layout/geometry.ts";
 import type { Size } from "../../renderer/index.ts";
@@ -68,7 +69,10 @@ import { policyStatusPanel } from "../runtime/status-panel.ts";
 import type { StatusPanelHost } from "../runtime/status-panel.ts";
 import type { LocalCommandHost } from "../runtime/local-commands.ts";
 import type { QuestionPanelHost } from "../runtime/question-panel.ts";
-import { EXIT_CONFIRM_PANEL_ID } from "../adapter/exit-guards.ts";
+import {
+  EXIT_CONFIRM_PANEL_ID,
+  restartHandoffPath,
+} from "../adapter/exit-guards.ts";
 import type {
   CommandPanelKind,
   CommandPanelRow,
@@ -108,6 +112,8 @@ export interface PanelServices {
   readonly cMemory?: (() => unknown) | undefined;
   readonly fileReferences?: (() => unknown) | undefined;
   readonly sessionQuery?: (() => unknown) | undefined;
+  /** symbol-normalizer 服务惰读（/symbol-unify 可用性说明） */
+  readonly symbolNormalizer?: (() => unknown) | undefined;
 }
 
 /** 控制器交给面板层的结构面（只暴露面板实际用到的成员）。 */
@@ -130,10 +136,14 @@ export interface PanelDeps {
   applyPolicy(policy: "ask" | "never"): void;
   forwardHostCommand(line: string): void;
   renameSession(title: string): Promise<void>;
+  runSettings(): void;
+  runConfig(line: string): void;
   copyLastReply(): void;
   sendInitPrompt(): void;
   reprobeCharWidth(): void;
   selectModelSpec(spec: string): void;
+  selectProvider(provider: string): void;
+  selectEffort(level: string): void;
   requestExitConfirm(): void;
   quitRestart(): void;
   /** 退出：先 dispose 再 exit（控制器实现）。 */
@@ -203,6 +213,39 @@ export function localCommandHost(deps: PanelDeps): LocalCommandHost {
     renameSession: (title) => {
       void deps.renameSession(title);
     },
+    forkSession: () => {
+      // 旧代 /fork 口径：sessions.fork(当前会话 id)；错误码映射中文后只告警不抛穿
+      const sessionId = deps.getState().activeSessionId;
+      if (sessionId === null || sessionId === "") {
+        deps.notice("当前无活跃会话，无法分叉", "warn");
+        return;
+      }
+      const store = asSessionStore(deps.services.sessions?.());
+      if (store === undefined || typeof store.fork !== "function") {
+        deps.notice("sessions 服务不可用", "warn");
+        return;
+      }
+      let child: { id: string; title?: string } | undefined;
+      try {
+        child = store.fork(sessionId);
+      } catch (err) {
+        deps.notice(`分叉失败：${forkErrorMessage(err)}`, "warn");
+        return;
+      }
+      if (
+        child === undefined ||
+        typeof child.id !== "string" ||
+        child.id === ""
+      ) {
+        deps.notice(
+          `分叉失败：${forkErrorMessage({ code: "SESSION_NOT_FOUND" })}`,
+          "warn",
+        );
+        return;
+      }
+      const tip = child.id !== sessionId ? "，可用 /session 查看或切换" : "";
+      deps.notice(`已分叉新会话 ${child.id}${tip}`, "success");
+    },
     openListPanel: (command: ListPanelCommand, query: string) => {
       deps.stopPanelKeepalive();
       openListPanel(command, query, listPanelHost(deps));
@@ -220,15 +263,31 @@ export function localCommandHost(deps: PanelDeps): LocalCommandHost {
       }
     },
     quit: () => {
+      // `/quit` 与退出确认面板「退出」共用清理链（finishExit 内部负责 dispose 与 exit）
       deps.quit();
-      deps.exit(0);
     },
     copyLastReply: () => deps.copyLastReply(),
     sendInitPrompt: () => deps.sendInitPrompt(),
+    symbolNormalizerAvailable: () =>
+      deps.services.symbolNormalizer?.() !== undefined,
+    runSettings: () => deps.runSettings(),
+    runConfig: (line) => deps.runConfig(line),
     reprobeCharWidth: () => deps.reprobeCharWidth(),
     selectModelSpec: (spec) => deps.selectModelSpec(spec),
+    selectProvider: (provider) => deps.selectProvider(provider),
+    selectEffort: (level) => deps.selectEffort(level),
     requestExitConfirm: () => deps.requestExitConfirm(),
-    requestRestart: () => deps.quitRestart(),
+    requestRestart: () => {
+      // 无启动器声明交接文件时只提示、不退出（旧代 /restart 口径；退出确认面板不列该项）
+      if (restartHandoffPath() === undefined) {
+        deps.notice(
+          "重启不可用：需由启动器启动（未设置 DSH_RESTART_FILE）",
+          "warn",
+        );
+        return;
+      }
+      deps.quitRestart();
+    },
   };
 }
 
@@ -591,5 +650,6 @@ export function readHistoryMessagesOf(
     sessionQuery,
     sessionId: id,
     ...(sessionStore === undefined ? {} : { sessionStore }),
+    warn: (text) => deps.notice(text, "warn"),
   });
 }

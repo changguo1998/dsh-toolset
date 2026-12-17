@@ -20,14 +20,46 @@ export interface SessionStateIO {
   write(sessionId: string, state: SessionUiState): void;
 }
 
-/** 快照载荷（版本号与 adapter 常量一致；调用方保证 `version` 由 adapter 侧写入口校验）。 */
+/** 快照载荷（版本号与 adapter 常量一致；调用方保证 `version` 由 adapter 侧写入口校验）。
+ *  模型与模式作宿主日志缺失时的兜底（旧代 `sessionUiState` 同口径），含「已选但尚未
+ *  发起请求」的模型选择；本地开关（主题/状态列/下半区/符号统一）为 TUI 仅存状态。 */
 export function snapshotOfState(state: AppState): SessionUiState {
+  const sid = state.activeSessionId ?? "";
+  const model = sid === "" ? undefined : state.modelBySession[sid];
+  const mode = sid === "" ? undefined : state.modeBySession[sid];
+  const policy = sid === "" ? undefined : state.policyBySession[sid];
   return {
     version: 1,
+    ...(model?.provider !== undefined && model.model !== undefined
+      ? {
+          model: {
+            provider: model.provider,
+            model: model.model,
+            ...(typeof model.reasoningEffort === "string"
+              ? { reasoningEffort: model.reasoningEffort }
+              : {}),
+          },
+        }
+      : {}),
     theme: state.themeId,
     statusColumn: state.statusColumnVisible,
     lowerPanes: state.lowerPanesVisible,
     symbolUnify: state.symbolUnify,
+    ...(mode === undefined &&
+    (policy === undefined || (policy !== "ask" && policy !== "never"))
+      ? {}
+      : {
+          modes: {
+            ...(mode?.plan === "on" || mode?.plan === "off"
+              ? { plan: mode.plan }
+              : {}),
+            ...(mode?.sandbox === undefined ? {} : { sandbox: mode.sandbox }),
+            ...(mode?.permission === undefined
+              ? {}
+              : { permission: mode.permission }),
+            ...(policy === "ask" || policy === "never" ? { policy } : {}),
+          },
+        }),
   };
 }
 

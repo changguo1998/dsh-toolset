@@ -82,13 +82,19 @@ test("/copy 无回复时只提示", async () => {
 });
 
 test("/init：命令被识别（已有 AGENTS.md 时跳过，否则注入指令）", async () => {
-  const { app, press, contentText } = createTestApp();
+  const { app, press, contentText, agent } = createTestApp();
   typeLine(press, "/init");
   press("enter");
   await settle();
   const text = contentText();
-  assert.match(text, /AGENTS\.md/);
   assert.doesNotMatch(text, /未知命令/);
+  // 已有 AGENTS.md → notice 提示跳过；否则直发 INIT_PROMPT（本地回显 `/init`）
+  const sent = JSON.stringify(agent.followups.at(-1)?.content ?? "");
+  assert.match(
+    text.includes("AGENTS.md 已存在") ? text : sent,
+    /AGENTS\.md/,
+    "跳过提示或初始化指令应含 AGENTS.md",
+  );
   app.dispose({ exit: false });
 });
 

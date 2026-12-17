@@ -85,21 +85,35 @@ export interface TuiConfig {
   session?: TuiSessionConfig | undefined;
   /** 审批交互段（BACKLOG 3.3.7）：超时等参数；缺省见 main.ts 的回落值 */
   approval?: TuiApprovalConfig | undefined;
-  /** 本地输出旁路日志段（模型侧工具 `tui_local_log` 的数据源） */
-  localLog?: TuiLocalLogConfig | undefined;
+}
+
+/** 展示类配置（插件 config 顶层 `messageGutter`）：0..20，缺省 4。 */
+export interface TuiDisplayConfig {
+  /** 用户块左缘/回复右缘对称留空列数（0..20，缺省 4）。 */
+  messageGutter: number;
 }
 
 /**
- * 本地输出旁路日志段：把 TUI 里「只给用户看」的输出（`$` 命令与结果、命令提示 notice）
- * 按会话落 `<会话目录>/tui-local.jsonl`，供模型侧工具按需读取。
- *  - `enabled`：缺省 **true**（main.ts 应用；显式 false 关闭，关闭后不再写也不再累积）；
- *  - `maxBytes`：单文件上限（字节，最小 4 KB；缺省 256 KB，写满轮转为 `tui-local.jsonl.1`）；
- *  - `maxTextChars`：单条正文上限（字符，最小 256；缺省 8 KB）。
+ * 归一化展示类配置：非法值（非有限数/越界）回退默认并发出一次性告警。
+ * 纯函数，便于单测；在配置边界集中处理，App 内不再判断合法性。
  */
-export interface TuiLocalLogConfig {
-  enabled?: boolean | undefined;
-  maxBytes?: number | undefined;
-  maxTextChars?: number | undefined;
+export function normalizeTuiDisplayConfig(
+  raw: { messageGutter?: unknown } | undefined,
+  warn: (msg: string) => void = (m) =>
+    process.stderr.write("[tui] config warning: " + m + "\n"),
+): TuiDisplayConfig {
+  const v = raw?.messageGutter;
+  if (v === undefined) return { messageGutter: 4 };
+  if (typeof v !== "number" || !Number.isFinite(v)) {
+    warn(`messageGutter=${String(v)} 非法（合法域 0..20），回退默认 4`);
+    return { messageGutter: 4 };
+  }
+  const n = Math.round(v);
+  if (n < 0 || n > 20) {
+    warn(`messageGutter=${String(v)} 非法（合法域 0..20），回退默认 4`);
+    return { messageGutter: 4 };
+  }
+  return { messageGutter: n };
 }
 
 /** 审批交互段：`timeoutMs` = 无操作超时（ms，≥ 1000）；缺省 1 min（取用链见 main.ts 的
@@ -201,7 +215,6 @@ export function normalizeConfig(raw: unknown): TuiConfig {
     session?: Record<string, unknown>;
     symbols?: Record<string, unknown>;
     approval?: unknown;
-    localLog?: unknown;
   };
   const l = r.layout ?? {};
   const n = r.notify ?? {};
@@ -242,7 +255,6 @@ export function normalizeConfig(raw: unknown): TuiConfig {
         : { autoCleanEmpty: boolOr(s.autoCleanEmpty) }),
     },
     approval: normalizeApprovalSection(r.approval),
-    localLog: normalizeLocalLogSection(r.localLog),
   };
 }
 
@@ -260,22 +272,9 @@ function normalizeApprovalSection(v: unknown): TuiApprovalConfig | undefined {
 }
 
 /**
- * 本地输出旁路日志段归一：`enabled` 只认布尔；`maxBytes` 取整且不小于 4 KB；
- * `maxTextChars` 取整且不小于 256；非法字段忽略（回落本地输出旁路日志的缺省）。
+ * 载入配置文件：缺失/读取失败/JSON 非法 → 默认（空配置）
  */
-function normalizeLocalLogSection(v: unknown): TuiLocalLogConfig | undefined {
-  if (typeof v !== "object" || v === null) return undefined;
-  const raw = v as Record<string, unknown>;
-  const out: TuiLocalLogConfig = {};
-  if (boolOr(raw.enabled) !== undefined) out.enabled = boolOr(raw.enabled);
-  if (intGe(raw.maxBytes, 4 * 1024) !== undefined)
-    out.maxBytes = intGe(raw.maxBytes, 4 * 1024);
-  if (intGe(raw.maxTextChars, 256) !== undefined)
-    out.maxTextChars = intGe(raw.maxTextChars, 256);
-  return Object.keys(out).length === 0 ? undefined : out;
-}
 
-/** 载入配置文件：缺失/读取失败/JSON 非法 → 默认（空配置） */
 /** patch 侧（cordis.patch.yml 的 `- id: tui` config）可覆盖的段：与 `TuiConfig` 同构，
  *  但主题段叫 `colorschema`（避免与 `DshTuiConfig.theme`(ThemeId) 撞名）。 */
 export type TuiConfigPatch = Partial<{
@@ -283,7 +282,6 @@ export type TuiConfigPatch = Partial<{
   notify: TuiNotifyConfig;
   session: TuiSessionConfig;
   approval: TuiApprovalConfig;
-  localLog: TuiLocalLogConfig;
   colorschema: TuiThemeConfig;
 }>;
 
@@ -319,9 +317,6 @@ export function mergeTuiConfig(
     ...(merge(file.approval, patch?.approval) === undefined
       ? {}
       : { approval: merge(file.approval, patch?.approval)! }),
-    ...(merge(file.localLog, patch?.localLog) === undefined
-      ? {}
-      : { localLog: merge(file.localLog, patch?.localLog)! }),
     ...(colorschema === undefined ? {} : { theme: colorschema }),
   };
 }

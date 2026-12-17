@@ -83,6 +83,8 @@ const USER_BLOCK_INJECTION_KINDS: readonly string[] = [
   "rule-engine",
   "session-channel",
   "c-guide",
+  "c-push",
+  "c-memory",
 ];
 
 /** 来源 kind 是否属于注入类（精确匹配，或 `前缀:` 形式）。 */

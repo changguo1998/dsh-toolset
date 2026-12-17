@@ -281,11 +281,16 @@ test("归一化器：approval/policy 与 agent-preset/selected 的窄化（非�
       { type, seq: ++seq, time: seq, data },
     );
   assert.deepEqual(events("approval/policy", { policy: "never" }), [
-    { type: "approval-policy", sessionId: "session-1", policy: "never" },
+    {
+      type: "approval-policy",
+      sessionId: "session-1",
+      policy: "never",
+      seq: 1,
+    },
   ]);
   assert.deepEqual(events("approval/policy", { policy: "sometimes" }), []);
   assert.deepEqual(events("agent-preset/selected", { agentPreset: "fff" }), [
-    { type: "agent-preset", sessionId: "session-1", preset: "fff" },
+    { type: "agent-preset", sessionId: "session-1", preset: "fff", seq: 3 },
   ]);
   assert.deepEqual(events("agent-preset/selected", { agentPreset: 42 }), []);
 });

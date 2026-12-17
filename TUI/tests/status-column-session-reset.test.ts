@@ -69,7 +69,7 @@ test("待验证：Agents 非数组回执不清空既有行集", async () => {
   probe.dispose();
 });
 
-test("待验证：状态列隐藏时不探测", async () => {
+test("状态列隐藏时只刷标题栏符号，不探测状态列快照", async () => {
   let calls = 0;
   let visible = false;
   const probe = createStatusColumnProbe({
@@ -90,11 +90,11 @@ test("待验证：状态列隐藏时不探测", async () => {
   });
   probe.tick();
   await settle();
-  assert.equal(calls, 0, "隐藏时一次都不读");
+  assert.equal(calls, 1, "隐藏时仍读一次 cFlow 供标题栏靶子 / flow-track 更新");
   visible = true;
   probe.tick();
   await settle();
-  assert.equal(calls, 1, "可见后恢复探测");
+  assert.equal(calls, 2, "可见后恢复完整探测");
   probe.dispose();
 });
 

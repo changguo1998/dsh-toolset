@@ -655,9 +655,7 @@ export interface AppState {
   presetOptions: string[];
   /** P3：最近一次后台任务快照（adapter 经 jobs-changed 事件推送；[]=无任务） */
   jobs: JobInfo[];
-  /** P3：/jobs 任务面板（null=未打开；index=高亮行，Enter 取消） */
-  jobsPanel: { index: number } | null;
-  /** 共享列表面板（/skills、/agents、/tools 共用；null = 未打开） */
+  /** 共享列表面板（/skills、/agents、/tools、/jobs 等共用；null = 未打开） */
   commandPanel: CommandPanelState | null;
   /** 输入补全候选（命令 token 或活动 `@` 提及 token；index 0 = 最匹配默认项；null=无候选/未激活） */
   completion: CompletionState | null;

@@ -383,10 +383,6 @@ export type StateAction =
   | { type: "status-panel-move"; delta: number }
   | { type: "status-panel-select" }
   | { type: "status-panel-close" }
-  | { type: "jobs-panel-open" }
-  | { type: "jobs-panel-move"; focus: number; delta: number }
-  | { type: "jobs-panel-page"; delta: number; page: number }
-  | { type: "jobs-panel-close" }
   | { type: "command-panel-open"; kind: CommandPanelKind }
   | { type: "command-panel-move"; delta: number }
   | { type: "command-panel-page"; delta: number; page: number }
@@ -401,7 +397,7 @@ export type StateAction =
   | { type: "command-panel-fold" }
   | { type: "status-column-scroll"; delta: number }
   /** 聚焦指定面板（`Ctrl+E` 会话区 / `Ctrl+T` 回合区 / `Ctrl+S` 状态列）：已聚焦则收起 + 回会话区 */
-  | { type: "focus-panel"; panel: PanelId }
+  | { type: "focus-panel"; panel: PanelId | null }
   | {
       type: "activity-scroll";
       delta: number;
