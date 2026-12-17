@@ -107,7 +107,7 @@ export const DECOMPOSE_PARAMETERS: Record<string, unknown> = Object.freeze({
     nodes: {
       type: "array",
       description:
-        "子任务列表; 每项必填 goal 与 acceptKind（mechanical 带 acceptCommand, semantic 带 acceptCriteria），可选 plan / backend",
+        "子任务列表; 每项必填 goal 与 acceptKind（mechanical 带 acceptCommand, semantic 带 acceptCriteria，可另带 acceptCommand 先跑作证据），可选 plan / backend；语义验收标准只写子代理可在仓库内核对的事实",
       items: { type: "object" },
     },
   },
@@ -241,8 +241,10 @@ export function buildToolSpecs(api: FlowToolApi): readonly {
         "分解当前任务：把它变成父节点, 在其下挂子任务或按阶段表建骨架。",
         "parentId 可省（缺省即当前任务, 给别的节点即拒绝）;",
         "给 mode 按模式阶段表建骨架, 给 nodes 按子任务列表建子节点, 两者不可同给。",
-        "每个子任务必须显式声明验收（mechanical 带 acceptCommand, 或 semantic 带 acceptCriteria）, " +
-          "否则整次拒绝; 子节点继承父节点的阶段。回执给出新建节点与父节点 id。",
+        "每个子任务必须显式声明验收（mechanical 带 acceptCommand, 或 semantic 带 acceptCriteria; " +
+          "semantic 可另带 acceptCommand, 验收前先跑作证据）, 否则整次拒绝; 子节点继承父节点的阶段。",
+        "语义验收标准只写子代理可在仓库内核对的事实; 需要用户确认的节点改用机械验收（命令核对产物）或由用户用 flow set 人工置 done。",
+        "回执给出新建节点与父节点 id。",
       ].join(""),
       shortDescription: "分解当前任务（挂子任务或建阶段骨架）",
       parameters: DECOMPOSE_PARAMETERS,

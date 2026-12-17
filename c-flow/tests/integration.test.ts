@@ -257,6 +257,48 @@ test("语义验收全链路: 子代理回执判通过后前移", async () => {
   assert.equal(spec?.provider, "spawn", "语义验收须显式带 provider");
 });
 
+test("语义验收全链路: 证据命令先跑, 输出进提示词与阶段记录", async () => {
+  const app = makeApp();
+  await newRoot(app);
+  await app.service.decompose({
+    sessionId: app.sessionId,
+    nodes: [
+      {
+        goal: "证据核对",
+        acceptKind: "semantic",
+        acceptCriteria: "证据输出满足要求",
+        acceptCommand: "evidence-probe",
+      },
+    ],
+  });
+  app.run?.setResult("evidence-probe", {
+    stdout: "证据输出 E",
+    stderr: "",
+    code: 0,
+  });
+  app.subagents!.text = "通过: 证据满足";
+  await continueFlow(app);
+  app.turnEnd();
+  await waitFor(async () => {
+    const current = await status(app);
+    return (
+      activeTree(current).nodes.find((node) => node.id === "root/a1")
+        ?.status === "done"
+    );
+  });
+  const current = await status(app);
+  const stage = current.stages.at(-1);
+  assert.equal(stage?.result, "passed");
+  assert.equal(stage?.command, "evidence-probe");
+  assert.equal(stage?.code, 0);
+  assert.match(stage?.stdoutSummary ?? "", /证据输出 E/u);
+  assert.match(stage?.stdoutSummary ?? "", /证据满足/u);
+  const spec = app.subagents?.activations[0]?.input as
+    { prompt?: ReadonlyArray<{ text: string }> } | undefined;
+  const prompt = spec?.prompt?.map((block) => block.text).join("\n") ?? "";
+  assert.match(prompt, /证据输出 E/u);
+});
+
 test("阶段门禁在只读阶段拦写面（装配后的判别链）", async () => {
   const app = makeApp();
   const dispose = app.service.register({

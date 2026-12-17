@@ -218,18 +218,33 @@ async function awaitResultOf(holder: unknown): Promise<unknown> {
   return holder;
 }
 
+/** 是否为推理块：`ContentBlock` 的 `type === "reasoning"`，不参与回执正文。 */
+function isReasoningBlock(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  return (value as Record<string, unknown>)["type"] === "reasoning";
+}
+
 /**
  * 从回执对象里取结论文本（字符串 / `text` / `message` / `content` / `output` / `summary` /
  * 文本块数组）。
  *
  * 宿主 `SubagentActivation.result` 解出的是 `SubagentResult`，其正文在 `output: ContentBlock[]`
  * （数组）或 `lastAssistantMessage`（数组）里——数组与嵌套对象都要递归展开，否则只认字符串会
- * 读到空串（真机表现为「回执里既无「通过」也无「不通过」」）。
+ * 读到空串（真机表现为「回执里既无「通过」也无「不通过」」）。块数组里的 `reasoning` 块（推理
+ * 文本）跳过：判词只看正文, 避免推理里提到「不通过」被先判否定词误命中（2026-12-17 真机）。
  */
 export function readResultText(value: unknown): string {
   if (typeof value === "string") return value;
   if (value === null || typeof value !== "object") return "";
-  if (Array.isArray(value)) return value.map(readResultText).join("\n");
+  if (isReasoningBlock(value)) return "";
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => !isReasoningBlock(item))
+      .map(readResultText)
+      .join("\n");
+  }
   const record = value as Record<string, unknown>;
   for (const key of [
     "text",

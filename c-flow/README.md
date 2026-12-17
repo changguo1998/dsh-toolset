@@ -6,7 +6,7 @@ DSH（DeepSeek Harness）进程内集成插件。把「任务是什么」做成�
 
 ## 用途与边界
 
-1. 做: 任务树与四条存续键、推进任务（回合末推进一个节点，当前任务按树现算）、验收链（机械命令 / 语义子代理 / `skipped`）、有子节点的节点等子节点全部 `done` 之后自行验收、建根后按固定模式阶段表生成阶段骨架、阶段记录与变更日志、回滚、模式注册与选择、任务清单保持位与一次性提示、只读阶段的阶段门禁。
+1. 做: 任务树与四条存续键、推进任务（回合末推进一个节点，当前任务按树现算）、验收链（机械命令 / 语义子代理 + 可选证据命令 / `skipped`）、有子节点的节点等子节点全部 `done` 之后自行验收、建根后按固定模式阶段表生成阶段骨架、阶段记录与变更日志、回滚、模式注册与选择、任务清单保持位与一次性提示、只读阶段的阶段门禁。
 1. 不做: 不判断活干得对不对（按节点声明的验收命令与验收标准自动执行）；不做多智仆分派（归 c-group）；不接管 c-push 的推进状态（心跳与两态归 c-push）；不做跨会话共享任务树（一棵树按会话各存一份，推进只服务根会话）。
 
 ## 接口
@@ -14,7 +14,7 @@ DSH（DeepSeek Harness）进程内集成插件。把「任务是什么」做成�
 服务面 `cFlow`（其他包经 `ctx.get("cFlow")` 取用）:
 
 1. `register({ name, description?, stages?, build? })`: 注册固定模式，返回注销函数。`stages` 每项为 `{ name, order, readonly?, gate?, accept?, note? }`（`note` 是进入该阶段节点时随提示下发的阶段文案），`c_flow_decompose({ mode })` 按这份阶段表建骨架；`build` 仍保留在登记签名里，当前建树不调用它。本包自带内置模式 `free`（自由分解，无阶段声明）。
-1. `decompose({ parentId?, mode?, nodes?, sessionId? })`: 只能分解当前任务（`parentId` 缺省取当前任务，指向别的节点即拒绝并回明确错误）；`mode` 与 `nodes` 二选一，给 `mode` 在当前任务下按该模式阶段表建「每阶段一个子节点」的骨架，给 `nodes` 按声明挂子任务。两者都不给时取 `switch` 留下的待用模式。没有任务树时直接报错「还没有任务树，分解前先用 c_flow_run new 起根」。子节点一律继承当前任务的阶段归属，显式给 `stage` 会被拒绝；每个 `nodes` 项必须显式声明验收：`acceptKind: "mechanical"` 带 `acceptCommand`，或 `acceptKind: "semantic"` 带 `acceptCriteria`，缺声明、只给 `skipped`、声明不完整都整次拒绝且树不变。返回 `{ rootId, parentId, nodes }`。
+1. `decompose({ parentId?, mode?, nodes?, sessionId? })`: 只能分解当前任务（`parentId` 缺省取当前任务，指向别的节点即拒绝并回明确错误）；`mode` 与 `nodes` 二选一，给 `mode` 在当前任务下按该模式阶段表建「每阶段一个子节点」的骨架，给 `nodes` 按声明挂子任务。两者都不给时取 `switch` 留下的待用模式。没有任务树时直接报错「还没有任务树，分解前先用 c_flow_run new 起根」。子节点一律继承当前任务的阶段归属，显式给 `stage` 会被拒绝；每个 `nodes` 项必须显式声明验收：`acceptKind: "mechanical"` 带 `acceptCommand`，或 `acceptKind: "semantic"` 带 `acceptCriteria`（可另带 `acceptCommand` 作验收前先跑的证据命令；验收标准只写子代理可在仓库内核对的事实，用户确认类改用机械验收或由用户经 `flow set` 人工置 `done`），缺声明、只给 `skipped`、声明不完整都整次拒绝且树不变。返回 `{ rootId, parentId, nodes }`。
 1. `status({ rootId?, sessionId? })`: 只读返回 `{ trees, mode?, currentNodeId, currentGoal, currentNode, pending, loop, paused, stages, logs, sessionId? }`；`trees` 是会话里的全部树（活跃树在前，其余按建树时间倒序；每棵给 `rootId` / `goal` / `status` / `active` / `createdAt` / `mode?` / `nodeCount` / `doneCount` / `nodes`）；`rootId` 只允许传活跃树根，传其它根报错；阶段记录与变更日志只回活跃树的那部分。`currentNodeId` 与 `currentNode` 是当前任务（后序第一个「状态非 `done` 且（无子节点或子节点全部 `done`）」的节点），元数据里的 `currentNodeId` 只在整树完成时用来显示末节点；`pending` 是活跃树里尚未完成的节点（先序，状态非 `done`，含 `failed` / `blocked`）。无树即抛明示例外。
 1. `select({ task?, type?, sessionId? })`: 不给任务描述时回候选清单（含 `free`）；给了描述且唯一候选才选定，候选多于一个回清单与「需显式指定」（本批不自动顶替）。
 
@@ -40,6 +40,9 @@ slash 命令（经 `cCommand.register` 登记，回执 `{ kind, text }`，均带
 1. 固定模式分两步: 先 `c_flow_run new`（可带 `goal`），再 `c_flow_decompose({ mode })`，在当前任务（此时即根）下按模式阶段表建骨架，每个阶段一个子节点；阶段子节点按语义验收，验收标准取该阶段 `accept` 文本（为空取阶段名），同父顺序按阶段 `order` 升序给 1 至 N，阶段归属随子节点继承，只读阶段的门禁随之生效。
 1. 当前任务: 后序第一个「状态非 `done` 且（无子节点或子节点全部 `done`）」的节点，等价说法是先序深度优先的第一个未完成叶子；子节点已全 `done` 的父节点排在其后序位置，因此上一阶段验完才轮到父节点自己验收，且父节点优先于它的后续兄弟。`failed` / `blocked` 的节点仍是当前任务。
 1. 父节点验收: 分解不改父节点任何字段；子节点全部 `done` 后由推进按父节点原声明验收（`mechanical` 走 `cRun.exec`（显式 `language: "bash"`，脚本按 shell 命令执行，`node -e '…'` 等解释器调用不被误判）、`semantic` 起一次性子代理判完成、`skipped` 视为通过）。分解出的子节点一律继承父节点 `stage`（含 `readonly`）。
+1. 语义验收证据: `semantic` 节点带 `acceptCommand` 时，c-flow 先经 `cRun.exec`（显式 `language: "bash"`、审批 `never`、超时取 `commandTimeoutMs`）跑该命令；退出码 0 才起一次性子代理，并把命令、退出码、标准输出与标准错误摘要写进判定提示词（单条输出上限 4000 字符，超出保留首尾并标截断）；退出码非 0 直接打回且不启动子代理，缺 `cRun` 回 `blocked`，执行抛错按打回处理。判定提示词要求只依据仓库内可核对的事实与证据（可读取仓库文件核对），无法核验时回「不通过」并写明原因；阶段记录保留命令、退出码与输出摘要（命令成功时 `stdoutSummary` 合并验收命令输出与子代理结论，`stderrSummary` 记命令标准错误或子代理诊断）。
+1. 语义验收标准: 只写子代理可在仓库内核对的事实；需要用户确认或真机观察的节点改用机械验收（命令核对产物）或由用户经 `flow set` 人工置 `done`。
+1. 语义验收判词: 子代理回执只取正文块，`type: "reasoning"` 的推理块不参与判词；判词仍先查「不通过」再查「通过」（「不通过」含「通过」子串），其余回执判 `blocked`。
 1. 推进与停住: 回合末推进先看 `cPush.status().mode`，`paused` 时跳过（`cPush` 缺面或 `status()` 抛错按暂停处理）；当前任务为 `failed` / `blocked` 时自动推进直接停下，调 `cPush.pause()` 并投一条一次性提示（含节点 id、状态、可选下一步），不写节点也不动重试计数；整树完成时保留末节点的完成态显示并暂停。
 1. 任务清单: 保持位仍只写当前任务一段（当前节点目标与执行规划条目），末尾附节点推进顺序约束（`NODE_ORDER_LINE`：一次只实施当前节点；验收通过并推进到下一节点后再实施下一节点；不得提前实施后续节点；发现已越过时先停下按序补验收或回退，不得直接提交），当前任务按上述规则现算。
 1. 进入提示: 进入节点时（建根后根节点、分解后首子节点）经 `c-guide` 投一条一次性提示，匹配文本取 `pushMessage`；内容为目标 + 阶段文案（`stage.note`，纯静态）+ 验收命令 / 标准 + 分支行（叶子：先判断本节点能否拆分；父节点验收轮：子任务已全部完成，现在做验收）+ 推进顺序约束行（与清单同文，共用 `NODE_ORDER_LINE`）。异常叶子（无子节点 + `command` 后端无脚本 + 验收 `skipped` 且无标准）判 `blocked`、写阶段记录与日志、停 `cPush.pause()` 并投停住说明。
@@ -59,6 +62,13 @@ slash 命令（经 `cCommand.register` 登记，回执 `{ kind, text }`，均带
 ```text
 1. c_flow_run({ action: "new", goal: "<任务>" })
 2. c_flow_decompose({ nodes: [{ goal: "<子任务>", acceptKind: "mechanical", acceptCommand: "pnpm run check" }] })
+```
+
+语义验收带证据命令（验收前先跑命令，输出交给判定子代理）:
+
+```text
+1. c_flow_run({ action: "new", goal: "<任务>" })
+2. c_flow_decompose({ nodes: [{ goal: "<子任务>", acceptKind: "semantic", acceptCriteria: "<仓库内可核对的判据>", acceptCommand: "pnpm run check:docs" }] })
 ```
 
 ## 依赖

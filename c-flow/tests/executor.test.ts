@@ -306,7 +306,7 @@ test("会话结构读取: 会话 id、parent 与子代理判定", () => {
   assert.equal(isSubagentSession({}), false);
 });
 
-test("回执文本归一: 字符串、对象、块数组与嵌套 Promise", async () => {
+test("回执文本归一: 字符串、对象、块数组（跳过推理块）与嵌套 Promise", async () => {
   assert.equal(readResultText("通过"), "通过");
   assert.equal(
     readResultText({ text: "不通过: 有写面调用" }),
@@ -329,6 +329,26 @@ test("回执文本归一: 字符串、对象、块数组与嵌套 Promise", asyn
   assert.equal(
     readResultText({ lastAssistantMessage: [{ type: "text", text: "结论" }] }),
     "结论",
+  );
+  // 推理块不参与回执正文：避免推理里的「不通过」被先判否定词误命中
+  assert.equal(
+    readResultText({
+      output: [
+        { type: "reasoning", text: "如果不满足就回不通过；现在证据齐全" },
+        { type: "text", text: "通过：证据齐全" },
+      ],
+    }),
+    "通过：证据齐全",
+  );
+  assert.equal(readResultText({ type: "reasoning", text: "不通过" }), "");
+  assert.equal(
+    readResultText({
+      lastAssistantMessage: [
+        { type: "reasoning", text: "不通过" },
+        { type: "text", text: "通过" },
+      ],
+    }),
+    "通过",
   );
   assert.equal(readResultText(42), "");
   assert.deepEqual(await awaitActivation("直接文本"), { text: "直接文本" });

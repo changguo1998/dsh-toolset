@@ -73,8 +73,8 @@
 | 3    | `order`          | 同父顺序，1 基                                                                                   |
 | 4    | `goal`           | 节点目标（一句话）                                                                               |
 | 5    | `plan`           | 执行规划条目（字符串数组，按声明顺序）                                                           |
-| 6    | `acceptCommand`  | 验收命令（可省略；给了就按机械验收跑）                                                           |
-| 7    | `acceptCriteria` | 验收标准（文本；语义验收时是子代理的判据，机械验收时随阶段记录留档）                             |
+| 6    | `acceptCommand`  | 验收命令（可省略；给了就按机械验收跑，语义验收时作验收前先跑的证据命令）                         |
+| 7    | `acceptCriteria` | 验收标准（文本；语义验收时是子代理的判据，只写仓库内可核对的事实，机械验收时随阶段记录留档）     |
 | 8    | `acceptKind`     | 验收方式：`mechanical` / `semantic` / `skipped`；缺省按「有命令即 mechanical，无命令即 skipped」 |
 | 9    | `backend`        | 执行后端：`{ kind, script?, prompt? }`，`kind` 取 `command` / `subagent` / `workflow`            |
 | 10   | `stage`          | 阶段归属：`{ name, order, readonly }`，来自模式声明的阶段表；自由分解的节点省略                  |
@@ -194,6 +194,7 @@
 1. 全链路与整包（批次表第 4 行）：`integration.test.ts` 走通「建树 → 推进 → 验收 → 回滚」；`pnpm -C c-flow run check` / `build` / `test` 三条退出码 0 且用例输出 `fail 0`；`pnpm run check:docs` 0 错误 0 警告。
 1. 阶段门禁：只读阶段下 `write` / `edit` / `apply_patch` / `patch` / `hash_edit` / `ast_replace`（`write: true`）/ `md_logic`（`action: "replace"`）与 `bash` / `c_run` 全部回 `{ verdict: "deny", reason }`，原因含当前阶段与下一步；非只读阶段与无阶段归属的节点一律弃权；与 c-tool / c-constrain / c-run 同时命中时取先注册者原因（c-flow 是末位）。
 1. 缺面与失败的两种结果分开：假面缺失时节点 `blocked` 且回明确错误、不推进；运行失败（执行后端非 0 或抛错）时节点 `failed` 并 `cPush.pause` 一次，两者阶段记录的结果字段不同。
+1. 语义验收证据命令：带 `acceptCommand` 的 `semantic` 节点先跑证据命令，退出码 0 才起子代理且提示词含命令 / 退出码 / 输出摘要；非 0 直接打回且不起子代理；缺 `cRun` 回 `blocked`；阶段记录保留命令、退出码与输出摘要。
 
 本文件在实现期记录偏差；接口增补同步 `IMPLEMENTATION.md` 5.0.1 / 5.0.2 / 5.0.3 与本节。
 
@@ -232,10 +233,12 @@
 
 ### 7.6 验收循环与重试语义
 
-- 结论：刷新清单后验收当前节点 —— 机械命令经 `cRun.exec({ script, approval: "never" })` 判退出码 0；需要语义判断的节点用一次性子代理验收（`ctx.subagents.startActivation`）；通过则写阶段记录、当前节点前移、刷新清单；不通过则打回（重试计数 +1、写阶段记录、经 c-guide 投递失败原因、清单保持原样重做），重试达上限（配置键，缺省 8）置 `failed` 并调 `cPush.pause()`；节点未声明验收命令时视为通过并记一条 `skipped`。
+- 结论：刷新清单后验收当前节点 —— 机械命令经 `cRun.exec({ script, approval: "never" })` 判退出码 0；需要语义判断的节点用一次性子代理验收（`ctx.subagents.startActivation`），若节点另带 `acceptCommand` 则先经 `cRun.exec({ script, language: "bash", approval: "never", timeoutMs: commandTimeoutMs })` 跑证据命令（退出码 0 才起子代理并把命令 / 退出码 / 输出摘要写入提示词，非 0 直接打回且不起子代理，缺 `cRun` 回 `blocked`）；通过则写阶段记录、当前节点前移、刷新清单；不通过则打回（重试计数 +1、写阶段记录、经 c-guide 投递失败原因、清单保持原样重做），重试达上限（配置键，缺省 8）置 `failed` 并调 `cPush.pause()`；节点未声明验收命令时视为通过并记一条 `skipped`。
 - 理由与得失：退出码是最机械的判据，与 `c_run` 的口径一致；语义判断交一次性子代理，避免本包自己读自然语言。打回才对「重做一次能变好」有用，达上限停住才不无限烧回合。得失是重试计数是节点级而非阶段级，打回一次就记一次；`skipped` 让「没写验收命令」不至于被记成通过。
-- 实现位置：整条链在 `c-flow/src/accept.ts`，上限读 `c-flow/src/config.ts` 的 `maxRetries`；语义验收的判定词与解析见第 5 节第 10 条。
+- 实现位置：整条链在 `c-flow/src/accept.ts`（证据命令执行、输出裁剪与提示词构造在 `runEvidenceCommand` / `clipEvidence` / `semanticPrompt` / `semanticOutputs`），上限读 `c-flow/src/config.ts` 的 `maxRetries`；回执文本归一跳过推理块在 `c-flow/src/hosts.ts` 的 `readResultText`；语义验收的判定词与解析见第 5 节第 10 条。
 - 增补（交主线确认）：节点多一个 `acceptKind` 字段（`mechanical` / `semantic` / `skipped`，缺省按「有命令即 mechanical，无命令即 skipped」）。理由：本口径要区分机械验收与语义验收两条路径，单凭「有无验收命令」分不开 —— 没命令的节点还要按通过记 `skipped`。若主线改为「有验收标准即语义验收」，则删掉该字段、改由验收标准是否为空分派。
+- 增补（2026-12-17，用户选定）：语义验收节点可另带 `acceptCommand` 作证据命令，延用既有字段与阶段记录字段、不新增节点字段；证据命令的退出码、输出摘要与核对约束写入判定提示词，无法核验时子代理回「不通过」并写明原因。语义验收标准只写仓库内可核对的事实，用户确认 / 真机现象类改用机械验收或由用户经 `flow set` 人工置 `done`。
+- 增补（2026-12-17 真机后，用户选 b）：`readResultText` 跳过 `type: "reasoning"` 推理块，只取正文块参与判词；保留先查「不通过」再查「通过」（「不通过」含「通过」子串），避免推理文本里的「不通过」误触发打回。
 
 ### 7.7 执行后端的三类与实现范围
 
@@ -335,14 +338,14 @@
 1. 当前任务 = 后序第一个「状态非 `done` 且（无子节点或子节点全部 `done`）」的节点；等价说法是先序深度优先的第一个未完成叶子。子节点已全 `done` 的父节点排在其后序位置，因此上一阶段验完才轮到父节点自己验收，且父节点优先于它的后续兄弟（原第 13 条中「子节点先于父节点验收的顺序」保留）。
 1. `failed` / `blocked` 的节点仍是当前任务：它们是停点，跳过会让推进越过模型该处理的那一步。
 1. 元数据里的 `currentNodeId` 只是上次推进记下的当前节点 id，`status` 与推进都按树现算；整树完成（现算取不到节点）时显示回落到该 id，保留末节点的完成态。
-1. 父节点验收：分解不改父节点的任何字段；子节点全部 `done` 后由推进按父节点原声明验收（`mechanical` 走 `cRun.exec`、`semantic` 起一次性子代理判完成、`skipped` 视为通过）。分解出的子节点一律继承父节点 `stage`（含 `readonly`），显式声明 `stage` 会被拒绝。
+1. 父节点验收：分解不改父节点的任何字段；子节点全部 `done` 后由推进按父节点原声明验收（`mechanical` 走 `cRun.exec`、`semantic` 带 `acceptCommand` 时先跑证据命令再起一次性子代理、`skipped` 视为通过）。分解出的子节点一律继承父节点 `stage`（含 `readonly`），显式声明 `stage` 会被拒绝。
 1. 实现位置：`c-flow/src/tree.ts` 的 `currentTaskOf` / `advanceCurrent`；`c-flow/src/engine.ts` 的 `runOnce` 与 `applyAccept`。
 
 ### 9.5 分解限制
 
 1. 只能分解当前任务：`parentId` 缺省取当前任务，指向别的节点即拒绝并回明确错误（服务面与工具面同一校验）。
 1. `mode` 与 `nodes` 不能同给。
-1. 每个 `nodes` 项必须显式声明验收：`acceptKind: "mechanical"` 且带 `acceptCommand`，或 `acceptKind: "semantic"` 且带 `acceptCriteria`；缺声明、只给 `skipped`、声明不完整都整次拒绝且树不变。
+1. 每个 `nodes` 项必须显式声明验收：`acceptKind: "mechanical"` 且带 `acceptCommand`，或 `acceptKind: "semantic"` 且带 `acceptCriteria`（可另带 `acceptCommand` 作验收前先跑的证据命令；验收标准只写仓库内可核对的事实）；缺声明、只给 `skipped`、声明不完整都整次拒绝且树不变。
 1. 分解成功后 `currentNodeId` 前移到新子节点里 order 最小的那个；分解不调用任何推进开关（不 `advance`、不 `pause`）。
 1. 实现位置：`c-flow/src/index.ts` 的 `decompose` / `decomposeUnder` / `assertChildSpecs`。
 
@@ -358,7 +361,7 @@
 ### 9.7 保持不变
 
 1. 任务清单与保持位口径不变：仍只写当前任务一段（当前节点目标与执行规划条目）并附推进顺序约束行，当前任务按第 9.4 节的规则现算。
-1. 存续键结构、写顺序、阶段记录与变更日志的字段、阶段门禁、回滚与验收链不变。
+1. 存续键结构、写顺序、阶段记录与变更日志的字段、阶段门禁与回滚不变；机械验收与 `skipped` 口径不变，语义验收新增可选证据命令（见第 7.6 节 2026-12-17 增补）。
 1. 内置模式 `free` 仍登记在模式表里（`select` 的候选清单含它），但不再用于起根，也不能用于分解（无阶段声明）。
 
 ### 9.8 作废条目对照

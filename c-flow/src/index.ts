@@ -523,8 +523,9 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
   /**
    * 校验分解声明: 每个子任务都要显式声明验收方式, 且不接受显式阶段归属。
    *
-   * 机械验收要带 `acceptCommand`, 语义验收要带 `acceptCriteria`; 缺声明、只给 `skipped`、
-   * 声明不完整都整次拒绝（裁定第 21 条）, 避免分解出无法验收的子任务。
+   * 机械验收要带 `acceptCommand`, 语义验收要带 `acceptCriteria`（可另带 `acceptCommand` 作验收前
+   * 先跑的证据命令）; 缺声明、只给 `skipped`、声明不完整都整次拒绝（裁定第 21 条）, 避免分解出
+   * 无法验收的子任务。
    */
   const assertChildSpecs = (specs: readonly FlowNodeSpec[]): void => {
     specs.forEach((spec, index) => {

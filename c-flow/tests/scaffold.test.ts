@@ -282,6 +282,25 @@ test("子任务缺验收声明: 整次分解被拒, 树不变", async () => {
   assert.equal(current.currentNodeId, "root");
 });
 
+test("语义验收可带 acceptCommand 作证据命令: 分解保留两个验收字段", async () => {
+  const app = makeApp();
+  await newRoot(app, "总目标");
+  const result = await app.service.decompose({
+    sessionId: app.sessionId,
+    nodes: [
+      {
+        goal: "语义核对证据",
+        acceptKind: "semantic",
+        acceptCriteria: "改动与文档一致",
+        acceptCommand: "sed -n '1,20p' docs/DESIGN.md",
+      },
+    ],
+  });
+  assert.equal(result.nodes[0]?.acceptKind, "semantic");
+  assert.equal(result.nodes[0]?.acceptCriteria, "改动与文档一致");
+  assert.equal(result.nodes[0]?.acceptCommand, "sed -n '1,20p' docs/DESIGN.md");
+});
+
 test("分解只能针对当前任务: 指向别的节点被拒且树不变", async () => {
   const app = makeApp();
   await newRoot(app, "总目标");

@@ -86,9 +86,9 @@ export interface FlowNode {
   readonly goal: string;
   /** 执行规划条目（按声明顺序）。 */
   readonly plan: readonly string[];
-  /** 验收命令（可省略）。 */
+  /** 验收命令（可省略）；语义验收时作验收前先跑的证据命令。 */
   readonly acceptCommand?: string | undefined;
-  /** 验收标准（文本）。 */
+  /** 验收标准（文本；语义验收的判据，只写仓库内可核对的事实）。 */
   readonly acceptCriteria?: string | undefined;
   /** 验收方式。 */
   readonly acceptKind: FlowAcceptKind;
@@ -110,9 +110,9 @@ export interface FlowNodeSpec {
   readonly goal: string;
   /** 执行规划条目。 */
   readonly plan?: readonly string[] | undefined;
-  /** 验收命令; 给了就按机械验收跑。 */
+  /** 验收命令；给了就按机械验收跑（语义验收时作验收前先跑的证据命令）。 */
   readonly acceptCommand?: string | undefined;
-  /** 验收标准。 */
+  /** 验收标准（语义验收必填；只写仓库内可核对的事实）。 */
   readonly acceptCriteria?: string | undefined;
   /** 验收方式; 缺省按「有命令即 mechanical, 无命令即 skipped」。 */
   readonly acceptKind?: FlowAcceptKind | undefined;

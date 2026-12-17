@@ -57,6 +57,14 @@ test("三个工具都登记, 参数 schema 标 action 必填", () => {
   }
 });
 
+test("c_flow_decompose 说明写明语义证据命令与仓库内核对口径", () => {
+  const app = makeApp();
+  const description = app.tool?.find(DECOMPOSE_TOOL)?.description ?? "";
+  assert.match(description, /semantic 可另带 acceptCommand/u);
+  assert.match(description, /仓库内核对/u);
+  assert.match(description, /flow set/u);
+});
+
 test("c_flow_run new 只建自由根, 回执给根与循环状态", async () => {
   const app = makeApp();
   const receipt = (await app.tool?.call(
