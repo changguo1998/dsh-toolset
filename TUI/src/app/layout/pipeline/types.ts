@@ -101,6 +101,8 @@ export interface Section {
 /** 交付公共字段（`seq` = 宿主持久线事件号，接收层据此去重；实时线增量不带） */
 interface Delivery {
   readonly seq?: number;
+  /** 同一宿主事件拆出的多条交付序号（事件桥生成；`seq` 相同时用它区分，缺省 0） */
+  readonly seqPart?: number;
 }
 
 /** 用户输入块（`BlockDelivery` 的 user 分支）。 */

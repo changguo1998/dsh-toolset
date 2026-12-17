@@ -1,7 +1,7 @@
 // TUI/tests/pipeline-sections.test.ts — 六步流水线第 1 步「接收」的契约
 //
 // 契约（追踪文档「分节规则」「节内合并」「三张记账表」，含审阅后细化的两条口径）：
-// ① 幂等：实时增量 / 结算整块两条线交叉、乱序、重放都只入一次（`seq` 或文本对账）；
+// ① 幂等：实时增量 / 结算整块两条线交叉、乱序、重放都只入一次（`seq:seqPart` 或文本对账）；
 // ② 节内同**块**（交付 `index`）流式续写合并（`r1 a1 r2 a2` 同块交错 → reasoning = r1+r2、
 //    assistant = a1+a2），顺序按首现；跨块不并（工具调用前后的正文不被粘成一行）；
 // ③ 惰性开节：只有 `step/start` 时**无空节**；同 (turn,step) 的重复 / 迟到 step-start 不切节；
@@ -150,6 +150,40 @@ test("① seq 去重：同一事件号重放只入一次", () => {
   };
   const s = applyAll(createSections(), [call("c1"), event, event]);
   assert.equal(itemOf(allSections(s)[0]!, "tool")?.results?.length, 1);
+});
+
+test("① seq+seqPart 去重：同一事件拆出的多条交付都入账，整组重放仍幂等", () => {
+  const batch: BlockDelivery[] = [
+    { kind: "step-start", turn: 1, step: 1, time: 10, seq: 7, seqPart: 0 },
+    {
+      kind: "text",
+      turn: 1,
+      step: 1,
+      index: 0,
+      source: "assistant",
+      text: "末段",
+      seq: 7,
+      seqPart: 1,
+    },
+    { kind: "finalize", turn: 1, step: 1, seq: 7, seqPart: 2 },
+    {
+      kind: "turn-end",
+      turn: 1,
+      step: 1,
+      reason: "completed",
+      seq: 7,
+      seqPart: 3,
+    },
+  ];
+  const s = applyAll(createSections(), batch);
+  const section = allSections(s)[0]!;
+  assert.equal(section.final, true, "turn-end 不被同 seq 的 finalize 吞掉");
+  assert.equal(itemOf(section, "assistant")?.text, "末段");
+  assert.deepEqual(
+    allSections(applyAll(s, batch)),
+    allSections(s),
+    "整组重放幂等",
+  );
 });
 
 test("② 节内归并：同块流式续写合并、顺序按首现；跨块不并（不被粘成一行）", () => {

@@ -38,6 +38,111 @@ test("流式增量进入节缓存（内容真源），turn/end 置成功态", as
   assert.equal(app.state.streamKind, undefined);
 });
 
+test("回合收尾：同事件 finalize + turn-end 均生效，末段正文定稿、用户块置成功", async () => {
+  const { app, press, flush } = createTestApp();
+  press("问");
+  press("enter");
+  await flush();
+  let seq = 1;
+  const send = (type: string, data: unknown): void => {
+    app.onSessionEvent(SESSION, { type, seq: seq++, time: 1000, data });
+  };
+  send("turn/start", { turn: 1 });
+  send("step/start", { turn: 1, step: 1 });
+  send("assistant/message", {
+    turn: 1,
+    step: 1,
+    message: { content: [{ type: "text", text: "最后一段正文" }] },
+  });
+  send("turn/end", { turn: 1, reason: { kind: "completed" } });
+  await flush();
+  const sections = [
+    ...app.sections.sections,
+    ...(app.sections.current === undefined ? [] : [app.sections.current]),
+  ];
+  const assistantSection = sections.find((section) =>
+    section.items.some((item) => item.source === "assistant"),
+  );
+  assert.equal(assistantSection?.final, true, "末段正文标 final（归会话区）");
+  const user = sections
+    .flatMap((section) => section.items)
+    .find((item) => item.source === "user");
+  assert.equal(user?.userStatus, "success", "用户块落成功态 ✓");
+});
+
+test("assistant/attempt 兜底：同一事件多块增量不被 seq 去重吞掉", async () => {
+  const { app, contentText, flush } = createTestApp();
+  app.onSessionEvent(SESSION, {
+    type: "turn/start",
+    seq: 1,
+    time: 1,
+    data: { turn: 1 },
+  });
+  app.onSessionEvent(SESSION, {
+    type: "step/start",
+    seq: 2,
+    time: 1,
+    data: { turn: 1, step: 1 },
+  });
+  app.onSessionEvent(SESSION, {
+    type: "assistant/attempt",
+    seq: 3,
+    time: 1,
+    data: {
+      turn: 1,
+      step: 1,
+      stream: [
+        {
+          type: "chunk",
+          chunk: { type: "reasoning-delta", index: 0, text: "先想" },
+        },
+        {
+          type: "chunk",
+          chunk: { type: "text-delta", index: 1, text: "再答" },
+        },
+      ],
+    },
+  });
+  await flush();
+  const text = contentText();
+  assert.ok(text.includes("先想"), "思考块入账");
+  assert.ok(text.includes("再答"), "正文块入账");
+});
+
+test("turn/end 失败原因：收尾与分级通知同事件都送达", async () => {
+  const { app, flush } = createTestApp();
+  let seq = 1;
+  const send = (type: string, data: unknown): void => {
+    app.onSessionEvent(SESSION, { type, seq: seq++, time: 1000, data });
+  };
+  send("turn/start", { turn: 1 });
+  send("step/start", { turn: 1, step: 1 });
+  send("assistant/message", {
+    turn: 1,
+    step: 1,
+    message: { content: [{ type: "text", text: "出错前正文" }] },
+  });
+  send("turn/end", {
+    reason: { kind: "error", error: { code: "E1", message: "boom" } },
+  });
+  await flush();
+  const sections = [
+    ...app.sections.sections,
+    ...(app.sections.current === undefined ? [] : [app.sections.current]),
+  ];
+  assert.equal(
+    sections.find((section) =>
+      section.items.some((item) => item.source === "assistant"),
+    )?.final,
+    true,
+    "失败回合仍完成收尾定稿",
+  );
+  const notice = sections
+    .flatMap((section) => section.items)
+    .find((item) => item.source === "notice");
+  assert.ok(notice?.text?.includes("✗ E1: boom"), "分级通知未被 seq 去重吞掉");
+});
+
 test("思考增量与正文分开成条", async () => {
   const { app, contentText } = createTestApp();
   app.onSessionEvent(SESSION, {

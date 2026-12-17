@@ -743,11 +743,21 @@ export function createEventBridge(options: EventBridgeOptions): EventBridge {
   let reasoningIndex = 0;
   let auxIndex = 0;
   let callSeq = 0;
+  // 同一宿主事件（同一 seq）可拆出多条交付（finalize + turn-end、多块增量、通知等）；
+  // 用事件内序号区分，接收层按 `seq:seqPart` 去重，避免同事件的后几条被当重复丢弃。
+  let hostSeq: number | undefined;
+  let hostSeqPart = 0;
 
   const apply = (plan: EventPlan, seq?: number): void => {
+    if (seq !== undefined && seq !== hostSeq) {
+      hostSeq = seq;
+      hostSeqPart = 0;
+    }
     for (const delivery of plan.deliveries) {
       options.applyDelivery(
-        seq === undefined ? delivery : { ...delivery, seq },
+        seq === undefined
+          ? delivery
+          : { ...delivery, seq, seqPart: hostSeqPart++ },
       );
     }
     for (const action of plan.actions) options.dispatch(action);

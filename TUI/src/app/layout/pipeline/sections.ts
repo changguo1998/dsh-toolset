@@ -1,7 +1,8 @@
 // TUI/src/app/layout/pipeline/sections.ts — 第 1 步「接收」：块交付 → 节缓存
 //
 // 职责（口径见追踪文档「分节规则」「节内合并」「冻结 / 活跃 两套」）：
-//   - 幂等：带 `seq` 的交付按事件号去重；不带 seq 的文本按「已入账文本」重对账；
+//   - 幂等：带 `seq` 的交付按 `seq:seqPart` 去重（同一宿主事件拆出的多条交付各占一键）；
+//     不带 seq 的文本按「已入账文本」重对账；
 //   - 三张记账表：① 交付账（块键 → 已入账文本）② 工具调用归属与待配对（callId → 节 /
 //     待结果集合）③ 中断与定型标记（step 键）；
 //   - 分节：用户输入 / notice / shell / 回合结束 / 工具批结果到齐为边界，惰性开节（无空节）；
@@ -40,8 +41,8 @@ export interface SectionsState {
   stepMeta: ReadonlyMap<string, { time?: number }>;
   /** ① 交付账：块键 → 已入账文本 */
   delivered: ReadonlyMap<string, string>;
-  /** 事件号去重（宿主持久线的交付都带 `seq`；实时线增量不带、由交付账对账） */
-  seenSeqs: ReadonlySet<number>;
+  /** 事件号去重键（`seq:seqPart`；宿主持久线的交付都带 `seq`，实时线增量不带、由交付账对账） */
+  seenSeqs: ReadonlySet<string>;
   /** 最近一次带 (turn, step) 的交付（notice / shell 等无归属交付沿用，避免 0/0 假节） */
   lastScope: { turn: number; step: number };
   /** ② 待结果工具调用：step 键 → callId 集合（空集 = 该 step 的批已到齐） */
@@ -631,11 +632,14 @@ export function applyDelivery(
   delivery: BlockDelivery,
 ): SectionsState {
   delivery = sanitizeDelivery(delivery);
-  // 事件号去重：宿主持久线交付都带 seq（同一事件重放只入一次）
+  // 事件号去重：宿主持久线交付都带 seq（同一事件重放只入一次）；同一宿主事件拆出的
+  // 多条交付由 seqPart 区分（缺省 0），不能只按 seq 值拦，否则 finalize + turn-end 等
+  // 同事件交付会被后一条误判为重复。
   const seq = "seq" in delivery ? delivery.seq : undefined;
   if (seq !== undefined) {
-    if (state.seenSeqs.has(seq)) return state;
-    state = { ...state, seenSeqs: new Set(state.seenSeqs).add(seq) };
+    const key = `${seq}:${delivery.seqPart ?? 0}`;
+    if (state.seenSeqs.has(key)) return state;
+    state = { ...state, seenSeqs: new Set(state.seenSeqs).add(key) };
   }
   switch (delivery.kind) {
     case "text":

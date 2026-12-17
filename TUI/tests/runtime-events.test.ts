@@ -280,6 +280,37 @@ test("事件桥：正文块身份随步骤重置、随工具调用递增", () =>
   );
 });
 
+test("事件桥：同一宿主事件号的多条交付带递增 seqPart，后续同 seq 事件续号", () => {
+  const deliveries: BlockDelivery[] = [];
+  const bridge = createEventBridge({
+    dispatch: () => {},
+    applyDelivery: (delivery) => deliveries.push(delivery),
+    now: () => 1,
+  });
+  bridge.onEvent({ type: "turn-start", turn: 1, seq: 1 });
+  bridge.onEvent({
+    type: "step",
+    sessionId: "s1",
+    turn: 1,
+    step: 1,
+    phase: "start",
+    time: 1,
+    seq: 2,
+  });
+  bridge.onEvent({ type: "turn-end", reason: "completed", seq: 3 });
+  bridge.onEvent({ type: "notice", text: "收尾提示", seq: 3 });
+  assert.deepEqual(
+    deliveries
+      .filter((delivery) => delivery.seq === 3)
+      .map((delivery) => [delivery.kind, delivery.seqPart]),
+    [
+      ["finalize", 0],
+      ["turn-end", 1],
+      ["notice", 2],
+    ],
+  );
+});
+
 test("事件桥：用户提交预测回合号并开新回合", () => {
   const actions: StateAction[] = [];
   const deliveries: BlockDelivery[] = [];
