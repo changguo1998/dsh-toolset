@@ -1,7 +1,7 @@
 /**
  * `exec` 主链装配: 校验 → 审批 → 解释器 → 语法检查 → 执行 → 回执(第 1 节第 1 行)。
  *
- * 职责: 把一次执行收敛成确定性动作, 各段职责单一: 入参校验、审批(never / ask)、解释器解析
+ * 职责: 把一次执行收敛成确定性动作, 各段职责单一: 入参校验(含显式语言校验)、审批(never / ask)、解释器解析
  *   (带缓存与探测痕迹)、语法检查(cParse 或原生, 不可用放过并告警一次)、子进程执行(超时与
  *   进程组终止)、回执裁剪(只加可选 `timedOut`)。
  * 边界: 不订阅宿主钩子、不登记工具; 单次执行不保状态(不写历史、不复用子进程); 溢写目录经
@@ -21,11 +21,7 @@ import {
   type ResolvedCRunConfig,
 } from "./config.ts";
 import { isPosixPlatform, type WarnOnce, type WarnSink } from "./faces.ts";
-import {
-  interpreterArgs,
-  normalizeLanguage,
-  type RunLanguage,
-} from "./languages.ts";
+import { interpreterArgs, normalizeLanguage } from "./languages.ts";
 import { SpillStore, type SpillSession } from "./output.ts";
 import {
   InterpreterCache,
@@ -51,51 +47,6 @@ export interface CRunServiceDeps {
   readonly sessionId: () => string | undefined;
   /** 原生语法检查器(用例注入; 缺省用真实解释器)。 */
   readonly nativeCheck?: NativeChecker | undefined;
-}
-
-/**
- * 按脚本内容粗判语言: 只认 python / node 的强特征, 没有特征回 `undefined`。
- *
- * 说明: cParse 的内容嗅探把 python 的行首 `if` / `for` 也当命令位, 这类脚本会被嗅探成
- * shell 且置信度仅 0.5, 故低置信结论要用本函数复核。
- */
-function scriptHint(script: string): RunLanguage | undefined {
-  if (/^\s*(?:import|from|def|class)\s/m.test(script)) return "python";
-  if (/^\s*print\s*\(/m.test(script)) return "python";
-  if (/^\s*(?:const|let|var|require\()/m.test(script)) return "node";
-  if (/\bconsole\.(?:log|error|warn|info)\s*\(/.test(script)) return "node";
-  if (/^\s*(?:function|export)\s/m.test(script)) return "node";
-  return undefined;
-}
-
-/** 语言自动识别: 先问 cParse, 低置信 shell 用粗判复核, 最后落到 bash。 */
-async function detectLanguage(
-  script: string,
-  parse: CParse | undefined,
-): Promise<RunLanguage> {
-  const hint = scriptHint(script);
-  if (parse !== undefined) {
-    try {
-      const detected = await parse.detectLanguage({ text: script });
-      switch (detected.language) {
-        case "py":
-          return "python";
-        case "js":
-        case "ts":
-          return "node";
-        case "shell":
-          // 低置信 shell 只是「没排除」, 不是断言: 脚本带 python / node 特征时以粗判为准。
-          return detected.confidence < 0.6 && hint !== undefined
-            ? hint
-            : "bash";
-        default:
-          break;
-      }
-    } catch {
-      // 落到下面的粗判
-    }
-  }
-  return hint ?? "bash";
 }
 
 /** 校验工作目录(缺省宿主进程当前目录; 不存在即回错)。 */
@@ -191,18 +142,22 @@ export class CRunService implements CRunServiceLike {
     }
     const { config, warnOnce } = this.#deps;
 
-    // 入参校验
+    // 入参校验: 脚本正文与语言都必填, 不做自动识别
     const script = input.script;
     if (typeof script !== "string" || script.trim().length === 0) {
       throw new Error("c-run: 脚本正文不能为空");
     }
-    const language =
-      input.language === undefined
-        ? await detectLanguage(script, this.#deps.getParse())
-        : normalizeLanguage(input.language);
+    const rawLanguage: unknown = input.language;
+    if (
+      rawLanguage === undefined ||
+      (typeof rawLanguage === "string" && rawLanguage.trim() === "")
+    ) {
+      throw new Error("c-run: 必须指定 language(bash / python / node)");
+    }
+    const language = normalizeLanguage(rawLanguage);
     if (language === undefined) {
       throw new Error(
-        `c-run: 不支持的语言「${String(input.language)}」(取 bash / python / node)`,
+        `c-run: 不支持的语言「${String(rawLanguage)}」(取 bash / python / node)`,
       );
     }
     const cwd = resolveCwd(input.cwd);

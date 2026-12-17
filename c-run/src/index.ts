@@ -49,8 +49,8 @@ export type { RunLanguage } from "./languages.ts";
 
 /** `exec` 的入参。 */
 export interface RunExecInput {
-  /** 语言(可选; 省略时按脚本内容识别, 显式 `bash` 时不自动探测)。 */
-  language?: RunLanguage;
+  /** 语言(必填; 取 `bash` / `python` / `node`, 别名 `sh` / `py` / `js` 等可写; 不做自动识别)。 */
+  language: RunLanguage;
   /** 要执行的命令或脚本正文。 */
   script: string;
   /** 执行目录(可选; 缺省宿主进程当前目录)。 */

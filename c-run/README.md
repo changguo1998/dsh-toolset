@@ -9,9 +9,9 @@ DSH（DeepSeek Harness）进程内插件: 脚本执行 —— 命令与脚本的
 ## 接口
 
 1. 服务面 `ctx.get("cRun")`:
-   - `exec({ language?, script, cwd?, approval?, env?, timeoutMs? })`: 统一执行入口, 返回 `{ stdout, stderr, code, truncated?, overflowPath?, timedOut? }`, 失败抛 `c-run:` 起头的明示例外。
-   - `language` 取 `bash` / `python` / `node`（别名 `sh` / `py` / `js` 可写）; 省略时先问 c-parse 的 `detectLanguage`, 再按脚本内容粗判, 最后落到 bash。c-parse 回 `shell` 且置信度低于 0.6 时只当「没排除」, 脚本带 python / node 特征（`import` / `def` / `print(` / `console.log(` 等）以粗判为准 —— python 的行首 `if` / `for` 会被内容嗅探当命令位。
-2. 模型工具 `c_run`: 薄壳, 参数面与服务面六项一致; 以 `initial: true` 登记（保留完整定义、不走短说明与揭示）；执行体把抛出转成 `{ ok: false, error }` 结构化回执, 不把异常抛给模型。
+   - `exec({ language, script, cwd?, approval?, env?, timeoutMs? })`: 统一执行入口, 返回 `{ stdout, stderr, code, truncated?, overflowPath?, timedOut? }`, 失败抛 `c-run:` 起头的明示例外。
+   - `language` 必填, 取 `bash` / `python` / `node`（别名 `sh` / `py` / `js` 可写）; 省略或空串回 `c-run: 必须指定 language(bash / python / node)`, 不做自动识别; 写法不认识回 `c-run: 不支持的语言「…」`。
+2. 模型工具 `c_run`: 薄壳, 参数面与服务面六项一致（`language` 与 `script` 必填）; 以 `initial: true` 登记（保留完整定义、不走短说明与揭示）；执行体把抛出转成 `{ ok: false, error }` 结构化回执, 不把异常抛给模型。
 3. c-boundary 判别 `c-run:interpreter`（时机工具执行前, 用途判别）: 只判宿主 `bash` 工具, 命令位第一个词是 python / node 家族解释器时回 `deny`, 否则弃权; 从不回 `review`。
 4. 溢出输出经 c-path 取会话目录, 本次执行目录在 `<会话目录>/c-run/tmp/run-*`（0700, 内含 0600 的 `stdout.log` / `stderr.log`）; 会话目录不可写或会话 id 未知时降级系统临时目录 `$TMPDIR/dsh-c-run/run-*`。
 

@@ -22,10 +22,11 @@ class FakeFlow {
     this.#run = run;
   }
 
-  /** 节点验收: 跑一条命令, 回三样输出。 */
+  /** 节点验收: 跑一条命令, 回三样输出(显式指定 bash, 与真实 c-flow 调用一致)。 */
   async runAcceptance(command: string): Promise<RunExecResult> {
     const result = await this.#run.exec({
       script: command,
+      language: "bash",
       cwd: process.cwd(),
       approval: "never",
       timeoutMs: 30000,

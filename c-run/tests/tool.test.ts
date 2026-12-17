@@ -55,7 +55,7 @@ test("工具声明字段与参数面", () => {
     required: readonly string[];
     properties: Record<string, unknown>;
   };
-  assert.deepEqual(parameters.required, ["script"]);
+  assert.deepEqual(parameters.required, ["language", "script"]);
   for (const key of [
     "language",
     "script",
@@ -83,6 +83,7 @@ test("成功回执带 ok 与三样输出", async () => {
   );
   const receipt = (await declaration.execute({
     script: "echo hi",
+    language: "bash",
   })) as RunToolReceipt;
   assert.equal(receipt.ok, true);
   assert.equal(receipt.stdout, "out");
@@ -99,9 +100,24 @@ test("执行抛错转结构化回执, 不抛给模型", async () => {
   );
   const receipt = (await declaration.execute({
     script: "echo hi",
+    language: "bash",
   })) as RunToolReceipt;
   assert.equal(receipt.ok, false);
   assert.match(receipt.ok === false ? receipt.error : "", /审批未通过/);
+});
+
+test("缺 language 时不调用 exec, 回结构化错误", async () => {
+  const seen: RunExecInput[] = [];
+  const declaration = runToolDeclaration(deps({ seen }));
+  const receipt = (await declaration.execute({
+    script: "echo hi",
+  })) as RunToolReceipt;
+  assert.equal(receipt.ok, false);
+  assert.match(
+    receipt.ok === false ? receipt.error : "",
+    /c-run: 参数 language 必须指定\(bash \/ python \/ node\)/,
+  );
+  assert.equal(seen.length, 0);
 });
 
 test("入参归一: 六项齐全", () => {
@@ -126,6 +142,7 @@ test("入参归一: 六项齐全", () => {
 test("入参归一: 非法值按未给处理", () => {
   const parsed = parseToolInput({
     script: "echo hi",
+    language: "bash",
     approval: "always",
     cwd: "",
     timeoutMs: "soon",
@@ -133,16 +150,24 @@ test("入参归一: 非法值按未给处理", () => {
   });
   assert.equal(parsed.ok, true);
   if (!parsed.ok) return;
+  assert.equal(parsed.input.language, "bash");
   assert.equal(parsed.input.approval, undefined);
   assert.equal(parsed.input.cwd, undefined);
   assert.equal(parsed.input.timeoutMs, undefined);
   assert.equal(parsed.input.env, undefined);
 });
 
-test("入参归一: 缺 script / 语言不认识回错", () => {
+test("入参归一: 缺 script / 缺语言 / 语言不认识回错", () => {
   assert.equal(parseToolInput({}).ok, false);
   assert.equal(parseToolInput({ script: "  " }).ok, false);
   assert.equal(parseToolInput("bad").ok, false);
+  const missingLanguage = parseToolInput({ script: "x" });
+  assert.equal(missingLanguage.ok, false);
+  assert.match(
+    missingLanguage.ok === false ? missingLanguage.error : "",
+    /参数 language 必须指定/,
+  );
+  assert.equal(parseToolInput({ script: "x", language: "  " }).ok, false);
   const bad = parseToolInput({ script: "x", language: "ruby" });
   assert.equal(bad.ok, false);
   assert.match(bad.ok === false ? bad.error : "", /不支持的语言/);
@@ -151,8 +176,11 @@ test("入参归一: 缺 script / 语言不认识回错", () => {
 test("noteSession 收执行上下文的会话 id", async () => {
   const sessions: Array<string | undefined> = [];
   const declaration = runToolDeclaration(deps({ sessions }));
-  await declaration.execute({ script: "echo hi" }, { sessionId: "s-1" });
-  await declaration.execute({ script: "echo hi" });
+  await declaration.execute(
+    { script: "echo hi", language: "bash" },
+    { sessionId: "s-1" },
+  );
+  await declaration.execute({ script: "echo hi", language: "bash" });
   assert.deepEqual(sessions, ["s-1", undefined]);
 });
 

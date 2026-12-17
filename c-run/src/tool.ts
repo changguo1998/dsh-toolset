@@ -3,7 +3,7 @@
  *
  * 职责: 经 `ctx.get("cTool")` 登记 `c_run`, 参数面即 `RunExecInput` 六项; 执行体把参数归一并
  *   转调服务面 `exec`, 抛出转成结构化回执(`{ ok: false, error }`), 不把异常抛给模型。
- * 边界: 不做语法检查、不选解释器(全部归服务面); 显式给 `bash` 时不自动探测(由服务面落实)。
+ * 边界: 不做语法检查、不选解释器(全部归服务面); `language` 必填, 归一后交服务面, 不做自动识别。
  */
 
 import type { ApprovalMode } from "./config.ts";
@@ -52,13 +52,13 @@ export const TOOL_NAME = "c_run";
 
 /** 模型面首屏短说明。 */
 export const TOOL_SHORT_DESCRIPTION =
-  "执行命令或脚本(bash / python / node), 执行前做语法检查并回 stdout / stderr / 退出码";
+  "执行命令或脚本(必须指定 language: bash / python / node), 执行前做语法检查并回 stdout / stderr / 退出码";
 
 /** 完整说明。 */
 export const TOOL_DESCRIPTION =
-  "用 bash 或 bash 之外的解释器执行一段命令或脚本。显式指定 bash 时不自动探测; " +
-  "python / node 按工作目录解析解释器(项目 .venv / uv / 版本管理器)。执行前做语法检查, " +
-  "语法错直接回错、不执行; 单次执行不保状态。返回 stdout / stderr / 退出码, " +
+  "用 bash 或 bash 之外的解释器执行一段命令或脚本。必须显式指定 language(bash / python / node), " +
+  "不按脚本内容自动识别; python / node 按工作目录解析解释器(项目 .venv / uv / 版本管理器)。" +
+  "执行前做语法检查, 语法错直接回错、不执行; 单次执行不保状态。返回 stdout / stderr / 退出码, " +
   "输出超过上限时只留尾部并落盘, 超时可辨(timedOut)。";
 
 /** 参数说明(JSON Schema 子集)。 */
@@ -68,7 +68,7 @@ export const TOOL_PARAMETERS = {
     language: {
       type: "string",
       enum: ["bash", "python", "node"],
-      description: "执行语言; 显式 bash 时不自动探测, 省略时按脚本内容识别",
+      description: "执行语言(必填); 取 bash / python / node",
     },
     script: {
       type: "string",
@@ -93,7 +93,7 @@ export const TOOL_PARAMETERS = {
       description: "执行上限(毫秒); 缺省 1 分钟, 上限 10 分钟",
     },
   },
-  required: ["script"],
+  required: ["language", "script"],
   additionalProperties: false,
 } as const;
 
@@ -149,7 +149,7 @@ function unwrapArguments(input: unknown): unknown {
   return record;
 }
 
-/** 归一工具入参; 语言写法不认识时回错, 其余非法值按未给处理。 */
+/** 归一工具入参; language / script 必填, 语言写法不认识时回错, 其余非法值按未给处理。 */
 export function parseToolInput(input: unknown): ParsedInput {
   const record = asRecord(unwrapArguments(input));
   if (record === undefined) {
@@ -160,9 +160,17 @@ export function parseToolInput(input: unknown): ParsedInput {
     return { ok: false, error: "c-run: 参数 script 必须是非空字符串" };
   }
   const rawLanguage = record["language"];
-  const language =
-    rawLanguage === undefined ? undefined : normalizeLanguage(rawLanguage);
-  if (rawLanguage !== undefined && language === undefined) {
+  if (
+    rawLanguage === undefined ||
+    (typeof rawLanguage === "string" && rawLanguage.trim() === "")
+  ) {
+    return {
+      ok: false,
+      error: "c-run: 参数 language 必须指定(bash / python / node)",
+    };
+  }
+  const language = normalizeLanguage(rawLanguage);
+  if (language === undefined) {
     return {
       ok: false,
       error: `c-run: 不支持的语言「${String(rawLanguage)}」(取 bash / python / node)`,
@@ -184,7 +192,7 @@ export function parseToolInput(input: unknown): ParsedInput {
     ok: true,
     input: {
       script,
-      ...(language === undefined ? {} : { language }),
+      language,
       ...(cwd === undefined ? {} : { cwd }),
       ...(approval === undefined ? {} : { approval }),
       ...(env === undefined ? {} : { env }),

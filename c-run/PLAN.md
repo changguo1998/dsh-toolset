@@ -4,16 +4,16 @@
 
 ## 1. 目标与接口引用
 
-一句话目标: 把「跑一段脚本」收敛成确定性动作 —— 语言确定 → 解释器确定 → 语法检查通过 → 审批按调用方口径 → 回三样输出; 失败一律回以 `c-run:` 起头的明确错误, 不静默降级。
+一句话目标: 把「跑一段脚本」收敛成确定性动作 —— 语言由调用方显式指定 → 解释器确定 → 语法检查通过 → 审批按调用方口径 → 回三样输出; 失败一律回以 `c-run:` 起头的明确错误, 不静默降级。
 
 契约: `docs/new-generation/IMPLEMENTATION.md` 5.0.1 的 c-run 段、5.0.2 第 13 项与 5.19 节; 需求见 `docs/new-generation/PACKAGES.md` 第 19 节。类型已在骨架 `c-run/src/index.ts` 落定(`RunLanguage` / `RunExecInput` / `RunExecResult` / `CRun`), 本计划不改方法名与工具名, 只按下表定稿字段含义与回执口径。
 
-| 编号 | 接口             | 入参                                                                                                                      | 返回                                                                               |
-| ---- | ---------------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| 1    | `cRun.exec`      | 语言(可选, bash / python / node)、脚本正文(必填)、工作目录(可选)、审批方式(可选, never / ask)、环境变量(可选)、超时(可选) | 标准输出、标准错误、退出码、可选截断标记与可选溢写路径; 失败抛 `c-run:` 起头的错误 |
-| 2    | 模型面 `c_run`   | 同第 1 行六项(语言显式给 bash 时不自动探测)                                                                               | 同第 1 行; 工具层把抛出转成结构化回执, 不把异常抛给模型                            |
-| 3    | `cBoundary` 判别 | 判别 id `c-run:interpreter`、用途判别、时机工具执行前、回调收 `BoundaryContext`                                           | 命中回 `{ verdict: "deny", reason }`; 未命中回 `undefined`(弃权)                   |
-| 4    | `cTool` 登记     | 工具名 `c_run`、说明、参数说明、执行回调、短说明                                                                          | 工具句柄(名称与注销方法)                                                           |
+| 编号 | 接口             | 入参                                                                                                                                                | 返回                                                                               |
+| ---- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| 1    | `cRun.exec`      | 语言(必填, bash / python / node; 省略即回错, 不做自动识别)、脚本正文(必填)、工作目录(可选)、审批方式(可选, never / ask)、环境变量(可选)、超时(可选) | 标准输出、标准错误、退出码、可选截断标记与可选溢写路径; 失败抛 `c-run:` 起头的错误 |
+| 2    | 模型面 `c_run`   | 同第 1 行六项(language 与 script 必填, 不做自动识别)                                                                                                | 同第 1 行; 工具层把抛出转成结构化回执, 不把异常抛给模型                            |
+| 3    | `cBoundary` 判别 | 判别 id `c-run:interpreter`、用途判别、时机工具执行前、回调收 `BoundaryContext`                                                                     | 命中回 `{ verdict: "deny", reason }`; 未命中回 `undefined`(弃权)                   |
+| 4    | `cTool` 登记     | 工具名 `c_run`、说明、参数说明、执行回调、短说明                                                                                                    | 工具句柄(名称与注销方法)                                                           |
 
 回执口径(第 1、2 行的五个字段):
 
@@ -104,7 +104,7 @@
 ## 4. 同批接口与桩
 
 1. 被消费: 批次 4 的 c-flow 的 command 执行后端与节点验收命令经 `cRun.exec` 跑, 且审批传 `never`(`IMPLEMENTATION.md` 5.15 第 1 条、5.19 第 4 条)。TUI 无消费面; c-file 的文件读写不走本包; c-group 只经 c-spawn 拉起会话, 不调本包。
-2. 本包消费(全部经 `ctx.get` 取结构类型, 依赖包只 `import type` 公共类型, 不 import 实现): c-parse 的 `structure` / `detectLanguage`(语法检查与命令位识别); c-boundary 的 `register`(执行前判别); c-path 的 `ensure`(取会话目录放溢写文件, 第 7 节第 3 项); c-tool 的 `register`(`c_run` 登记)。四面均为已冻结接口, 本包不要求增补。
+2. 本包消费(全部经 `ctx.get` 取结构类型, 依赖包只 `import type` 公共类型, 不 import 实现): c-parse 的 `structure`(语法检查与命令位识别); c-boundary 的 `register`(执行前判别); c-path 的 `ensure`(取会话目录放溢写文件, 第 7 节第 3 项); c-tool 的 `register`(`c_run` 登记)。四面均为已冻结接口, 本包不要求增补。
 3. 交桩: 本批不交桩。理由: 5.19 无同批消费者(c-flow 在批次 4), `exec` 签名已在骨架 `src/index.ts` 冻结, c-flow 侧按该类型写代码即可; 实现期第 2 项先交桩期 `exec`(抛 `c-run: exec 未实现`), 只作本包内部推进用, 不对外承诺。
 4. 对依赖面的要求(只读, 不新增): `cParse.structure` 需支持显式 `language` 与 `kind: "symbols"` 组合并回 `reason`; `cBoundary.register` 的 `BoundaryRegistration` 四字段与 `BoundaryContext` 的 `toolName` / `arguments`; `cPath.ensure` 按会话 id 建目录并回路径; 已核 `c-parse/src/index.ts`、`c-boundary/src/types.ts` 与 `c-path/src/index.ts` 满足。
 
@@ -136,6 +136,7 @@
 8. 超时回 `code: 124` 并置 `timedOut`: 超时脚本回 `code === 124`、`timedOut === true`, stderr 含一行说明。
 9. `approval: never | ask` 按调用方指定生效: `never` 时假审批服务零调用; `ask` 时被调一次, 裁定非 `allowed-once` 时抛错且标记文件不存在; 配置为 `ask` 而调用方传 `never` 时仍零调用。
 10. 外部依赖: 第 2、3、4、7、8、9 项中依赖真解释器的用例依赖本机 `bash` / `python3` / `node`; 缺任一则该用例记「未执行」(`node:test` 置 `skip`), 不算通过(`IMPLEMENTATION.md` 4.3 第 3 条)。
+11. 语言必填: 省略或空串 `language` 时 `exec` 抛 `c-run: 必须指定 language(bash / python / node)` 且不执行; 工具面 `parseToolInput` 回结构化错误且不调用 `exec`; 非法写法仍回 `c-run: 不支持的语言「…」`(2026-12-17 取消自动识别后新增)。
 
 本文件在实现期记录偏差(第 8 节); 接口增补同步 `IMPLEMENTATION.md` 5.0 与本节。
 
@@ -150,12 +151,12 @@
 
 ## 8. 实现偏差(实现期回填)
 
-与 `TASKS.md` 执行结论列同步; 均为实现细节, 不改接口、不改需求:
+与 `TASKS.md` 执行结论列同步; 记录实现细节与后续裁定, 当前口径以本文件正文为准:
 
 1. c-tool 登记面用本包内的结构类型(`ToolFaceLike` / `ToolRegistrationLike` / `ToolExecutionContextLike` / `ToolHandleLike`), 与 c-constrain、c-channel 的做法一致; `package.json` 只按第 7 节第 3 项新增 c-path, 未为 c-tool 单列依赖。
 2. 文件划分比第 2 节第 1 条多出 `src/faces.ts`(宿主面读取、告警去重、`ctx.effect` 挂载)与 `tests/helpers.ts`(真解释器前置检查与临时目录), 已同步第 2 节第 1 条。
 3. 会话 id 来源: `exec` 入参没有会话 id(接口冻结), 会话 id 由工具面 `execute` 的上下文经 `noteSession` 记在服务实例上; 服务面直调且未记会话时溢写降级系统临时目录。服务实例持一个字段属于「溢写路由」而非执行状态, 单次执行仍不保状态。
-4. 语言省略时的识别次序: 先问 cParse 的 `detectLanguage`(`py` → python, `js` / `ts` → node, `shell` → bash), 认不出再按脚本内容粗判, 最后落到 bash。
+4. 语言必填(2026-12-17 用户裁定取消自动识别): `language` 必填, 省略回 `c-run: 必须指定 language(bash / python / node)`, 非法回 `c-run: 不支持的语言「…」`; 原 `scriptHint` / `detectLanguage` 自动识别已删除, cParse 仅用于语法检查与命令位识别。
 5. node 原生语法检查要文件: 写系统临时区临时文件后 `node --check`, 按是否含顶层 `import` / `export` 选 `.mjs` 或 `.cjs`, 检查完删目录。
 6. 超时说明行走 stderr 回执末尾(`[c-run] 超时: 超过 <n> ms, 已终止进程组`), 不写进溢写文件; 该行不计入 `maxOutputChars` 的截断判定。
 7. 解释器缓存只存成功命中, 缺失结果不入缓存(装了新解释器后下一次执行即可命中)。

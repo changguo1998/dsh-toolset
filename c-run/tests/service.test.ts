@@ -9,6 +9,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
+import type { RunExecInput } from "../src/index.ts";
 import { FakeCtx } from "./fake-ctx.ts";
 import {
   HAS_BASH,
@@ -21,11 +22,40 @@ import {
 
 test("空脚本回错", async () => {
   const { service } = makeService();
-  await assert.rejects(service.exec({ script: "   " }), /脚本正文不能为空/);
   await assert.rejects(
-    service.exec({ script: 42 as unknown as string }),
+    service.exec({ script: "   ", language: "bash" }),
     /脚本正文不能为空/,
   );
+  await assert.rejects(
+    service.exec({ script: 42 as unknown as string, language: "bash" }),
+    /脚本正文不能为空/,
+  );
+});
+
+test("省略语言回错且不执行", async () => {
+  const dir = makeTempDir();
+  try {
+    const marker = join(dir, "should-not-exist");
+    const ctx = new FakeCtx();
+    const { service } = makeService({ ctx });
+    await assert.rejects(
+      service.exec({
+        script: `touch ${marker}`,
+      } as unknown as RunExecInput),
+      /c-run: 必须指定 language\(bash \/ python \/ node\)/,
+    );
+    await assert.rejects(
+      service.exec({
+        script: "echo hi",
+        language: "   " as unknown as "bash",
+      }),
+      /c-run: 必须指定 language/,
+    );
+    assert.equal(existsSync(marker), false);
+    assert.equal(ctx.approval?.requests.length, 0);
+  } finally {
+    removeTempDir(dir);
+  }
 });
 
 test("语言不支持回错", async () => {
@@ -39,7 +69,11 @@ test("语言不支持回错", async () => {
 test("工作目录不存在回错", async () => {
   const { service } = makeService();
   await assert.rejects(
-    service.exec({ script: "echo hi", cwd: "/nonexistent/cwd" }),
+    service.exec({
+      script: "echo hi",
+      language: "bash",
+      cwd: "/nonexistent/cwd",
+    }),
     /工作目录不存在/,
   );
 });
@@ -346,54 +380,6 @@ test(
     }
   },
 );
-
-test(
-  "省略语言时按脚本内容识别(cParse detectLanguage)",
-  { skip: !HAS_BASH },
-  async () => {
-    const ctx = new FakeCtx();
-    if (ctx.parse !== undefined) ctx.parse.detectedLanguage = "shell";
-    const { service } = makeService({ ctx });
-    const result = await service.exec({ script: "echo auto" });
-    assert.equal(result.stdout.trim(), "auto");
-    assert.equal(ctx.parse?.detectCalls.length, 1);
-  },
-);
-
-test("低置信 shell 嗅探不覆盖 python 特征", { skip: !HAS_PYTHON }, async () => {
-  const ctx = new FakeCtx();
-  if (ctx.parse !== undefined) {
-    ctx.parse.detectedLanguage = "shell";
-    ctx.parse.detectedConfidence = 0.5;
-  }
-  const { service } = makeService({ ctx });
-  const result = await service.exec({ script: "print('hint-python')" });
-  assert.equal(result.stdout.trim(), "hint-python");
-  assert.equal(result.code, 0);
-});
-
-test("低置信 shell 嗅探不覆盖 node 特征", { skip: !HAS_NODE }, async () => {
-  const ctx = new FakeCtx();
-  if (ctx.parse !== undefined) {
-    ctx.parse.detectedLanguage = "shell";
-    ctx.parse.detectedConfidence = 0.5;
-  }
-  const { service } = makeService({ ctx });
-  const result = await service.exec({ script: "console.log('hint-node')" });
-  assert.equal(result.stdout.trim(), "hint-node");
-  assert.equal(result.code, 0);
-});
-
-test("低置信 shell 且脚本无特征时仍走 bash", { skip: !HAS_BASH }, async () => {
-  const ctx = new FakeCtx();
-  if (ctx.parse !== undefined) {
-    ctx.parse.detectedLanguage = "shell";
-    ctx.parse.detectedConfidence = 0.5;
-  }
-  const { service } = makeService({ ctx });
-  const result = await service.exec({ script: "echo still-bash" });
-  assert.equal(result.stdout.trim(), "still-bash");
-});
 
 test("缓存解释器路径(二次执行不再探测)", { skip: !HAS_BASH }, async () => {
   const ctx = new FakeCtx();
