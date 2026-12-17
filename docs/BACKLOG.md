@@ -16,7 +16,7 @@
 
 当前无未完成项。
 
-2026-12-14 的三条 TUI 条目、16 条审计缺口条目、c-sync 的 `lived-sessions` 列对齐条目、c-tool 揭示授权落盘条目、c-flow / TUI 的多树条目、TUI 的 `-c` 恢复条目、2026-12-15 的 TUI 状态行性能采集条目、文档过时内容清理条目、TUI CLI 启动模型参数条目、初始工具集调整条目、c-push `/heartbeat on|off` 心跳命令条目、回合末唤醒竞态修复条目、2026-12-16/17 的 TUI 旧代漏迁修复（审计条目 1-65）条目、c-flow 节点推进顺序约束条目、c-run 取消语言自动识别条目、c-flow 语义验收证据命令 / 判词误判修复条目、c-tool 揭示授权异步拒绝修复条目、TUI 致命异常文本绕过 stderr 桥条目与 c-push / c-flow 停住或完成回合零收尾回合条目均已完成，登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md` 第 61–99 行。
+2026-12-14 的三条 TUI 条目、16 条审计缺口条目、c-sync 的 `lived-sessions` 列对齐条目、c-tool 揭示授权落盘条目、c-flow / TUI 的多树条目、TUI 的 `-c` 恢复条目、2026-12-15 的 TUI 状态行性能采集条目、文档过时内容清理条目、TUI CLI 启动模型参数条目、初始工具集调整条目、c-push `/heartbeat on|off` 心跳命令条目、回合末唤醒竞态修复条目、2026-12-16/17 的 TUI 旧代漏迁修复（审计条目 1-65）条目、c-flow 节点推进顺序约束条目、c-run 取消语言自动识别条目、c-flow 语义验收证据命令 / 判词误判修复条目、c-tool 揭示授权异步拒绝修复条目、TUI 致命异常文本绕过 stderr 桥条目、c-push / c-flow 停住或完成回合零收尾回合条目与测试 / 检查 / 构建按包哈希跳过未变包条目均已完成，登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md` 第 61–100 行。
 
 ## 2. 里程碑
 

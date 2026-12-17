@@ -13,7 +13,10 @@
 #
 # 为什么并行：每个包独立（tsc / node --test 各自进程），串行 `&&` 只是顺序
 # 等待；并行后墙钟 ≈ 最慢包。
-# 输出：每包 OK/SKIP/FAIL + 耗时；test 系脚本再加 pass/fail 计数；FAIL 的包附日志。
+# 缓存：TEST_SCRIPT 为 test / check / build 时，scripts/test-one.sh 按包输入哈希查
+# node_modules/.cache/test-hash/，命中记 CACHE 跳过（build 另核对 dist 摘要）；
+# TEST_CACHE=0 不读缓存、全部重跑（成功刷新记录、失败仍清除对应记录）。其余脚本不缓存。
+# 输出：每包 OK/CACHE/SKIP/FAIL + 耗时；test 系脚本再加 pass/fail 计数；FAIL 的包附日志。
 # 退出码：任一包失败即非零（不 fail-fast——等全部跑完，便于一次看到所有失败）。
 #
 # 用法：scripts/test-parallel.sh [包名...]   # 缺省 = 全部子包
@@ -113,6 +116,10 @@ for p in $runpkgs; do
     if [ "$(cat "$logbase/$safe.exit" 2> /dev/null || echo 1)" = "0" ]; then
         if grep -q "^SKIP " "$logbase/$safe.log" 2> /dev/null; then
             printf "SKIP %-20s %4s ms\n" "$p" "$ms"
+            continue
+        fi
+        if grep -q "^CACHE " "$logbase/$safe.log" 2> /dev/null; then
+            printf "CACHE %-20s %4s ms\n" "$p" "$ms"
             continue
         fi
         # 只有 test 系的日志才有 node --test 的计数；check / build 只给耗时

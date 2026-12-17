@@ -22,7 +22,7 @@ pnpm run test:tui     # TUI 单包测试（开发迭代常用，避免全包并�
 pnpm run check:docs   # 文档与注释标准检查（改动文档后跑；--strict 警告也算失败）
 ```
 
-修改后至少跑 `pnpm run check`；逻辑改动跑 `pnpm run test`。命令全量（单包子包命令、`smoke`、人工验收入口 `scripts/run-new-gen.sh`）、新机器一键安装与构建部署见 `docs/DEVELOPMENT.md`。
+修改后至少跑 `pnpm run check`；逻辑改动跑 `pnpm run test`。`check` / `build` / `test` 默认按包哈希跳过未变包（`TEST_CACHE=0` 强制全跑，缓存位于 `node_modules/.cache/test-hash/`），口径见 `docs/DEVELOPMENT.md`。命令全量（单包子包命令、`smoke`、人工验收入口 `scripts/run-new-gen.sh`）、新机器一键安装与构建部署见 `docs/DEVELOPMENT.md`。
 
 ## 格式化
 

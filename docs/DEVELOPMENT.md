@@ -21,6 +21,8 @@ sh scripts/run-new-gen.sh  # 人工验收：临时 DSH_HOME + 临时 profile 里
 
 `scripts/run-new-gen.sh` 是人工验收入口：它先按拓扑序构建全部子包（`--skip-build` 可跳过），再把仓内 profile 的清单复制到临时 `DSH_HOME` 下的 `profiles/new-gen-batch7/`（`link:../../x` 重写成仓内绝对路径，于是在该临时目录里装依赖），最后把 dsh 领进当前终端。缺省 `DSH_HOME` 为 `tmp/dsh-home`，可用 `NEWGEN_DSH_HOME` 覆盖；脚本拒绝使用 `~/.dsh`。**所有运行产物（`node_modules`、宿主生成的 `cordis.yml`、宽度符号列表 `tui-width-symbols.json`）都落在 `tmp/` 下**（已被 `.gitignore` 忽略），仓内 `profiles/new-gen-batch7/` 只留声明文件。退出后临时物留在该目录，可自行检查或删除；`dsh --profile new-gen-batch7 --dump-config` 可复核登录条目。宿主当前版本没有 `@deepseek-ai/dsh/profile-boot`，故 `test:e2e` 走**子进程形态**（`e2e/harness.ts`：临时 `DSH_HOME` + `script -qec` PTY，见 `e2e/README.md`）；人工验收仍走这个入口。
 
+`scripts/test-parallel.sh` 调度 `check` / `build` / `test` 时默认按包缓存跳过：首次通过后，`scripts/test-one.sh` 在 `node_modules/.cache/test-hash/` 记录该包输入哈希（`build` 另记 `dist` 摘要）；再次运行时哈希未变即记 `CACHE` 跳过，`build` 还须本包 `dist` 摘要与记录一致。输入哈希覆盖本包代码与配置（`src/`、`tests/`、`package.json`、`tsconfig.json`、`cordis.patch.yml`、`pnpm-lock.yaml` 等，排除 `dist`、文档与运行时产物）、传递依赖的 `@dsh-toolset` 包同口径文件及其 `dist` 摘要、根清单与调度脚本、脚本原文、Node 版本与平台；`test` 另含本包 `dist` 摘要（`c-path` 宿主用例读自身 `dist`）。失败会清除该包该脚本的缓存记录；`TEST_CACHE=0` 不读缓存、全部重跑（成功刷新记录、失败仍清除记录）。清空缓存直接删 `node_modules/.cache/test-hash/`；`test:integration` 当前无包注册脚本，`test:e2e` / `test:smoke` 不接入缓存。
+
 构建序不写死包名：`scripts/pkg-order.sh <包名...>` 读各包 `package.json` 的 `@dsh-toolset/*` 依赖做拓扑分波，`scripts/test-parallel.sh` 与 `scripts/install.sh` 共用同一份逻辑。
 
 `test:tui` 直接转给 `pnpm -C TUI run test`，即 `node --test 'tests/*.test.ts'`；要按测试名过滤时，在 `TUI/` 目录下跑 `node --experimental-transform-types --test --test-name-pattern '<正则>' 'tests/*.test.ts'`。
