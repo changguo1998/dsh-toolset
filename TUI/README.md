@@ -146,6 +146,7 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
 （缺省开启）在启动、会话切换与优雅退出时清理空会话（判据：已持久化 + 非 live + 非当前 + 无用户消息）；
 退出时先清理空会话并把进度上屏（最长等 5 秒，超时提示后继续退出）。「清理并退出」先释放句柄再删本会话目录；
 `/restart` 交接文件路径取 `DSH_TUI_RESTART_FILE`，兼容旧名 `DSH_RESTART_FILE`（新名优先）。
+未捕获异常 / 未处理拒绝由渲染器恢复终端后以退出码 1 退出，异常文本绕过运行期 stderr 桥直写原始 stderr，确保闪退原因可见。
 
 用法提示与参数决策都在 `commands.ts`（`/rename`、`/theme`、`/model` 等的纯函数决策），
 `runtime/local-commands.ts` 只做副作用分派。

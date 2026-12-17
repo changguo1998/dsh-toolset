@@ -26,6 +26,7 @@ import { KeyDecoder } from "./input.ts";
 import {
   createTerminal,
   installExitHandlers,
+  writeFatalError,
   type ExitResult,
 } from "./terminal.ts";
 
@@ -295,7 +296,8 @@ export function createRenderer(opts: CreateRendererOptions = {}): Renderer {
     (r: ExitResult) => {
       restore();
       if ("exitCode" in r) process.exit(r.exitCode);
-      process.stderr.write(
+      // 异常文本直写 fd 2：此时运行期 stderr 桥仍在，普通写出会被转成来不及上屏的 notice
+      writeFatalError(
         String((r as { injected?: unknown }).injected ?? r) + "\n",
       );
       process.exit(1);

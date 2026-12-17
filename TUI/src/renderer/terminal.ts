@@ -5,8 +5,10 @@
 //  - SIGINT / SIGTERM                 → 恢复终端后以 130/143 退出
 //  - SIGHUP                           → **不退出**：终端挂断（tmux detach / 客户端断开）
 //    只作废全帧缓存，会话保活（Node 无处理器时默认直接终止，退出码 129 且不恢复终端）
-//  - uncaughtException/unhandledRejection → 恢复终端后写 stderr 并以 1 退出
-//    （renderer/index.ts 的处理器口径；错误文本即下沉出口）
+//  - uncaughtException/unhandledRejection → 恢复终端后直写原始 stderr（fd 2，绕过运行期
+//    stderr 桥）并以 1 退出（renderer/index.ts 的处理器口径；错误文本即下沉出口）
+
+import { writeSync } from "node:fs";
 
 export type ExitResult = { exitCode: number } | { injected: unknown };
 
@@ -34,6 +36,25 @@ export function setRawMode(stream: NodeJS.ReadStream, on: boolean): boolean {
 /** 常用退出码 */
 export const EXIT_INTERRUPT = 130;
 export const EXIT_TERM = 143;
+
+/**
+ * 致命异常文本直写终端：绕过运行期对 `process.stderr.write` 的接管（TUI 的 stderr 桥会把
+ * 写入转成回合区 notice，随后的 `process.exit(1)` 让 notice 来不及上屏）。
+ * 优先同步写 fd 2；fd 2 不可写时退回 `process.stderr.write` 作最后尝试。
+ */
+export function writeFatalError(text: string): void {
+  try {
+    writeSync(2, text);
+    return;
+  } catch {
+    // fd 2 已关闭或不可写：退回原写出通道
+  }
+  try {
+    process.stderr.write(text);
+  } catch {
+    // 终端已不可写：不再重试
+  }
+}
 
 /**
  * 挂载退出处理器到所有退出路径，返回解绑函数。
