@@ -6,37 +6,37 @@ DSH（DeepSeek Harness）进程内集成插件集: 一组以 cordis bundle 形�
 
 当前版本是**新代**: 旧代 41 个包已删除, 21 个包已从空树按批次重建完成。方案来源是 `docs/new-generation/`(`PACKAGES.md` 定需求, `IMPLEMENTATION.md` 定接口与批次); 本文件按新代已建成的形态描述。
 
-进度: 批次 0 至 8 均已完成, 21 个包目录全部落地(即下文七个层), 全量验收与文档回写已通过。已通过批次见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`。
+进度: 批次 0 至 8 均已完成, 21 个包目录全部落地(即下文七个层), 批次验收与文档回写已通过。已通过批次见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`。rc.4 后续项(TUI `/tools` 与 `/fork`、`apply_patch` 策略、profile 配置核对、Node 26 测试支持)见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §5.3 与 `docs/BACKLOG.md` §1。
 
 面向 agent 的协作规范见根 `AGENTS.md`; DSH 契约对照见 `docs/host/DSH-CTX-API.md`(只读参考, 最新一次对照是 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md`)。
 
 ## 组成
 
-本仓含 `TUI/` 终端界面包与 20 个进程内集成插件(共 21 个包), 全部是独立 npm 包(`@dsh-toolset/*`)。包按七层自底向上构建, 只依赖下层或同层的包。
+本仓含 `TUI/` 终端界面包与 20 个进程内集成插件(共 21 个包), 全部是独立 npm 包(`@dsh-toolset/*`)。插件按七个层(L1–L7)自底向上构建, 另加界面包 TUI; 包只依赖下层或同层的包。
 
-| 层   | 包                                  | 一句话职责                                                                                                                                                                        |
-| ---- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 界面 | **TUI**(`TUI/`, `@dsh-toolset/tui`) | 终端界面: 四区布局(会话区 / 回合区 / 状态列 / 输入区), 事件驱动渲染, 36 条本地 slash 命令, 面板, 会话恢复与历史重放, 状态行的用量与 cache 段, 本地 shell 模式; 零第三方运行时依赖 |
-| L1   | **c-sync**                          | 跨会话共享资源管理: 登记、取号等待、唤醒、跨进程互斥租约、读钟与定时、会话别名映射(专用 Redis + 进程内底座)                                                                       |
-| L1   | **c-boundary**                      | 把工具调用的各步骤(执行前 / 审批时 / 执行后)按 `callId` 汇聚成一份上下文, 整份交给判别者(放 / 拦 / 送审)与观察者                                                                  |
-| L1   | **c-cascade**                       | 宿主事件的统一订阅面: 通知类原样转发, 钩子类按 `(payload, next)` 透传并保留 `prepend` 与改写语义                                                                                  |
-| L1   | **c-command**                       | 命令结构声明(多级子命令 + 参数 schema + 校验)与解析、匹配、校验、路由; 词法来自 c-parse                                                                                           |
-| L1   | **c-path**                          | 复刻宿主会话目录编码作为唯一事实源; `resolve` 只算, `ensure` 是唯一写盘入口(0700、幂等)                                                                                           |
-| L1   | **c-parse**                         | 基于 tree-sitter 的多语言语法底座: 语言识别、规范化结构(符号树 / 节树 / 命令行)、调用点与引用点提取                                                                               |
-| L2   | **c-memory**                        | 四级记忆: G / P / S 三级落盘(SQLite, 重启不丢) + C 级保持位(进程内, 跨压缩、跨轮)                                                                                                 |
-| L2   | **c-tool**                          | 统一工具登记入口(模型面只见短说明 + 宽松占位, 全文与完整 schema 收进 catalog)与 `c_tool_query` 揭示; 工具表在首条消息前冻结                                                       |
-| L2   | **c-spawn**                         | 经常驻进程会话的拉起与退出(herdr 开 tab, 就绪以 `cSync.report` 为准); 模型面只给 `coagent`                                                                                        |
-| L3   | **c-channel**                       | 会话之间的消息发送 / 接收 / 寻址; 接收由各包在后台定时拉取本会话收件箱, 不推送不唤醒                                                                                              |
-| L3   | **c-guide**                         | 按配置对会话节点文本做字符串匹配, 命中即注入; 同一回合多处命中按内容去重合并只注入一次                                                                                            |
-| L3   | **c-constrain**                     | 静态拦截规则汇总(工具名单 + 固定提示), 在 c-boundary 的「工具执行前」判别里拦                                                                                                     |
-| L3   | **c-push**                          | 自主推进: 回合结束与定时到期两个时机询问上层是否需要注入并按结果注入; `advance` / `pause` 切换状态                                                                                |
-| L3   | **c-run**                           | bash 与其它解释器的统一执行入口(解释器解析、语法检查、审批方式、输出溢写), 单次执行不保状态                                                                                       |
-| L4   | **c-flow**                          | 流程引擎: 任务树(目标 / 执行规划 / 验收命令 / 验收标准 / 执行后端)、自动验收、变更日志与回滚; 固定模式经其服务面注册                                                              |
-| L5   | **c-flow-plan**                     | 三段固定模式(规划 / 执行 / 验收, 模式名 `plan`)                                                                                                                                   |
-| L5   | **c-flow-pipeline8**                | 八段固定模式(目标 / 调研 / 决策 / 规划 / 任务 / 执行 / 验收 / 收尾, 模式名 `pipeline8`)                                                                                           |
-| L6   | **c-file**                          | 文件语义: 结构、搜索与引用三类模型工具(经 c-parse); 宿主 `read` / `edit` 不包装, 原地读写仍走宿主原名与行为                                                                       |
-| L6   | **c-group**                         | 多智仆群组编排的单工具入口: 建组、加成员、建连接、发指令与等待回报、广播、结算、移除与关闭                                                                                        |
-| L7   | **preference-analysis**             | 从用户输入提取偏好的后台分析(当前只建骨架, 功能暂缓)                                                                                                                              |
+| 层   | 包                                  | 一句话职责                                                                                                                                                                                                          |
+| ---- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 界面 | **TUI**(`TUI/`, `@dsh-toolset/tui`) | 终端界面: 标题栏 / 状态列 / 会话区 / 回合区 / 输入区 / 提示行 / 状态行; 事件驱动渲染; 40 条本地 slash 命令(含 6 条旧代别名); 面板; 会话恢复与历史重放; 状态行的用量与 cache 段; 本地 shell 模式; 零第三方运行时依赖 |
+| L1   | **c-sync**                          | 跨会话共享资源管理: 登记、取号等待、唤醒、跨进程互斥租约、读钟与定时、会话别名映射(专用 Redis + 进程内底座)                                                                                                         |
+| L1   | **c-boundary**                      | 把工具调用的各步骤(执行前 / 审批时 / 执行后)按 `callId` 与 agent 汇聚成一份上下文, 整份交给判别者(放 / 拦 / 送审)与观察者                                                                                           |
+| L1   | **c-cascade**                       | 宿主事件的统一订阅面: 通知类原样转发, 钩子类按 `(payload, next)` 透传并保留 `prepend` 与改写语义                                                                                                                    |
+| L1   | **c-command**                       | 命令结构声明(多级子命令 + 参数 schema + 校验)与解析、匹配、校验、路由; 词法来自 c-parse                                                                                                                             |
+| L1   | **c-path**                          | 复刻宿主会话目录编码作为唯一事实源; `resolve` 只算, `ensure` 是唯一写盘入口(0700、幂等)                                                                                                                             |
+| L1   | **c-parse**                         | 基于 tree-sitter 的多语言语法底座: 语言识别、规范化结构(符号树 / 节树 / 命令行)、调用点与引用点提取                                                                                                                 |
+| L2   | **c-memory**                        | 四级记忆: G / P / S 三级落盘(SQLite, 重启不丢) + C 级保持位(进程内, 跨压缩、跨轮)                                                                                                                                   |
+| L2   | **c-tool**                          | 统一工具登记入口(模型面只见短说明 + 宽松占位, 全文与完整 schema 收进 catalog)与 `c_tool_query` 揭示; 工具表在首条消息前冻结                                                                                         |
+| L2   | **c-spawn**                         | 经常驻进程会话的拉起与退出(herdr 开 tab, 就绪以 `cSync.report` 为准); 模型面只给 `coagent`                                                                                                                          |
+| L3   | **c-channel**                       | 会话之间的消息发送 / 接收 / 寻址; 接收由各包在后台定时拉取本会话收件箱, 不推送不唤醒                                                                                                                                |
+| L3   | **c-guide**                         | 按配置对会话节点文本做字符串匹配, 命中即注入; 同一回合多处命中按内容去重合并只注入一次                                                                                                                              |
+| L3   | **c-constrain**                     | 静态拦截规则汇总(工具名单 + 固定提示), 在 c-boundary 的「工具执行前」判别里拦                                                                                                                                       |
+| L3   | **c-push**                          | 自主推进: 回合结束与定时到期两个时机询问上层是否需要注入并按结果注入; `advance` / `pause` 切换状态                                                                                                                  |
+| L3   | **c-run**                           | bash 与其它解释器的统一执行入口(解释器解析、语法检查、审批方式、输出溢写), 单次执行不保状态                                                                                                                         |
+| L4   | **c-flow**                          | 流程引擎: 任务树(目标 / 执行规划 / 验收命令 / 验收标准 / 执行后端)、自动验收、变更日志与回滚; 固定模式经其服务面注册                                                                                                |
+| L5   | **c-flow-plan**                     | 三段固定模式(规划 / 执行 / 验收, 模式名 `plan`)                                                                                                                                                                     |
+| L5   | **c-flow-pipeline8**                | 八段固定模式(目标 / 调研 / 决策 / 规划 / 任务 / 执行 / 验收 / 收尾, 模式名 `pipeline8`)                                                                                                                             |
+| L6   | **c-file**                          | 文件语义: 结构、搜索与引用三类模型工具(经 c-parse); 宿主 `read` / `edit` 不包装, 原地读写仍走宿主原名与行为                                                                                                         |
+| L6   | **c-group**                         | 多智仆群组编排的单工具入口: 建组、加成员、建连接、发指令与等待回报、广播、结算、移除与关闭                                                                                                                          |
+| L7   | **preference-analysis**             | 从用户输入提取偏好的后台分析(当前只建骨架, 功能暂缓)                                                                                                                                                                |
 
 各包 `package.json` 带 `dsh.bundle` 集成契约与 `cordis.patch.yml`; 各包详细用法见其 `README.md`, 全量清单见 `docs/PACKAGES.md`。
 
@@ -63,13 +63,13 @@ dsh-toolset/
 ```sh
 pnpm run check   # 全部子包类型检查(tsc --noEmit; 与 test 同款并行调度)
 pnpm run build   # 全部子包编译到 dist/(并行; 按 scripts/pkg-order.sh 的拓扑分波)
-pnpm run test    # 全部子包测试并行运行(scripts/test-parallel.sh)
+pnpm run test    # 全部子包测试并行运行(scripts/test-parallel.sh; 当前需 Node 24, 见 docs/BACKLOG.md §1)
 pnpm run test:tui          # TUI 单包测试快捷入口
 pnpm run check:docs        # 文档与注释标准检查
 sh scripts/run-new-gen.sh  # 人工验收: 在临时 DSH_HOME + 临时 profile 里起 TUI
 ```
 
-构建序由各包 `package.json` 的 `@dsh-toolset/*` 依赖推导(`scripts/pkg-order.sh`, 测试调度与安装脚本共用), 脚本里不写死包名。单个子包内可直接跑它自己的 `pnpm run check / build / test`; 命令全量与并行调度开关见 `docs/DEVELOPMENT.md`。
+构建序由各包 `package.json` 的 `@dsh-toolset/*` 依赖推导(`scripts/pkg-order.sh`, 测试调度与安装脚本共用); 包清单本身仍显式维护在 `scripts/test-parallel.sh`(`default_pkgs`)与 `scripts/install.sh`(`canonical_pkgs`)。单个子包内可直接跑它自己的 `pnpm run check / build / test`; 命令全量与并行调度开关见 `docs/DEVELOPMENT.md`。
 
 ## 接入 DSH profile
 
@@ -116,7 +116,7 @@ scripts/install.sh --help          # --profile/--profile-test/--no-test-profile/
 - `docs/GLOSSARY.md` — 术语: 口径选择与替换表(包 / 插件、追踪文档、符号、界面名)。
 - `docs/DEVELOPMENT.md` — 面向 agent 的开发手册: 命令全量、一键安装、构建与部署到 profile。
 - `docs/PACKAGES.md` — 包清单: 21 个包的一句话职责、TUI 目录要点与 `DESIGN.md` 口径。
-- `docs/implementation/`, `docs/archived/` — 跨包任务的追踪文档(进行中在 `docs/implementation/`, 关闭后归档到 `docs/archived/`), 以及旧代快照与历史资料(状态表、复用审计、路线图进度、待办完成索引, 只作历史对照)。
+- `docs/implementation/`, `docs/archived/` — 跨包任务的追踪文档(开工时在 `docs/implementation/` 新建, 关闭后归档到 `docs/archived/`), 以及旧代快照与历史资料(状态表、复用审计、路线图进度、待办完成索引, 只作历史对照)。
 
 **宿主面(`docs/host/`, 不参与变更流程, 升宿主后必复核)**
 
