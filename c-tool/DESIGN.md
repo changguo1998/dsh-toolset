@@ -8,7 +8,7 @@
 
 1. 本包接管登记入口：各包经 `cTool.register` 交完整说明与完整参数 schema，本包内部完成「判面可注册 → 短说明加宽松占位 → 全文收 catalog → 调宿主注册」。
 2. 规则只做一条：未揭示的受管工具不许调用。规则本体在 `src/gate.ts`，钩子链由 c-boundary 统管（判别 id `c-tool:unrevealed`，时机 `pre-execute`，用途 `judge`）。
-3. 本包不包装宿主工具的执行结果、不改写工具返回值、无库、无 slash 命令、不落盘；catalog 与授权集都只活在进程内，随服务实例销毁。
+3. 本包不包装宿主工具的执行结果、不改写工具返回值、无库、无 slash 命令；catalog 只活在进程内、随服务实例销毁，会话授权集以进程内表为主，另把已揭示工具清单写进 cMemory 的 S 级（分类 `c-tool`、键 `revealed-tools`）以跨重启保留（落盘时机与降级见第 6 节）。
 
 ## 2. catalog 字段结构与全文来源
 
@@ -103,11 +103,13 @@ apply
 
 ## 6. 揭示与投递时序
 
-1. `c_tool_query` 命中 catalog → 写会话授权（会话 id → 工具名，只增不减）→ 经 `ctx.get("cMemory")` 取面并调 `memorize(owner, text)`，`owner = "c-tool:revealed:<会话 id>:<工具名>"`。
+1. `c_tool_query` 命中 catalog → 写会话授权（会话 id → 工具名，只增不减）→ 经 `ctx.get("cMemory")` 取面并调 `memorize(owner, text)`，`owner = "c-tool:revealed:<会话 id>:<工具名>"`；首次揭示（`state: "revealed"`）再把该会话已揭示工具名 JSON 数组写进 cMemory 的 S 级（分类 `c-tool`、键 `revealed-tools`），异常退出（不发 `session/disposed`）也不丢授权（`src/reveal.ts` 的 `persistGrants`）。
 2. 正文 = 一行「已揭示工具 X」提示 + `JSON.stringify({ description, input_schema })`；投递的是全文与完整 schema，不是模型面的短说明。
-3. 重复查询只回 `already-revealed`，不重复投递；未命中 catalog 回 `{ ok: false, error }` 且不写授权；缺会话 id 回明确失败。
+3. 重复查询只回 `already-revealed`，不重复投递、也不再写 S 级；未命中 catalog 回 `{ ok: false, error }` 且不写授权；缺会话 id 回明确失败。
 4. cMemory 缺席或 `memorize` 抛错：授权照写、门禁放行，只告警一次（`delivered: false`）。
-5. 会话释放（`session/disposed`）逐工具写空撤销保持位并清该会话授权；卸载时全量撤销。
+5. 首见会话读回：`session/event` 里每个会话首次出现时调 `loadGrants`（每会话只读一次），从 S 级 `c-tool` / `revealed-tools` 解析工具名清单写回进程内授权集，重启后不必重新揭示；读面缺失按空处理，读取抛错只告警一次（`load-grants-failed`）并按无授权继续。
+6. 会话释放（`session/disposed`）：先把该会话当前授权清单落 S 级（空数组也照写，撤销后重启读回不会被旧清单复活），再逐工具写空撤销保持位并清该会话授权；卸载时对所有已知会话各落一次 S 级，再全量撤销保持位并清空授权集与 catalog（`frozen` 标记保留）。
+7. S 级写口降级：cMemory 缺席或没有 `write` 面时只告警一次（`no-c-memory-write`），授权只存进程内、重启后需重新揭示；写入同步抛错或异步拒绝（如会话释放后 `cPath` 已无法解析会话目录）也只告警一次（`persist-failed`），不向上抛、不阻塞会话切换与工具使用；首次揭示已落盘的授权不受后续释放失败影响。
 
 ## 7. 失败回退判据
 
@@ -137,3 +139,4 @@ apply
 3. 执行回调入参为单对象 `{ arguments, callId, agent, sessionId }`，第二个实参是同内容的执行上下文；与 c-memory 的 `input.arguments` / `input.sessionId` 读法一致。
 4. 宿主注册需要 `output { schema, render }`：登记声明不声明输出契约时，本包按 `schema: {}` 加文本呈现合成一份（值按字符串或 JSON 文本呈现）。
 5. 适配 `dsh 0.3.0-rc.4`（D1 选 b：仅 rc.4，不兼容 `dsh 0.2.2-rc.5`）：移除 `definitions` / `schemas` / `executable` 旧读面；条件工具改为 `conditionalTools` 显式名单（D2 选 c）；按 Agent 快照接管（D3 选 a）；根未就绪重试（D4 选 a）；PTC 不接管（D5 保持现状）。rc.4 实测条件提供方晚于本包运行，故新 Agent 接入延后到宏任务末并加 inbox 兜底（见第 4 节）。
+6. 揭示授权跨重启保留（后续增补）：`reveal.ts` 增 `persistGrants` / `loadGrants`，首次揭示、会话释放与卸载时把该会话已揭示工具名 JSON 数组写进 cMemory S 级（分类 `c-tool`、键 `revealed-tools`），`session/event` 首见会话时读回；无 `write` 面或写入同步抛错 / 异步拒绝只告警一次、不向上抛（见第 6 节第 7 条）。

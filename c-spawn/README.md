@@ -29,7 +29,7 @@ DSH（DeepSeek Harness）进程内插件：增员 —— 常驻独立进程会�
 
 ## 配置
 
-profile 的 `cordis.patch.yml` 在本条目 `c-spawn` 下追加 `config`，九项键与缺省值见 `src/config.ts`：
+profile 的 `cordis.patch.yml` 在本条目 `c-spawn` 下追加 `config`，十一项键与缺省值见 `src/config.ts`：
 
 1. `herdrBinPath`：herdr CLI 路径；缺省 `HERDR_BIN_PATH`，再缺省在 `PATH` 找 `herdr`。
 2. `herdrSocketPath`：herdr unix socket；缺省 `HERDR_SOCKET_PATH`，再缺省 `$XDG_CONFIG_HOME/herdr/herdr.sock`，再缺省 `~/.config/herdr/herdr.sock`。

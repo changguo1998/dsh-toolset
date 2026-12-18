@@ -59,7 +59,7 @@ DSH（DeepSeek Harness）进程内插件：共享 / 通信 —— 会话间消�
 
 1. c-sync（必需）: 队列资源（`register` / `wake` / `status` / `unregister`）、`exclusive`、`now` / `interval`、`aliasList`。
 2. c-tool（可选）: 模型面登记; 缺面时告警一次并等 `ready` 重试一次。
-3. c-memory: 不消费（消息不写记忆库）。`package.json` 保留该 link 只为与依赖清单一致。
+3. c-memory: 不消费（消息不写记忆库），本包也不依赖它（`package.json` 仅声明 `c-sync`）。
 
 ## 验证
 

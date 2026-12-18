@@ -50,7 +50,7 @@ profile 的 `cordis.patch.yml` 在本条目 `c-tool` 下追加 `config`：
 
 ## 测试
 
-`cd c-tool && npm run check` / `npm test` / `npm run build`。用例用假宿主 ctx 覆盖 catalog 隔离、短说明与严格校验、揭示投递、门禁判定、影子注册与撤销、冻结与被拒登记、失败回退，以及与 c-memory / c-spawn 登记声明的联调。
+`cd c-tool && npm run check` / `npm test` / `npm run build`。用例用假宿主 ctx 覆盖 catalog 隔离、短说明与严格校验、揭示投递、门禁判定、影子注册与撤销、冻结与被拒登记、失败回退，以及与 c-memory 两个工具（`c_memory` / `c_memory_retain`）真实签名的联调。
 
 ## 文档
 

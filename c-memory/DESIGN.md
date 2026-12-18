@@ -208,7 +208,7 @@ score = 3 * [键命中] + 2 * [分类命中] + (正文命中 ? 1 + 正文内出�
 
 ### 8.3 工具执行入参
 
-`cTool.register` 的 `execute(input)` 形状在 c-tool 侧未定稿（批次 2 骨架），本包按以下口径防御读取:
+`cTool.register` 的 `execute(input)` 形状已由 c-tool 定稿为单对象 `{ arguments, callId, agent, sessionId }`（`c-tool/DESIGN.md` 第 8 节；2026-12-18 适配 rc.4 后该形状不变），本包按以下口径防御读取:
 
 1. 参数对象: `input.arguments` → `input.params` → `input.input` → `input` 本身，取第一个对象。
 2. 会话 id: `input.sessionId`（c-tool 透传），填给服务面的 S / P 级。
@@ -273,5 +273,5 @@ score = 3 * [键命中] + 2 * [分类命中] + (正文命中 ? 1 + 正文内出�
 
 1. 三级库 schema 增列 `tags`（第 3.3 节第 2 条）: 承接 `PLAN.md` 第 1 节第 4 条的「标签可选」参数，记在 `PLAN.md` 偏差记录。
 2. 新增 `c-memory/src/faces.ts`（第 2 节第 10 行）: 宿主服务面防御读取与告警去重属装配期公共小件，放进任一业务文件都会造成反向依赖，故独立成文件。
-3. 工具执行入参形状（第 8.3 节）依赖 c-tool 定稿，当前按防御读取实现，作为批次 3 联调复核项。
+3. 工具执行入参形状（第 8.3 节）已按 c-tool 定稿的 `{ arguments, callId, agent, sessionId }` 对齐；本包仍保留防御性多形态读取，以兼容桩与旧版调用方。
 4. 「唯一活跃会话」的判定面取「本进程已知会话集合」（显式 `sessionId` 调用登记），不读宿主 `sessions` 列表；宿主若后续提供活跃会话枚举，可替换该判定而不改服务面。

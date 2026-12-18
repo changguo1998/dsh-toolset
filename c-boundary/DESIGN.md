@@ -94,9 +94,11 @@
 | 7    | 审批时 | `deny`                  | 短路，原因取首个拦者              | 裁定词 `rejected`                                                     |
 | 8    | 审批时 | 全部无拦或无判别者      | 交下一应答者                      | `next()`（面板不被绕过）                                              |
 | 9    | 执行后 | `allow`                 | 不短路，继续下一位                | 不走本包通道                                                          |
-| 10   | 执行后 | `deny`                  | 短路，原因取该拦者                | `{ kind: "deny", reason }`                                            |
-| 11   | 执行后 | `review`                | 短路，按拦下处理并告警一次        | `{ kind: "deny", reason }`                                            |
+| 10   | 执行后 | `deny`                  | 短路，原因取该拦者                | `{ kind: "deny", reason }`（rc.4 下不生效，见下方注记）               |
+| 11   | 执行后 | `review`                | 短路，按拦下处理并告警一次        | `{ kind: "deny", reason }`（rc.4 下不生效，见下方注记）               |
 | 12   | 执行后 | 全部 `allow` 或无判别者 | 接受                              | `next()`                                                              |
+
+> 宿主口径注记（2026-12-18，dsh `0.3.0-rc.4`）：`tools/post-execute` 的 `PostToolDecision` 只有 `accept` 与 `block`（后者须带 `feedback: ContentBlock[]`）。上表第 10、11 行当前返回 `{ kind: "deny", reason }`，宿主不识别该返回词、按接受处理，**执行后「拦下」当前不生效**，待后续改为 `{ kind: "block", feedback: [...] }` 并补真宿主集成测试；对照 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §3.3 第 1 条。
 
 ### 3.3 取消检查点
 

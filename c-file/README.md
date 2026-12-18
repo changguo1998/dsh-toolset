@@ -2,7 +2,7 @@
 
 ## 定位
 
-DSH（DeepSeek Harness）进程内插件：文件只读查询 —— 结构理解、搜索与引用查询三个模型工具。语言与格式一律交给 `c-parse` 的 `detectLanguage` / `structure` 判定，本包不按扩展名硬编码分支；不做文件级增删移动（归 bash），也不包装宿主 `read` / `edit`（两者保持原样）。
+DSH（DeepSeek Harness）进程内插件：文件只读查询 —— 结构理解、搜索与引用查询三个模型工具。语言与格式一律交给 `c-parse` 的 `detectLanguage` / `structure` 判定，本包不按扩展名硬编码分支；不做文件级增删移动（归宿主 `bash` / `apply_patch` 等写面；宿主 0.3.0-rc.4 起 `apply_patch` 默认开启，是否保留待 D4 裁定），也不包装宿主 `read` / `edit` / `apply_patch`（保持宿主原样）。
 
 ## 状态
 
@@ -45,7 +45,7 @@ profile 的 `cordis.patch.yml` 在本条目 `c-file` 下追加 `config`：
 ## 边界
 
 1. 纯只读：只读文件，不写盘、不建索引、不改写原文；临时文件只出现在用例里（仓库根 `tmp/` 下，用例结束清理）。
-2. 不包装宿主 `read` / `edit`，工具面只多出三个查询工具。
+2. 不包装宿主 `read` / `edit` / `apply_patch`（写面归宿主），工具面只多出三个查询工具。
 3. 引用查询只做同名匹配（词形），不做作用域与类型推断，那是 `c-parse` 的边界；`target` 的 `doc` / `anchor` 本期未实现。
 4. 遍历不跟随符号链接，目录深度上限固定为 12 层。
 
