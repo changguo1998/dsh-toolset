@@ -5,6 +5,9 @@
 > 口径：本包属轻量包，不另写 `DESIGN.md`；本阶段只定计划，实现偏差在实现期回写第 8 节。
 > 依据：需求侧功能边界、技术方案与接口工具见 `docs/new-generation/PACKAGES.md` 第 13 节；依赖包契约见 5.1（c-sync）与 5.5（c-cascade）；消费方口径见 5.15（c-flow）；第 7 节为 2026-12-05 用户裁定后的定稿口径（`IMPLEMENTATION.md`「批次 3 参数增补与口径收窄」第 4 条）。
 
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+
 ## 1. 目标与接口引用
 
 一句话目标：把「自主推进」做成一个可开可停的循环 —— 回合结束与定时到期两个时机走同一个上层判定回调，需要注入就让宿主 agent 用 `followup` 继续跑，直到上层调 `pause`。
@@ -206,4 +209,6 @@
 10. 2026-12-12 真机事故后的载荷与触发口径修正（本条取代第 2 节注入实现初稿的「`followup(text)` 交纯字符串」）：宿主契约是 `followup(message: UserMessage)`，纯字符串会让回合首步读 `message.source.kind` 时抛 `Cannot read properties of undefined (reading 'kind')`，并把 `agent/inbox/spliced` 写成 `inserted: ["…"]`——v4 格式校验要求 `inserted` 是消息对象，整份会话日志因此判损坏、无法再加载（真机会话 `tui-mxkgc1lj-bbtwyzri`）。修法：`c-push/src/inject.ts` 内构造结构型消息（唯一 `id`、`role: "user"`、`text` 块、`source.kind = "c-push"`）；另在 `c-push/src/turn.ts` 的 `turn/end` 订阅处加一条：`reason.kind === "error"` 时告警一次并跳过本轮推进。用例 69 → 72。
 11. 2026-12-15 新增 `/heartbeat on|off` 命令：`c-push/src/command.ts` 自持类型补 `params` 与带参 `execute`，登记函数由单个 `push` 扩为 `push` + `heartbeat`（`registerPushCommands`）；`c-push/src/index.ts` 持有心跳排期注销句柄并组装 `PushCommandDeps`；`c-push/tests/command.test.ts` 补心跳与非法参数用例（用例 72 → 78）。`/push` 回执与 `/heartbeat` 的边界见 7.7。
 12. 2026-12-15 回合末唤醒竞态修复与结束原因口径：`c-push/src/inject.ts` 的 `injectText` 改为异步并新增 `waitForIdle` 选项与 `waitForAgentIdle`（`whenIdle` 优先、失败或缺失退回一拍宏任务）；`c-push/src/cycle.ts` 仅回合末触发传 `waitForIdle: true`；`c-push/src/turn.ts` 的结束原因判定由“只跳过 error”改为“completed / max-tokens / 网络类 error 续推，aborted / blocked / 其余 error / interrupted / forked 跳过并告警”，新增 `TRANSIENT_ERROR_CODES` / `isTransientErrorCode` / `turnEndInfoOf`；`c-push/tests/turn.test.ts` 补 8 例（用例 78 → 86），`fake-host.ts` 的 `FakeAgent` 增 `whenIdle` 与 `whenIdleGate`。口径见 7.8。
-13. 2026-12-18 新增回合末门闸与零收尾回合：新增 `c-push/src/gate.ts`（`GateRegistry` 与 `runTurnEndGates`）与服务面 `registerTurnEndGate`，内部结构 13 → 14 文件；`c-push/src/turn.ts` 回合末周期延后一拍微任务，让同事件其它订阅者先登记本轮待决工作；`c-push/src/cycle.ts` 在模式闸与重入闸后等待门闸并复查模式；`c-push/src/inject.ts` 增 `shouldInject` 在等 `whenIdle` 后复查模式；`c-push/src/types.ts` 增 `TurnEndGate` 与 `CPush.registerTurnEndGate`；`c-push/tests/gate.test.ts` 新增 6 例、`turn.test.ts` 改「等待期间 pause 注入跳过」用例（用例 86 → 92）。口径见 7.10。
+13. 2026-12-18 新增回合末门闸与零收尾回合（见第 7.10 节）：新增 `c-push/src/gate.ts`（`GateRegistry` 与 `runTurnEndGates`）与服务面 `registerTurnEndGate`，内部结构 13 → 14 文件；`c-push/src/turn.ts` 回合末周期延后一拍微任务，让同事件其它订阅者先登记本轮待决工作；`c-push/src/cycle.ts` 在模式闸与重入闸后等待门闸并复查模式；`c-push/src/inject.ts` 增 `shouldInject` 在等 `whenIdle` 后复查模式；`c-push/src/types.ts` 增 `TurnEndGate` 与 `CPush.registerTurnEndGate`；`c-push/tests/gate.test.ts` 新增 6 例、`turn.test.ts` 改「等待期间 pause 注入跳过」用例（用例 86 → 92）。口径见 7.10。
+
+14. 2026-12-18 rc.4 复核（`INVALID_TOOL_ARGUMENTS`）：rc.4 起工具参数错误改报 `INVALID_TOOL_ARGUMENTS` 并默认重试，`MALFORMED_RESPONSE` 仅指协议违规；本包 `TRANSIENT_ERROR_CODES` 保持不把 `INVALID_TOOL_ARGUMENTS` 当作网络瞬时错误加入续推（工具参数错误由宿主重试，不应触发回合末续推），无需改代码与用例；第 7.8 节与第 8 节第 12 条原列 `MALFORMED_RESPONSE` 口径按此理解。

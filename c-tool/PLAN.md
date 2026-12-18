@@ -4,6 +4,9 @@
 > 不负责: 接口与参数(见 `docs/new-generation/IMPLEMENTATION.md` 5.0.1 的 c-tool 段、5.0.2 第 3 条与 5.4)、逐项验证命令(见 `TASKS.md`)
 > 口径: 本包属重包, `DESIGN.md` 在实现期另写, 承载 catalog 字段结构、影子注册时序与冻结时序; 本阶段只定计划。
 
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+
 ## 1. 目标与接口引用
 
 一句话目标: 接管工具登记入口, 把注册定义收成「短说明 + 宽松占位」呈现, 全文与完整参数 schema 收进进程内 catalog, 模型经 `c_tool_query` 按需揭示, 会话首条消息前冻结工具表。
@@ -101,3 +104,8 @@
 1. 影子注册只做根的(第 5 节第 6 条): `installHostSurfaces` 只对根代理作用域注册影子与静态移出; 用例 `tests/host.test.ts` 断言子代理 `schemas()` 逐名与接管前一致。`scope: "all"` 只在配置层保留, 命中时告警一次并按 `root` 处理。
 2. 冻结后登记忽略 + 告警恰一次 + 可 dispose 空句柄 + 一条被拒登记(第 5 节第 7 条): `src/index.ts` 的 `CToolService.register` 在 `freeze.frozen` 时走 `emptyHandle` 并 `freeze.reject(...)`; 用例 `tests/freeze.test.ts` 断言宿主工具名集合不变、`logger.warn` 恰一条、空句柄 `dispose` 无副作用、被拒记录含 `name` / `source` / `at` / `reason`。
 3. 被拒登记只读投影(第 5 节第 8 条): 服务面暴露 `rejectedRegistrations()`, 返回副本, 上限 64 条, 只增不减, 随服务实例销毁; 用例 `tests/freeze.test.ts` 覆盖上限与副本隔离。
+
+## 9. 后续变更追记（2026-12-14 / 2026-12-18）
+
+1. 2026-12-14：`scope: "all"` 实现（root 与 all 两种口径、新代理补做），去掉「scope=all 尚未实现」告警；新增首见会话读回授权、会话释放与卸载前把授权写 S 级（分类 `c-tool`、键 `revealed-tools`）；`src/reveal.ts` 增 `persistGrants` / `loadGrants`，缺 S 级写口时只告警一次并退回纯内存；新增 `tests/scope-all.test.ts` 与 `tests/reveal-persist.test.ts`，用例 89。第 5 节第 6 条、第 8 节第 1 条「all 留待后续 / 只做根」与 `TASKS.md` 任务 7 的「all 分支留待后续批次」保留作历史。
+2. 2026-12-18：适配 `dsh 0.3.0-rc.4` 工具根注册表（仅 rc.4，不兼容 rc.5）：移除 `definitions` / `schemas` / `executable` 旧读面，改 `get` / `getAll` 与 `AgentToolRegistry.set` 按 Agent 快照接管；条件工具改 `conditionalTools` 显式名单；根未就绪重试；PTC 不接管。真实 `fff` / `fff-test` 重启验收：请求头 39 工具（21 初始完整 + 18 短说明 / 占位）、`c_tool_query` 在位、S 级授权读回与 bash 门禁通过；追踪文档 `docs/archived/2026-12-18-c-tool-rc4-takeover.md`。

@@ -1,5 +1,8 @@
 # c-flow-pipeline8 计划（八段固定模式）
 
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+
 ## 1. 目标与接口引用
 
 一句话目标：把八段固定流程（目标 / 调研 / 决策 / 规划 / 任务 / 执行 / 验收 / 收尾）的声明收进本包，经 `cFlow.register` 注册成模式 `pipeline8`，供 `c_flow_decompose` 按模式参数起根时选定，不再在 c-flow 里硬写这套八段阶段表。
@@ -52,3 +55,9 @@
 2. 告警出口增加 `ctx.logger` 分支（契约未规定出口）：优先写宿主日志，无 logger 才写 stderr；取与仓内其他包同口径，用例用假 logger 断言「只告警一次」。
 3. `readonly: false` 显式写出、不省略（契约里该字段可选）：便于用例逐项对表与人工比对阶段表。
 4. 删除骨架用例 `tests/skeleton.test.ts`（2 条）：其判据（条目名、卸载幂等）被新的 `tests/stages.test.ts` 与 `tests/apply.test.ts` 覆盖，保留会造成重复断言。
+
+## 7. 后续变更追记（2026-12-13 / 2026-12-14）
+
+1. 阶段声明增可选 `note`（进入该阶段节点时随提示下发的阶段文案）；`stages` 项形如 `{ name, order, readonly?, gate?, accept?, note? }`。
+2. 固定模式起根改两步：先 `c_flow_run new` 建自由根，再 `c_flow_decompose({ mode: "pipeline8" })` 在当前任务下按八段表建阶段子节点（节点 id 形如 `root/a1`）；第 1 节「起根时选定」与第 4 节第 4 条「根记录最终任务目标、阶段是 `root/aN` 子节点」的旧叙述保留作历史。
+3. 用例后续为 13 例（`stages.test.ts` 6 + `apply.test.ts` 7）；`TASKS.md` 的 `pass 12` 与 5 条阶段用例为当时实录。

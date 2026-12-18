@@ -1,6 +1,9 @@
 # c-run 任务(可机械验收)
 
-> 每项任务的编号与 `PLAN.md` 第 3 节实现步骤一一对应; 验证命令在工作树根 `/home/guochang/Projects/dsh-toolset/.worktree/new-gen` 直接复制执行, 判据是退出码 0 或固定输出。执行结论列已在实现期回填(实测命令与输出摘要)。
+> 每项任务的编号与 `PLAN.md` 第 3 节实现步骤一一对应; 验证命令在仓库根 `/home/guochang/Projects/dsh-toolset` 直接复制执行, 判据是退出码 0 或固定输出。执行结论列已在实现期回填(实测命令与输出摘要)。
+
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条；执行结论列数字为实现期实录。
 
 前置条件(第 0 项, 全批共用):
 
@@ -25,11 +28,11 @@
 | 13   | 联调用例           | `c-run/tests/integration-flow.test.ts`、`c-run/tests/fake-ctx.ts`                                                              | 以假 c-flow 调 `cRun.exec` 跑一条契约命令(显式 language bash, 审批传 `never`), 断言三样输出齐全、假审批面零调用、退出码非零时不抛错                                                                                                                | `pnpm -C c-run run test`                                                                                                               | 退出码 0; 输出含 `fail 0`                                                                                                                                            | 12                 | `tests/integration-flow.test.ts` 4 条全过; 假 c-flow 显式传 language bash 与 never, 假审批面零调用, 非零退出码不抛错                               |
 | 14   | 整包收尾           | 无(只跑命令)                                                                                                                   | 三样复检加文档检查与格式化                                                                                                                                                                                                                         | `pnpm -C c-run run check && pnpm -C c-run run build && pnpm -C c-run run test && pnpm run check:docs`                                  | 前三条退出码 0 且测试输出含 `fail 0`; `check:docs` 退出码 0, 输出含 `错误 0 / 警告 0`                                                                                | 13                 | 三条均退出码 0, test 为 `tests 128 / pass 128 / fail 0`; build 生成 `dist/src/index.js`; check:docs 退出码 0, 输出 `错误 0 / 警告 0`               |
 
-任务 14 另跑 `format c-run/src/*.ts c-run/tests/*.ts c-run/PLAN.md c-run/TASKS.md c-run/README.md c-run/package.json`, 再在工作树根跑 `pnpm run check:docs`(0 错误 0 警告)。
+任务 14 另跑 `format c-run/src/*.ts c-run/tests/*.ts c-run/PLAN.md c-run/TASKS.md c-run/README.md c-run/package.json`, 再在仓库根跑 `pnpm run check:docs`(0 错误 0 警告)。
 
 ## 批次验收命令
 
-在工作树根执行, 判据为退出码 0:
+在仓库根执行, 判据为退出码 0:
 
 1. `TEST_SCRIPT=check sh scripts/test-parallel.sh c-channel c-guide c-constrain c-push c-run`
 2. `TEST_SCRIPT=build sh scripts/test-parallel.sh c-channel c-guide c-constrain c-push c-run`
@@ -48,7 +51,8 @@
 4. 测试：删 4 条自动识别用例；`service.test.ts` 补「省略语言回错且不执行」，`tool.test.ts` 补「缺 language 时不调用 exec」并更新参数面 / 归一用例，`integration-flow.test.ts` 的假 c-flow 显式传 `language: "bash"`；全包 `tests 128 / pass 128 / fail 0`。
 5. 文档：`README.md`、`PLAN.md`、`TASKS.md` 与 `docs/new-generation/IMPLEMENTATION.md`、`docs/new-generation/PACKAGES.md` 同步；追踪文档 `docs/archived/2026-12-17-crun-require-language.md`。
 
-## 真机验证（延后）
+## 真机验证
 
-本包的真机断言（宿主 bash 直调解释器拦截）本轮未在真实宿主内确认：部署步骤需写 `~/.dsh`，会话内不可写、提权被拒，用户裁定「真机部署测试延后」。
-代理证据：`pnpm -C c-run run test` 全过（128 例）。部署窗口恢复后按 `docs/archived/2026-12-14-audit-gap-fixes.md` 第 5 节补测并回填结论。
+本包的真机断言（宿主 bash 直调解释器拦截）在批次实现期未在真实宿主内确认：部署步骤需写 `~/.dsh`，会话内不可写、提权被拒，用户裁定「真机部署测试延后」；代理证据为 `pnpm -C c-run run test` 全过（128 例）。
+
+后续复核（2026-12-14，见 `docs/archived/2026-12-14-audit-gap-fixes.md` §5 第 3 行）：✓ 已确认 —— 在本会话 bash 执行 `python3 -c "print('c-run 拦截探针')"` 被拦，回「改用 `c_run` 执行(python / node): 需按工作目录选解释器并做语法检查」（文案出自 `c-run/src/guard.ts:44`）。

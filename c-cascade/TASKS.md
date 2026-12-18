@@ -3,6 +3,9 @@
 > 每项任务的「任务」列括号内标对应 `PLAN.md` 第 3 节步骤; 命令一律在仓库根执行, 判据是退出码或固定输出。
 > 前置环境: 无外部依赖（不需要 Redis / tree-sitter / herdr）; 用例以假 ctx 直调宿主通道, 不起宿主进程。完成状态在批次验收时回填, 本文件不预置勾选。
 
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条；执行结论列数字为实现期实录。
+
 ## 任务
 
 | 编号 | 任务                                           | 涉及文件                                                                                  | 做法                                                                                                                                                                                                  | 验证命令                                                                                                         | 预期结果                                                                                                    | 依赖           | 执行结论                                                                                                                                                                                                                             |
@@ -19,6 +22,8 @@
 | 10   | hook 置前、异常隔离与卸载（PLAN 步骤 5、6、7） | `c-cascade/src/dispatch.ts`、`c-cascade/tests/hook.test.ts`                               | 置前订阅以 `{ prepend: true }` 注册并先于常规组收到同一实参; 注销与服务实例销毁后宿主链路不再回调; notify 与 hook 各一个订阅者抛错时同日其他订阅者与宿主链路不受影响, hook 异常按弃权继续。           | `cd c-cascade && npm test`                                                                                       | 退出码 0, 输出含 `fail 0`                                                                                   | 3, 6, 7, 8     | ✓ 完成: `npm test` 退出码 0, 56 项全过（hook 用例 11 条, 覆盖置前序、注销摘监听、实例销毁、同步与异步隔离、18 事件全量订阅）, 输出 `fail 0`。                                                                                        |
 | 11   | 全量用例、构建与偏差回写（PLAN 步骤 8）        | `c-cascade/tests/*.test.ts`、`c-cascade/dist/`、`c-cascade/PLAN.md`、`c-cascade/TASKS.md` | 跑本包全量用例与编译, 在 `PLAN.md` 记实现偏差与第 5 节已定口径的执行结论, 在本文件回填执行记录与输出摘要。                                                                                            | `cd c-cascade && npm test`、`cd c-cascade && npm run build`、`pnpm run check:docs`、`pnpm run check:docs:strict` | 四条命令退出码均 0: 用例输出含 `fail 0`, build 生成 `dist/src/index.js`, 两条文档检查输出 `错误 0 / 警告 0` | 2, 3, 5, 9, 10 | ✓ 完成: `npm test` 56 项全过输出 `fail 0`; `npm run build` 退出码 0 并生成 `dist/src/index.js`; 同批其他包修完后仓库根 `check:docs` 与 `check:docs:strict` 均通过(`48 篇现行 Markdown / 101 个 .ts, 错误 0 / 警告 0`), 本包 0 命中。 |
 
+> 后续追记（2026-12-14）：`subscribe` 支持可选调用方 `ctx` 绑定（`PLAN.md` 第 7 节第 9 条），新增 `tests/caller-ctx.test.ts` 4 例，全包用例由 56 增至 60；表内任务 10、11 的 56 为当时实录。
+
 ## 批次验收命令
 
 1. `TEST_SCRIPT=check sh scripts/test-parallel.sh c-cascade` → 退出码 0
@@ -28,7 +33,8 @@
 5. `TEST_SCRIPT=build sh scripts/test-parallel.sh c-sync c-boundary c-cascade c-command c-path c-parse` → 退出码 0
 6. `pnpm run check:docs` 与 `pnpm run check:docs:strict` → 退出码均 0
 
-## 真机验证（延后）
+## 真机验证
 
-本包的真机断言（18 个事件实际订阅）本轮未在真实宿主内确认：部署步骤需写 `~/.dsh`，会话内不可写、提权被拒，用户裁定「真机部署测试延后」。
-代理证据：`npm test` 全过（60 例）。部署窗口恢复后按 `docs/archived/2026-12-14-audit-gap-fixes.md` 第 5 节补测并回填结论。
+本包的真机断言（18 个事件实际订阅）在批次实现期未在真实宿主内确认：部署步骤需写 `~/.dsh`，会话内不可写、提权被拒，用户裁定「真机部署测试延后」。代理证据：`npm test` 全过（60 例）。
+
+后续复核（2026-12-14，见 `docs/archived/2026-12-14-audit-gap-fixes.md` §5 第 6 行）：△ 部分确认 —— 面板与 turn / compaction 已见；18 个事件全量实际订阅尚未逐一确认。

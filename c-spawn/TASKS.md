@@ -1,7 +1,10 @@
 # c-spawn 任务（可机械验收）
 
-> 每项任务的编号与 `PLAN.md` 第 3 节实现步骤一一对应; 验证命令在工作树根 `/home/guochang/Projects/dsh-toolset/.worktree/new-gen` 直接复制执行, 判据是退出码 0 或固定输出。
+> 每项任务的编号与 `PLAN.md` 第 3 节实现步骤一一对应; 验证命令在仓库根 `/home/guochang/Projects/dsh-toolset` 直接复制执行, 判据是退出码 0 或固定输出。
 > 前置条件: 任务 9 依赖 herdr 通道（写动作走 herdr CLI、读动作走 unix socket）, 先跑 `test -S "${HERDR_SOCKET_PATH:-$HOME/.config/herdr/herdr.sock}"`; 退出码 0 才继续, 否则该任务记「未执行」, 不算通过（`IMPLEMENTATION.md` 4.3 第 3 条）。其余任务只用假通道, 不依赖真 herdr。
+
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条；执行结论列数字为实现期实录。
 
 | 编号 | 任务                   | 涉及文件                                                                          | 做法                                                                                                                                                                | 验证命令                                                                                   | 预期结果                                                | 依赖          | 执行结论                                                                                                                                                                                                |
 | ---- | ---------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -16,13 +19,13 @@
 | 9    | 真会话联调（外部依赖） | `c-spawn/tests/live.test.ts`                                                      | 经 `cSpawn.spawn` 拉起真会话, 断言 `cSync.aliasList` 见该会话, `kill` 后 `cSync.status({ kind: "session" })` 不再含它; 通道缺失即跳过并打印 `herdr-channel-missing` | `test -S "${HERDR_SOCKET_PATH:-$HOME/.config/herdr/herdr.sock}" && cd c-spawn && npm test` | 前置退出码 0 且输出含 `fail 0`; 前置非 0 时记「未执行」 | 7             | ✓ 前置 `test -S` 退出码 0（socket 在、herdr CLI 可解析）; `tests 92` / `pass 92` / `fail 0`; 真会话用例实际执行（起真 tab 后 `kill` 关闭, 未跳过）; cSync 侧断言改为注入面, 见 `PLAN.md` 第 7 节第 5 条 |
 | 10   | 收尾复检               | 无（只跑命令）                                                                    | 三样复检与文档格式                                                                                                                                                  | `cd c-spawn && npm run check && npm run build && npm test`                                 | 退出码 0, 输出含 `fail 0`                               | 8、9          | ✓ `check` / `build` / `test` 三条退出码 0, 输出含 `tests 92` / `pass 92` / `fail 0`; 细节见文末                                                                                                         |
 
-任务 10 另跑 `/home/guochang/fff/scripts/format c-spawn/PLAN.md c-spawn/TASKS.md`, 再在工作树根跑 `pnpm run check:docs` 与 `pnpm run check:docs:strict`。
+任务 10 另跑 `/home/guochang/fff/scripts/format c-spawn/PLAN.md c-spawn/TASKS.md`, 再在仓库根跑 `pnpm run check:docs` 与 `pnpm run check:docs:strict`。
 
 任务 10 补充结论:
 
 1. 三条收尾命令: `npm run check`（`tsc --noEmit`）退出码 0; `npm run build`（`tsc`）退出码 0; `npm test` 退出码 0, `tests 92` / `pass 92` / `fail 0` / `skipped 0`。
 2. 格式化: `/home/guochang/fff/scripts/format c-spawn/PLAN.md c-spawn/TASKS.md` 退出码 0（`cordis.patch.yml` 按原格式手改, 未过 yq）。
-3. 文档检查: 工作树根 `pnpm run check:docs` 与 `pnpm run check:docs:strict` 均输出 `✓ check:docs 通过: 58 篇现行 Markdown / 143 个 .ts, 规则 0 项, 错误 0 / 警告 0`（退出码 0）。
+3. 文档检查: 仓库根 `pnpm run check:docs` 与 `pnpm run check:docs:strict` 均输出 `✓ check:docs 通过: 58 篇现行 Markdown / 143 个 .ts, 规则 0 项, 错误 0 / 警告 0`（退出码 0）。
 
 ## 批次验收命令
 
@@ -32,7 +35,8 @@
 4. `pnpm run check:docs`（0 错误 0 警告）
 5. `pnpm run check:docs:strict`（0 错误 0 警告）
 
-## 真机验证（延后）
+## 真机验证
 
-本包的真机断言（herdr 开 tab / 就绪差集 / kill）本轮未在真实宿主内确认：部署步骤需写 `~/.dsh`，会话内不可写、提权被拒，用户裁定「真机部署测试延后」。
-代理证据：`npm test` 全过（98 例）。部署窗口恢复后按 `docs/archived/2026-12-14-audit-gap-fixes.md` 第 5 节补测并回填结论。
+本包的真机断言（herdr 开 tab / 就绪差集 / kill）在批次实现期未在真实宿主内确认：部署步骤需写 `~/.dsh`，会话内不可写、提权被拒，用户裁定「真机部署测试延后」；代理证据为 `npm test` 全过（98 例）。
+
+后续复核（2026-12-14，见 `docs/archived/2026-12-14-audit-gap-fixes.md` §5 第 4 行）：△ 部分确认 —— `coagent spawn` 回 tab 与 pid、`coagent list` 列出记录（`starting`）、`coagent kill` 后记录摘除；当时 4 分钟内子会话未上报就绪、未建会话目录，就绪差集与实际入组仍待复核。2026-12-18 rc.4 复核：本机缺 `~/herdr/herdr.sock`，`tests/live.test.ts:90` 依赖该 socket 的用例 1 例失败（97/98；Node 24 下同样失败，属环境限制，见 `docs/BACKLOG.md` §1）。

@@ -2,6 +2,9 @@
 
 > 管什么: 共享资源（会话状态 / 队列 / 锁 / 时间 / 别名）的统一登记、取号与等待、唤醒、跨进程互斥、读钟与定时、会话别名映射; 后端是专用 Redis + 进程内底座。不管什么: 资源里的内容（消息与 KV 由上层定义）、宿主会话持久化、文件读写（归 c-file）。本包属重包, 本阶段只交 `PLAN.md` 与 `TASKS.md`, `DESIGN.md` 在实现期写。
 
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+
 ## 1. 目标与接口引用
 
 一句话目标: 多 agent 与多进程看到同一份共享状态, 上层不自行抢占资源, 一律经 `ctx.get("cSync")` 取服务面（`ctx.cSync` 只是属性直挂的退化形态）。方法语义与参数以 `docs/new-generation/IMPLEMENTATION.md` 5.0.1 的 c-sync 段与 5.1 为准, 不新增接口; 类型在 `src/index.ts` 定稿, 消费方只 `import type`。
@@ -22,7 +25,7 @@
 文件级划分与实现位置:
 
 1. `src/index.ts`: 接线（`name` / `provide` / `inject` / `apply` / 公共类型）, 装配服务面并按 `ctx.effect` 撤销。
-2. `src/config.ts` + `src/redis.ts`: 配置归一与连接降级:`redisUrl`（专用实例连接串, 缺省 `redis://127.0.0.1:6379/0`）、`keyPrefix`（键前缀命名空间, 缺省 `dshtoolset:csync:v1:`）、`connectTimeoutMs`（缺省 500）; 惰性连接、探测、告警一次、可用性标记。
+2. `src/config.ts` + `src/redis.ts`: 配置归一与连接降级:`redisUrl`（专用实例连接串, 缺省 `redis://127.0.0.1:6379/0`）、`keyPrefix`（键前缀命名空间, 缺省 `dshtoolset:csync:v1:`）、`connectTimeoutMs`（缺省 500；后续另增 `retryIntervalMs` / `pollIntervalMs` / `presenceTtlMs`，见第 8 节）; 惰性连接、探测、告警一次、可用性标记。
 3. `src/keys.ts`: 键空间分区与 TTL 口径, 唯一生成键名处（纯函数）。
 4. `src/resource.ts`: `register` / `unregister` / `allocate` / `wake` / `status`。
 5. `src/lock.ts`: `exclusive`; TTL 租约、心跳续期、按令牌校验释放。
@@ -87,7 +90,15 @@
 4. 配置增补: `retryIntervalMs`（降级后重连节流, 缺省 5000）与 `pollIntervalMs`（队列轮询, 缺省 20）, 键空间表之外的实现参数。
 5. 等待队列语义落地口径: 有序集合只排等待者, 号位占用数记 `qmeta.issued`; 取号（队首判定 + 容量判定 + 发号 + 摘除）与唤醒（归还一个号位 + 记录信号 + 发布频道）各用一个 Lua 脚本保证原子性, PLAN 第 3 节步骤 5 的「按到达时间与序号排」不变。
 6. `time` 种类的跨进程口径: 登记写到 `<前缀>time:<键>` 有序集合, 到期条目懒清理; 跨进程只保证「到点时刻可见」, 回调仍只在所属进程执行, 不做跨进程回调调度。
-7. `report` 同时写一条 60 秒存活时长的 `session` 登记, 供 `aliasList` 给在线状态、`aliasClear` 与卸载时摘除; 别名格式定为 `session-<序号>`。
+7. `report` 同时写一条 60 秒存活时长的 `session` 登记, 供 `aliasList` 给在线状态、`aliasClear` 与卸载时摘除; 别名格式定为 `session-<序号>`（后续改为 `<前缀><词表词>`、撞名接随机 4 位 hex，见第 8 节第 6 条）。
 8. `exclusive` 在 Redis 不可用时回 `unavailable` 明确失败, 不退化成进程内锁（跨进程互斥的前提不满足）; 其余方法按第 2 节「进程内 `Map` + Redis 键空间」双实现, 每次调用按可用性选实现。
 9. `RedisStore` 的登记 / 别名枚举用 `SCAN` 而不是 `KEYS`; `status` 仍每次直读, 不缓存。
 10. 以上参数级增补需同步 `docs/new-generation/IMPLEMENTATION.md` 5.0.1 与 5.1 的参数说明; 本工作树内未改该文件（实现期只改 `c-sync/` 目录）。
+
+## 8. 后续变更追记（2026-12-14）
+
+1. **别名格式**：改为 `<前缀><词表词>`（词表与取名移植旧代 `alias-words.ts`，缺省前缀 `tui-`，撞名接随机 4 位 hex；由会话 id 决定词）。第 7 节第 7 条原「`session-<序号>`」作废。
+2. **在场登记（presence）**：`report` 把本会话登记成 `kind: "session"` 资源（owner = 会话 id，TTL 缺省 `presenceTtlMs` = 60000ms，进程内按 TTL/3 续期；会话切换、释放、卸载撤销）；消费方为 c-spawn 就绪差集、c-channel 寻址、TUI `/agents` 与 c-group 在线判定。实现 `src/presence.ts`。
+3. **配置键共六项**：`redisUrl`、`keyPrefix`、`connectTimeoutMs`、`retryIntervalMs`（5000）、`pollIntervalMs`（20）、`presenceTtlMs`（60000）；第 8 节原第 4 条只补前两项，现以 `c-sync/README.md` 配置表为准。
+4. **`lived-sessions` 命令**：经 `cCommand.register` 登记（传调用方 ctx，注销随插件释放），回执 `{ kind: "success", text }`；`cCommand` 未就绪只告警并在 `ready` 重试一次。新增 `tests/command-result.test.ts`，全包由 74 → 75 例。
+5. 2026-12-14 联络点：`c-cascade.subscribe` 与 `c-command.register` 增可选调用方 `ctx`，本包 `lived-sessions` 改传自身 ctx；相关追记见两包 `PLAN.md`。

@@ -1,10 +1,13 @@
 # c-path 计划（会话目录）
 
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+
 ## 1. 目标与接口引用
 
 一句话目标：把「宿主把会话目录放在哪」收敛成仓内唯一事实源，供后续批次按会话 id 取目录，不再各自推导路径。
 
-服务面两条（引 `docs/new-generation/IMPLEMENTATION.md` 5.0.1 的 c-path 段与 5.8 节，不新增接口）：
+服务面两条（引 `docs/new-generation/IMPLEMENTATION.md` 5.0.1 的 c-path 段与 5.8 节；后续增补 `projectCwd`（第 8 节，批次 2）与 `ensureDir` / `listSessions`（第 9 节，2026-12-14））：
 
 1. `cPath.resolve(sessionId)`：入参目标会话 id，返回该会话的目录路径；只算不建，不探测、不落盘。
 2. `cPath.ensure(sessionId)`：入参同上，返回同一路径；按 0700 建出目录（`mkdir -p` + `chmod`），幂等，是本包唯一写盘入口。
@@ -66,7 +69,7 @@
 4. 真宿主对照用例依赖本包 `dist`：profile 按 `package.json` 的 `main` 加载 `dist/src/index.js`，故 `TASKS.md` 第 7 项的验证命令在实现期先跑 `npm run build` 再 `npm test`；`dist` 不在位时该用例判 skip 并打印原因（不记为通过）。
 5. 编码函数的出处行号：`src/encode.ts` 文件头按本仓根 devDep `@deepseek-ai/dsh-session-persistence-jsonl` 0.3.0-rc.4 的 `src/format.ts` 记（`encodeSegment` :202-217、`projectKey` :228-248、`projectDir` :257-260、`sessionDir` :270-272；rc.5 行号为 :199-214 / :225-245 / :254-257 / :267-269），旧代记的是压缩产物 `lib/index.js` 行号；函数名、语义与逐字符等价不变。
 
-接口增补：无（服务面仍只有 `resolve` / `ensure`；`decodeSegment`、`CPathService`、`SessionStoreLike` 是包内导出，不属服务方法，不需同步 `IMPLEMENTATION.md`）。
+接口增补：无（当时服务面只有 `resolve` / `ensure`（后续增补见第 8 节与第 9 节）；`decodeSegment`、`CPathService`、`SessionStoreLike` 是包内导出，不属服务方法，不需同步 `IMPLEMENTATION.md`）。
 
 ## 8. 批次 2 接口增补（用户 2026-12-05 裁定，回到本批重验）
 
@@ -74,3 +77,8 @@
 2. 失败语义：空会话 id / `sessions` 缺失 / 会话取不到时与 `resolve` 同文案（前缀 `cPath.projectCwd`）；会话有登记但无 `header.cwd` 时抛明示例外，不回落到 `_no-cwd` 桶（P 级库不该落进该桶）。
 3. 同步改动：`docs/new-generation/IMPLEMENTATION.md` 5.0.1 的 c-path 段加 `projectCwd`；`README.md` 服务面表加一行；`tests/service.test.ts` 加 4 条用例（有 cwd / 无 cwd / 三类失败 / 只算不建）。
 4. 重验口径：本包 `check` / `build` / `test`（45 项）+ 批次 1 六包全量复跑（379 → 383 项，`fail 0`）+ `pnpm run check:docs`，全部重跑通过；接口增补不改变 `resolve` / `ensure` 行为，故守成用例不变。
+
+## 9. 后续变更追记（2026-12-14）
+
+1. 服务面新增 `ensureDir(dir)` 与只读 `listSessions({ cwd? })`：`ensureDir` 把一个目录建成 0700（幂等），供 `c-memory` 的 G / P / S 父目录统一经 cPath 建目录（`46f749d2`）；`listSessions` 只读列举磁盘上存在的会话目录（按 `mtimeMs` 倒序，给 `cwd` 只列该项目桶），供 TUI `-c` 回落使用（`94c86e01`）。连同第 8 节的 `projectCwd`，`CPath` 当前共 5 个方法；见 `c-path/src/index.ts`、`README.md` 服务面表、`tests/list-sessions.test.ts` 4 例。
+2. 用例规模后续增至 50（`service.test.ts` 21 例、`list-sessions.test.ts` 4 例等）；第 8 节第 4 条的 45 项与 `TASKS.md` 任务 5 的 16 例为当时实录。

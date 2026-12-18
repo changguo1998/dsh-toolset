@@ -4,6 +4,9 @@
 > 不管什么: 成员与归属管理（归 c-group）、任务分派与协作编排（归 c-group）、共享 KV（多会话共享内容直接经 cMemory）。消息本体不写 cMemory 任何一级。
 > 口径: 本包属轻量包, 只交 `PLAN.md` 与 `TASKS.md`, 不写 `DESIGN.md`; 接 c-sync 与 c-tool 的公共面（只 `import type` 加 `ctx.get`）, 不改批次 1–2 的接口。接口引用 `docs/new-generation/IMPLEMENTATION.md` 5.0.1 的 c-channel 段、5.0.2 第 5 条、5.10、以及「批次 3 参数增补与口径收窄」第 1 条, 与 `docs/new-generation/PACKAGES.md` 第 10 节。
 
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+
 ## 1. 目标与接口引用
 
 一句话目标: 任意两个会话（同进程或跨进程）只要双方都在线, 就能互投一条消息; 接收方按自己的 5 秒节律一次全取本会话收件箱, 调用方按消息 id 去重; 发送前能把会话 id / 别名解析到在线目标, 目标不在线直接报错。投递与接收分开, 不推送、不唤醒对端会话循环。
@@ -79,7 +82,7 @@
 ## 4. 同批接口与桩
 
 1. 消费批次 1 的 c-sync（`package.json` 已 `link:../c-sync`, 契约见 `c-sync/src/types.ts`, 只 `import type`）: `register({ kind: "queue", key, owner })` / `unregister(handle)` / `wake(handle, signal?)` / `status({ kind, key? })` / `exclusive(key, leaseMs, heartbeatMs?, waitMs?)` / `now()` / `interval(intervalMs, callback)` / `aliasList()`。失败一律是 `CSyncError` 带 `code`（`unavailable` / `timeout` / `closed` / `invalid`）, 本包按 code 与调用点选降级路径。
-2. c-memory: 不消费。消息不写 cMemory 任何一级（第 7 节定稿结论第 3 条）, `package.json` 里的 `link:../c-memory` 保留但代码不引用（依赖清单按 `IMPLEMENTATION.md` 5.10 的写法不回改）。
+2. c-memory: 不消费。消息不写 cMemory 任何一级（第 7 节定稿结论第 3 条）；原计划在 `package.json` 保留 `link:../c-memory`，后续已删除该 link，实际只依赖 `c-sync`（见 `c-channel/README.md`）。
 3. 工具登记面: 经 `ctx.get("cTool")` 取 `register(registration)`, 按 `ToolRegistration` 形状交自持结构类型, 不 `import` c-tool; 缺面时告警一次并等工具面就绪后重试一次（`ctx.on("ready")`）, 与 c-spawn 的 `coagent` 同做法。
 4. 本包被消费: 本批（c-guide / c-constrain / c-push / c-run）无包依赖本包; 批次 6 的 c-group 经 `send` 投递指令、经 `receive` 收回报; 批次 7 的 TUI 只消费只读面（`receive` 的消息列表与 `lookup` 的在线目标）。因此 `receive` / `lookup` 无写副作用、不删消息。
 5. 桩与失败语义: 用例以假 cSync（进程内伪实现, 支持预置别名表、会话资源、手控时钟与故障开关）与假 ctx 注入, 不 import 对方实现; cSync 缺面时 `lookup` / `send` / `receive` 抛 `c-channel:` 起头的明示例外, 装配期只告警一次、不掀翻宿主启动。

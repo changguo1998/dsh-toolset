@@ -4,11 +4,14 @@
 > 不负责: 服务接口与参数(见 `docs/new-generation/IMPLEMENTATION.md` 5.0.1 与 5.5)、逐项验证命令(见 `TASKS.md`)
 > 口径: 本包属轻量包, 不另写 `DESIGN.md`; 本阶段只定计划, 实现偏差在实现期回写本文件。
 
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+
 ## 1. 目标与接口引用
 
 一句话目标: 把宿主散在 context 事件、`session/event` 与 agent / 工具链 waterfall 三处的 18 个事件收敛成一个订阅面, 消费方按事件名登记回调, 不用各自接线。
 
-1. `cCascade.subscribe`: 入参为事件名(第 3 条表内 18 个之一)、类别(notify / hook)、回调与置前(可选); notify 回调收宿主实参原样, hook 回调收宿主实参加 `next`, 返回值原样交回; 返回注销函数(幂等)。
+1. `cCascade.subscribe`: 入参为事件名(第 3 条表内 18 个之一)、类别(notify / hook)、回调与置前(可选); notify 回调收宿主实参原样, hook 回调收宿主实参加 `next`, 返回值原样交回; 返回注销函数(幂等)。〔后续（12-14）：选项增可选 `ctx`，见第 7 节第 9 条〕
 2. 本包无模型工具、无库、无宿主包装、无 slash 命令; 不新增接口; 不定义动作语义, 不设消费方白名单(谁订阅什么由消费方决定)。
 3. 事件名到宿主通道的结构化清单(宿主实参口径见 `docs/host/DSH-CTX-API.md` 第 1、3、4 节):
 
@@ -83,3 +86,4 @@
 6. `ChannelSpec` 增设 `argCount`(宿主实参个数, hook 不计 `next`)与 `family` 字段, 只作查表自检与用例断言, 不进公共接口面; `CascadeNext` 类型只文档化 hook 末位 `next`, 回调签名仍为 `(...args: unknown[])`, 不额外冻结各事件实参形状。
 7. 第 5 节已定口径的执行结论: 表外事件名与类别不符在注册期抛 `CascadeChannelError` 并告警一次(用例 `c-cascade/tests/channels.test.ts` 覆盖); 置前只对 hook 生效, notify 传置前告警一次并忽略(用例 `c-cascade/tests/hook.test.ts` 覆盖); 本包不做频率控制 / 去重 / 合并。
 8. 接口增补: 无。`cCascade.subscribe` 的方法名、参数与返回与 `IMPLEMENTATION.md` 5.0.1 一致, 未新增方法 / 工具 / 命令, 无需同步 `IMPLEMENTATION.md`。
+9. 2026-12-14 订阅支持可选调用方 ctx：`subscribe` 选项增 `ctx?`，给了且带 `effect` 时把注销挂到调用方 ctx（随调用方释放自动撤销）；`effect` 抛错只告警一次，注销函数仍可由调用方自行调用（`src/types.ts`、`src/index.ts`；`tests/caller-ctx.test.ts` 4 例）。第 4 节第 4 条只列三个参数，保留作历史；用例后续增至 60。

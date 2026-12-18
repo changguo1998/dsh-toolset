@@ -1,8 +1,11 @@
 # c-group 任务（可机械验收）
 
-> 每项任务的编号与 `PLAN.md` 第 3 节实现步骤对应（括号内为对应步骤）; 验证命令在工作树根 `/home/guochang/Projects/dsh-toolset/.worktree/new-gen` 直接复制执行, 判据是退出码 0 或固定输出。
+> 每项任务的编号与 `PLAN.md` 第 3 节实现步骤对应（括号内为对应步骤）; 验证命令在仓库根 `/home/guochang/Projects/dsh-toolset` 直接复制执行, 判据是退出码 0 或固定输出。
 > 用例全部用假面（假 cTool / 假 cSync / 假 cChannel / 假 cSpawn）, 不依赖 Redis、真会话或宿主; 外部依赖只有任务 1 的三个 link 目录。
 > 完成状态在批次验收时回填, 本文件不预置勾选框; 执行结论列写实测结论。
+
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条；执行结论列数字为实现期实录。
 
 | 编号 | 任务                               | 涉及文件                                                                                                    | 做法                                                                                                                                                                                                                | 验证命令                                                                                                                                                       | 预期结果                                       | 依赖       | 执行结论                                                                                    |
 | ---- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------- |
@@ -19,6 +22,11 @@
 | 11   | 装配与卸载（3.5）                  | `c-group/src/index.ts`、`c-group/tests/apply.test.ts`、`c-group/tests/skeleton.test.ts`                     | `name` / `inject` / `apply` 接线; 取三个依赖面与 `cTool`; 缺 `cTool` 只告警一次且不登记; 缺 `cSync` / `cChannel` 时工具照常登记、执行回明确错误; `ctx.effect` 挂卸载并返回幂等卸载函数; 极简 ctx 挂 `cGroupDispose` | `pnpm -C c-group run test`                                                                                                                                     | 退出码 0, 输出含 `fail 0`                      | 10         | OK: 9 项装配与骨架用例通过（含缺面降级与幂等卸载）                                          |
 | 12   | 整包收尾                           | `c-group/README.md`、`c-group/PLAN.md`、`c-group/TASKS.md`、`c-group/DESIGN.md`、`c-group/cordis.patch.yml` | 文档改到实现态; 三样复检加文档检查与格式化                                                                                                                                                                          | `pnpm -C c-group run check && pnpm -C c-group run build && pnpm -C c-group run test && pnpm run check:docs`                                                    | 退出码 0, 输出含 `fail 0` 与 `错误 0 / 警告 0` | 11         | OK: check / build / test 三样退出码 0 且 60 项 `fail 0`; check:docs 由本包引入的路径 0 错误 |
 
-任务 12 另跑 `format "c-group/README.md" "c-group/PLAN.md" "c-group/TASKS.md" "c-group/DESIGN.md" "c-group/cordis.patch.yml"` 与 `format` 本次改动或新增的 TS 文件（退出码 0）, 再在工作树根跑 `pnpm run check:docs`（`0 错误 0 警告`）。
+任务 12 另跑 `format "c-group/README.md" "c-group/PLAN.md" "c-group/TASKS.md" "c-group/DESIGN.md" "c-group/cordis.patch.yml"` 与 `format` 本次改动或新增的 TS 文件（退出码 0）, 再在仓库根跑 `pnpm run check:docs`（`0 错误 0 警告`）。
 
 > 与初稿的判据差异: 初稿按 `agent-group` 现状写组与连接落盘; 定稿口径改为只存进程内内存（回执写明「本进程内有效」）; 成员标识在入口归一成会话 id; `instruct` 的回报确认补齐超时与卸载中止两条; 结算的在线状态改为现取并区分「离线」与「判不出」。
+
+## 后续变更追记（2026-12-14）
+
+1. 新增 `add-member` 的 `spawn: true` 拉起路径与 `tests/spawn-member.test.ts`（5 例），全包用例由 60 增至 68；表内「60 项 fail 0」为实现期实录。
+2. `c_group` 工具参数面新增 `spawn` / `model` / `permission` / `cwd` / `prompt`（仅 `add-member`），详见 `c-group/DESIGN.md` 与 `PLAN.md` 第 8 节。

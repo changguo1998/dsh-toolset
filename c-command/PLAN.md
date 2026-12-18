@@ -1,12 +1,15 @@
 # c-command 实现计划
 
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+
 依据：`docs/new-generation/IMPLEMENTATION.md` 第 4.1 / 4.3 / 5.0.1 / 5.0.3 / 5.0.5 / 5.6 节，需求侧 `docs/new-generation/PACKAGES.md` 第 6 节，宿主命令面契约见 `node_modules/@deepseek-ai/dsh/docs/subsystems/commands.zh.md`（只读引用）；旧代 `command-template` 的子命令分派只作写法参考，模板体系不承接。
 
 ## 1. 目标与接口引用
 
 一句话：把命令的结构声明、登记、解析、匹配、校验与路由收成一处 —— 声明方只写数据树与回调，本包登记进宿主命令表并在 handler 内完成路由；本包无模型工具、无自有 slash 命令。
 
-1. `cCommand.register`：入参为命令名、说明、参数表（可选）、子命令树（可选）、执行回调（可选）、校验回调（可选），返回注销函数（5.0.1、5.6）。
+1. `cCommand.register`：入参为命令名、说明、参数表（可选）、子命令树（可选）、执行回调（可选）、校验回调（可选），返回注销函数（5.0.1、5.6）。〔后续（12-14）：增可选第二参 `options`（可带 `ctx`，注销挂调用方 `ctx.effect`），见第 8 节〕
 2. `cCommand.completions`：入参为前缀（可选），返回命令树（名称、说明、参数与子命令）；是查结构的读口，也是补全来源（5.0.1、5.0.5 第 2 条）。
 3. 硬约束：命令声明必须有执行回调或非空子命令，两者都空在注册期拒绝（5.0.5 第 3 条）；命令名小写、不带前导斜杠（宿主口径）；不新增接口。
 4. 参数增补（需同步 5.0.1，记入偏差）：`definitionId`（声明插件标识，可选，缺省 `c-command:<命令名>`）、`attachments`（是否收附件，可选，缺省 false）、`recordInput`（可选，缺省不传），分别对应宿主 `CommandDefinition` 的同名字段与 `input.attachments`。
@@ -90,3 +93,9 @@
 8. 路由错误文案统一前缀 `<命令名> <子命令路径>: <原因>`；无执行回调的节点在缺子命令时回「需要子命令：<命令名>（可用：…）」，有执行回调的节点才回「未知子命令」。
 9. 真实联调用例以动态 `import("@dsh-toolset/c-parse")` 探测：包不可导入、`cParse` 服务未挂出或 `structure` 抛「未实现」时 `t.skip()`；c-parse 真实现就位后同一用例真跑（本轮实测 `skipped 0`）。
 10. 接口增补：无新增服务方法 / 工具 / 命令；第 1 节第 4 条已登记的 `definitionId` / `attachments` / `recordInput` 三项参数按计划落地（`attachments` 写进宿主 `input.attachments`，`recordInput` 直传）。`IMPLEMENTATION.md` 5.0.1 的同步按其流程另走（本阶段不改 `docs/`）。
+
+## 8. 后续变更追记（2026-12-14）
+
+1. `cCommand.register(spec, options?)` 增可选 `options.ctx`：注销函数挂到调用方 `ctx.effect`，随调用方释放自动注销；`effect` 抛错只告警一次，注销函数仍可由调用方自行调用。`README.md` 服务面 1 / 边界 4；`tests/caller-ctx.test.ts` 4 例（`f56e551e`）。第 1 节第 1 条原未列第二参，保留作历史。
+2. `cCommand.completions` 末段以 `-` 开头时按 `--name` 前缀过滤该级参数；第 3 节第 6 步、第 7 节第 6 条原只写命令 / 子命令过滤，保留作历史（`src/completions.ts`、`README.md` 服务面 2）。
+3. 用例规模后续增至 84（第 7 节第 9 条与 `TASKS.md` 的 75 为批次实现期实录）。

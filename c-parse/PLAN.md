@@ -1,5 +1,8 @@
 # c-parse 计划
 
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+
 ## 1. 目标与接口引用
 
 一句话目标: 进程内多语言语法底座, 后端 tree-sitter, 覆盖 ts / js / py / md / json / yaml / shell 七种方言, 给规范化结构与调用点 / 引用点; 其余语言回 `unknown`; 只解析, 不判定、不改写、不自行调模型。
@@ -12,7 +15,7 @@
 
 ## 2. 内部结构
 
-1. 文件划分: `src/index.ts`（入口、服务面接线、公共类型导出）/ `src/detect.ts`（扩展名加内容嗅探）/ `src/loader.ts`（语法包懒加载）/ `src/cache.ts`（解析树缓存与失效）/ `src/commandline.ts`（切段、分词、命令位）/ `src/normalize/symbols.ts` / `src/normalize/sections.ts` / `src/normalize/data.ts` / `src/targets.ts`; 用例放 `tests/<同名>.test.ts`, 样本放 `tests/fixtures/`。
+1. 文件划分: `src/index.ts`（入口、服务面接线、公共类型导出）/ `src/detect.ts`（扩展名加内容嗅探）/ `src/loader.ts`（语法包懒加载）/ `src/cache.ts`（解析树缓存与失效）/ `src/commandline.ts`（切段、分词、命令位）/ `src/commandline-tree.ts`（语法树命令行结构；2026-12-14 增补，见第 7 节第 12 条）/ `src/normalize/symbols.ts` / `src/normalize/sections.ts` / `src/normalize/data.ts` / `src/targets.ts`; 用例放 `tests/<同名>.test.ts`, 样本放 `tests/fixtures/`。
 2. 数据结构: `range` 为 1 基 `{ startLine, startCol, endLine, endCol }`; `nodes` 为同形树; `commandline` 种类给词段 `{ value, quoted }` 与命令位 `{ word, depth, source }`。
 3. 缓存: 语法句柄按方言懒加载后常驻 `Map`; 解析树按「绝对路径 + mtimeMs + size」缓存, 上限取配置 `cacheLimit`（缺省 200, 按最近最少用淘汰）; 文本入参不入缓存。
 4. 存续: 全进程内, 随 ctx 释放, 不落盘; 卸载即丢。
@@ -24,7 +27,7 @@
 2. 公共类型: `src/index.ts` 导出第 1 节类型, 方法签名不改。
 3. 懒加载器: `src/loader.ts` 按方言取语法并缓存句柄, 取不到时记原因。
 4. 语言识别: `src/detect.ts` 扩展名表, 加 shebang、首行与括号嗅探, 出置信度。
-5. 命令行: `src/commandline.ts` 移植旧代切段 / 分词 / 命令位, 识破引号拼接、管道与 `$(...)` / 反引号替换, 递归深度上限 3。
+5. 命令行: `src/commandline.ts` 移植旧代切段 / 分词 / 命令位, 识破引号拼接、管道与 `$(...)` / 反引号替换, 递归深度上限 3。〔后续（12-14）：改由 `src/commandline-tree.ts` 从 tree-sitter bash 语法树取命令节点边界与嵌套，词法版在语法不可用时回落；见第 7 节第 12 条〕
 6. 符号树: `src/normalize/symbols.ts` 从 ts / js / py 语法树取声明与容器。
 7. 节树: `src/normalize/sections.ts` 取 Markdown 标题层级与代码块、链接。
 8. 数据树: `src/normalize/data.ts` 取 json / yaml 的键路径与数组项。
@@ -76,3 +79,4 @@
 9. 导出 `parseCacheStats()`（非服务面, 供用例与排查读缓存条数与上限）。
 10. 语言别名: `tsx` 归 `ts`; `node` / `nodejs` 归 `js`（shebang 与扩展名解析用）。
 11. 语法树带错（`rootNode.hasError`）时按第 5 节第 3 条回空结构并附 `reason: "parse-error"`; 桩期与实现期都未抛未捕获异常。
+12. 2026-12-14 命令行解析改走 tree-sitter bash 语法树：新增 `src/commandline-tree.ts`（`commandlineWithFallback`：命令节点边界、管道 / 列表同层深度递进、命令替换与 shell `-c` 递归，词数与深度上限沿用词法版）；语法不可用时回落词法版并附 `hint`；整体解析不出回 `reason: "empty-structure"` 与 `hint: "解析不出命令行结构，可用模型解析"`。第 2 节第 1 条与第 3 节第 5 步的原词法版叙述保留作历史；用例后续增至 93（`commandline-tree.test.ts` 7 例）。

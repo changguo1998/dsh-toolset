@@ -1,7 +1,10 @@
 # c-sync 任务（可机械验收）
 
-> 每项任务的编号与 `PLAN.md` 第 3 节实现步骤一一对应; 验证命令在工作树根 `/home/guochang/Projects/dsh-toolset/.worktree/new-gen` 直接复制执行, 判据是退出码 0 或固定输出。
+> 每项任务的编号与 `PLAN.md` 第 3 节实现步骤一一对应; 验证命令在仓库根 `/home/guochang/Projects/dsh-toolset` 直接复制执行, 判据是退出码 0 或固定输出。
 > 前置条件: 任务 2、4、5、6、7、9 依赖 Redis, 先跑 `redis-cli ping`, 回 `PONG` 才继续; 不回 `PONG` 时该任务记「未执行」, 不算通过（`IMPLEMENTATION.md` 4.3 第 3 条）。
+
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条；执行结论列数字为实现期实录。
 
 | 编号 | 任务                 | 涉及文件                                                                                                | 做法                                                                                                                  | 验证命令                | 预期结果                  | 依赖          | 执行结论                                                                                   |
 | ---- | -------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------- | ------------- | ------------------------------------------------------------------------------------------ |
@@ -23,3 +26,9 @@
 2. `TEST_SCRIPT=build sh scripts/test-parallel.sh c-parse c-command c-path c-cascade c-boundary c-sync`（按拓扑波次构建, 退出码 0）
 3. `sh scripts/test-parallel.sh c-parse c-command c-path c-cascade c-boundary c-sync`（六包用例, 退出码 0）
 4. `pnpm run check:docs`（0 错误 0 警告）
+
+## 后续变更追记（2026-12-14）
+
+1. 别名格式改为 `<前缀><词表词>`（撞名接 4 位 hex），新增 `presence` 在场登记与 `lived-sessions` 命令；配置键增至六项（见 `PLAN.md` 第 8 节与 `c-sync/README.md`）。
+2. 新增 `tests/command-result.test.ts`，全包用例 75；表内各任务执行结论数字为实现期实录。
+3. Node 26 下测试脚本残留 `--experimental-transform-types` 失败，属全仓测试基础设施问题，见 `docs/BACKLOG.md` §1 第 1 条。

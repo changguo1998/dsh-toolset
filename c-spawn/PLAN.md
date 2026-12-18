@@ -2,6 +2,9 @@
 
 > 管什么: 常驻独立进程会话的拉起与退出 —— 经 herdr 开 tab, 再在 tab 内运行命令启动会话; 就绪以 `cSync.report` 的上报信号为准; 模型面只给 `coagent`。不管什么: 任务分派与协作编排（归 c-group）、会话间通信（归 c-channel）、终端操作面（不开放给模型）。本包属轻量包, 只交 `PLAN.md` 与 `TASKS.md`, 不写 `DESIGN.md`。
 
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+
 ## 1. 目标与接口引用
 
 一句话目标: 把「拉起一个常驻会话」与「退出并清理」收敛成确定性动作 —— 拉起立即回执、就绪异步确认、退出后进程结束且登记撤销。契约见 `docs/new-generation/IMPLEMENTATION.md` 5.0.1 的 c-spawn 段、5.0.2 第 4 条与 5.7, 不新增接口; 类型在 `src/index.ts` 定稿（骨架已给 `SpawnOptions` / `SpawnReceipt` / `KillTarget` / `CSpawn` / `CSpawnConfig`）。

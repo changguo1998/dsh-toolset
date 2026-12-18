@@ -6,6 +6,9 @@
 > 追记（2026-12-13）：用户裁定完成口径迁移 —— 建根只经 `c_flow_run new`、删除节点 `container` 字段、当前任务改为后序第一个未完成且子节点全部 `done` 的节点、回合末推进受 `cPush.status` 门控。第 8 节第 7、12、13、14、15 条与正文第 1.1 至 1.3、7.10 节中关于起根、容器节点与推进门控的旧叙述保留作历史并已标注作废，现行口径以第 9 节追记为准。
 > 依据：功能边界与技术方案见 `docs/new-generation/PACKAGES.md` 第 15 节；批次与验收见 `docs/new-generation/IMPLEMENTATION.md` 第 3 节层表第 4 行、第 4 节批次表第 4 行、4.1 与 4.3；用户口径见 `docs/archived/2026-12-06-new-gen-batch4.md`「决策」（第 1 至 23 项）与本文件第 7 节。宿主可选取用面见 `docs/host/DSH-CTX-API.md` 与 `docs/host/HOST-PACKAGES.md`。
 
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+
 ## 1. 目标与接口引用
 
 一句话目标：把「任务是什么」做成可存续、可推进、可自动验收、可回滚的一棵树 —— 结构归本包（c-flow），推进节奏归 c-push（心跳），验收命令归 c-run，任务内容经 c-guide 与 c-memory 交给模型。
@@ -171,7 +174,7 @@
 1. `cRun` 缺面：command 后端与机械验收都跑不了，节点标 `blocked` 并回明确错误；`switch` / `status` / `task` 这些只读面不受影响。
 1. 清单刷新时机（实现期口径，供 `DESIGN.md` 对齐）：起根、展开、验收通过前移、打回、回滚、两条终态各刷新一次；推进任务进入 `running` 时先刷新一次（幂等覆盖写，重复无害）。
 1. 清单长度：长树可能超过 cMemory 保持位的注入字符上限（缺省 4000），超出部分由 c-memory 截断；本批不做截断策略，记为待决（第 7 节 7.5 的待决项）。
-1. 宿主契约漂移（`startActivation` 的选项字段、`workflowEngine.start` 的 `parent` 与 `result` / `dispose`、`sessions` 的读法）：接入集中在 `c-flow/src/hosts.ts`，漂移只改一处；开工与批次验收各对照 `docs/host/HOST-PACKAGES.md` 一次（`HOST-PACKAGES.md` 第 90 行仍写已不存在的 `start` / `startContinuable`，按 `docs/host/HOST-UPGRADE-0.2.2-rc.3.md` 第 99 至 100 行的现行面写 `startActivation`）。
+1. 宿主契约漂移（`startActivation` 的选项字段、`workflowEngine.start` 的 `parent` 与 `result` / `dispose`、`sessions` 的读法）：接入集中在 `c-flow/src/hosts.ts`，漂移只改一处；开工与批次验收各对照 `docs/host/HOST-PACKAGES.md` 的 `subagents` / `workflowEngine` 行与 `HOST-UPGRADE-*.md`（rc.3 起用 `startActivation`；`HOST-PACKAGES.md` 已按 rc.4 全量重生成，不依赖旧行号）。
 1. 子代理与 workflow 两条后端没有等待上限：拉起后「等结束」可能长时间不返回，推进任务一直占着 `inFlight`，后续回合末全部跳过。本批只记风险（不做超时与取消），真机联调留批次 8。
 1. 命令面拿不到会话 id：c-command 原先的 `RouteInput` 只有子命令路径、具名参数、原文与附件，命令面只能按「最近一次认到的会话 id」定位树；多会话进程里可能落到别的会话的树。现状：`RouteInput` 已补可选 `sessionId`（取自宿主命令调用的 agent），命令面优先用它，缺省时才退回兜底；回执仍写明本次定位到的会话 id，取不到时回明确错误而不是静默取默认树。
 1. 只读阶段连只读 shell 也不能用：`bash` / `c_run` 整体拦的代价已在决策 10 记为已知偏差，逐步放开（可配置的只读命令白名单）由后续条目承接，本批不做配置键。
@@ -386,3 +389,12 @@
 1. 停住 / 完成提示写保持位：终态不再登记 c-guide 一次性提示并 `dropNote()` 摘旧规则；`refreshChecklist` 增可选 `notice`，有活跃树时附在清单末尾，整树完成（无活跃树）时放在 `NO_TREE_CHECKLIST` 之前；非终态的进入节点 / 打回提示仍走 c-guide 并在门闸结算前登记。
 1. 停住出口统一：执行后端 `blocked` 补调 `cPush.pause()`（原先漏调，零收尾回合下会多推一次注入）。
 1. 实现位置：`c-flow/src/engine.ts`（`whenSettled`、终态分支、`dropNote` / `pausePush`）、`c-flow/src/checklist.ts`（`composeChecklist` / `refreshChecklist`）、`c-flow/src/index.ts`（门闸登记）；用例见 `c-flow/tests/coordination.test.ts`、`checklist.test.ts`、`engine.test.ts` 与 `entry-note.test.ts`。
+
+## 10. 后续变更追记（2026-12-14）
+
+1. **多树**：一个会话只留一棵活跃树，已完成的树留在 S 级、数量不限；根 id 首棵 `root`，之后按已有根最大序号加一取 `root2` / `root3`…（`src/ids.ts` 的 `nextRootId`）；`status` 回 `trees`（会话全部树：活跃树在前，其余按建树时间倒序），阶段记录与日志只回活跃树部分。原第 2.1 节「单根树」与第 7 节相关叙述保留作历史。
+2. **人工置态命令**：slash 命令由五个增至六个，新增 `flow set <node-id> <state>`（`pending` / `done` / `failed` / `blocked`；越过自动判据置 `done` 时回执注明未核验，追加 `source=manual` 的 `advance` 日志、不写阶段记录；置 `pending` 清重试计数，置 `failed` / `blocked` 同时暂停推进；不动当前节点游标）。
+3. **只读阶段 shell 白名单**：配置增 `readonlyShellAllow`（缺省 `[]` = 不启用白名单，只读阶段整体拦 `bash` / `c_run`）；非空时仅放行「简单只读命令」（不含重定向 / 管道 / 组合符等，去前导赋值后首词精确命中白名单），其余仍整体拦。
+4. **阶段记录与日志归档**：配置增 `stagesKeep` / `logsKeep`（缺省 0 = 不清理）；正数时每次提交后把最早超额条目搬 P 级分类 `c-flow-archive`（键带 `stage-` / `log-` 前缀）再删 S 级，任一步失败按「本次不清理」处理、不阻塞推进。
+5. **配置键共七项**：`maxRetries`、`commandTimeoutMs`、`pushMessage`、`subagentProvider`、`readonlyShellAllow`、`stagesKeep`、`logsKeep`；第 7.14 节「三个键」与第 5 节第 1、2 条「不做配置键 / 不设上限」保留作历史（口径以 `c-flow/README.md` 为准）。
+6. 相关实现：`src/config.ts`、`src/ids.ts`、`src/store.ts`、`src/gate.ts`、`src/commands.ts`；用例新增 `gate-readonly-shell.test.ts`（5 例）与 `archive.test.ts`（3 例），全包由 182 → 192 例（2026-12-17 证据命令后至 212，2026-12-18 门闸后至 219）。

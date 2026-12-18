@@ -1,6 +1,9 @@
 # c-guide 任务清单
 
-做法与步骤依据 `c-guide/PLAN.md`, 每项任务的「任务」列括号内标对应 PLAN 第 3 节的步骤。所有命令在工作树根 `/home/guochang/Projects/dsh-toolset/.worktree/new-gen` 执行, 判据一律是退出码或固定输出。完成状态在批次验收时回填, 「执行结论」列由实现者回填。
+> 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
+> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条；执行结论列数字为实现期实录。
+
+做法与步骤依据 `c-guide/PLAN.md`, 每项任务的「任务」列括号内标对应 PLAN 第 3 节的步骤。所有命令在仓库根 `/home/guochang/Projects/dsh-toolset` 执行, 判据一律是退出码或固定输出。完成状态在批次验收时回填, 「执行结论」列由实现者回填。
 
 前置环境与外部依赖:
 
@@ -25,7 +28,7 @@
 
 ## 批次验收命令
 
-批次 3 五包(c-channel / c-guide / c-constrain / c-push / c-run)同批验收在工作树根执行, 逐条要求退出码 0:
+批次 3 五包(c-channel / c-guide / c-constrain / c-push / c-run)同批验收在仓库根执行, 逐条要求退出码 0:
 
 1. `TEST_SCRIPT=check sh scripts/test-parallel.sh c-channel c-guide c-constrain c-push c-run`
 2. `TEST_SCRIPT=build sh scripts/test-parallel.sh c-channel c-guide c-constrain c-push c-run`
@@ -38,3 +41,8 @@
 6. `pnpm -C c-guide run build`, 退出码 0 且 `c-guide/dist/src/index.js` 存在。
 
 未通过项即停在该任务并重跑同一命令; 外部依赖未就绪的任务只记「未执行」, 不计通过。
+
+## 后续变更追记（2026-12-14）
+
+1. 投递回落与保持位兜底、订阅改传自身 `ctx` 见 `c-guide/PLAN.md` 第 9 节；表内执行结论数字为实现期实录（全包用例后续至 91）。
+2. 2026-12-18 复核：本包源码未随 rc.4 改动；Node 26 测试脚本问题见 `docs/BACKLOG.md` §1 第 1 条。
