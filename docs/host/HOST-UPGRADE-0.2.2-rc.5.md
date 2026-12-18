@@ -3,7 +3,9 @@
 > 职责: 记录 `dsh-v0.2.2-rc.3 → dsh-v0.2.2-rc.5` 的接口面增量与本仓影响判定
 > 不负责: 包清单全量 (见 `HOST-PACKAGES.md`)、ctx 接口逐条研读 (见 `DSH-CTX-API.md`)
 > 过期条件: 出现下一版宿主 (0.2.2-rc.5 以后、或 0.2.3 线 tag) 时由新对照文档接替; `HOST-PACKAGES.md` 与 §5「待补」在实装升级后刷新
-> 口径注记（2026-12-15）：本记录写于旧代 41 包时期（2026-11-19）；新代 21 包已于 2026-12-05 至 2026-12-12 按批次 0–8 建成，rc.5 仍为当前宿主基线。文中「本仓 41 包」「四 smoke」为当时口径；§0 本机状态与 §4 的待办已按实装结果更新。
+> 口径注记（2026-12-15）：本记录写于旧代 41 包时期（2026-11-19）；新代 21 包已于 2026-12-05 至 2026-12-12 按批次 0–8 建成，当时 rc.5 为宿主基线。文中「本仓 41 包」「四 smoke」为当时口径；§0 本机状态与 §4 的待办已按实装结果更新。
+> 历史注记（2026-12-18）：当前宿主基线为 `dsh 0.3.0-rc.4`，见 `HOST-UPGRADE-0.3.0-rc.4.md`；本文为当时升级记录，旧代包名、路径、模块计数与待办状态均为当时口径，结论不重写。
+> 后续状态（2026-12-18）：`dsh 0.3.0-rc.4` 已实装为当前基线，rc.5 不再现行；§5「待补」已随实装与 `HOST-PACKAGES.md` rc.4 全量重生成关闭。
 
 ## 0. 版本与来源
 
@@ -16,17 +18,17 @@
 
 ## 1. 增量总览 (按面)
 
-| 面 | 变更 | 影响本仓 |
-| --- | --- | --- |
-| 包 | **零增删** (383 = 383, 含 package.json 的目录全量对比一致) | 无 |
-| 事件 | 无新增词汇 | 无 |
-| 工具面 | 无新增 / 删除 / 改名 (rc.3 的 `wait_agent` / `office_*` / `user_terminal_*` 集在 rc.4 / rc.5 不变) | 无 |
-| 服务面 | `ctx.web` 选择语义变更: `WebSearchRequest` 新增可选 `llmProvider` 字段; 未配置 id 时按模型请求路由选 provider (DeepSeek 模型路由走 legacy Messages 搜索 `deepseek-official`, 其余走 `deepseek-search-api`) | 无 (本仓不消费 `ctx.web` 搜索路径) |
-| bundle 默认值 | base `web` 行删除 `searchProvider: deepseek-search-api` 固定配置 (改为运行时路由选择) | 无 (profile 未覆盖该配置) |
-| llm 适配器 | `llm-deepseek` 内容安全审查 `safetyCheck` 开关 (默认始终请求); refusal 终止先报计费 usage 再抛 `CONTENT_REFUSED` | 无 (refusal 前仍上报 usage, 与本仓 usage 口径兼容) |
-| web 搜索 | `web_search_result` snippet 优先取自带 `snippet`, 无则回落 citation excerpt; provider 描述文案更新 | 无 |
-| 客户端 / web | `ui-settings-web-search` 设置卡文案; `tool-cordis` api-catalog 生成物随 web 语义刷新 | 无 (TUI 走自有渲染层) |
-| liveshare | 实验包 (Electron Host tunnel 启动方式与 owner credential 时钟) | 无 (本仓不挂实验包) |
+| 面            | 变更                                                                                                                                                                                                       | 影响本仓                                           |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| 包            | **零增删** (383 = 383, 含 package.json 的目录全量对比一致)                                                                                                                                                 | 无                                                 |
+| 事件          | 无新增词汇                                                                                                                                                                                                 | 无                                                 |
+| 工具面        | 无新增 / 删除 / 改名 (rc.3 的 `wait_agent` / `office_*` / `user_terminal_*` 集在 rc.4 / rc.5 不变)                                                                                                         | 无                                                 |
+| 服务面        | `ctx.web` 选择语义变更: `WebSearchRequest` 新增可选 `llmProvider` 字段; 未配置 id 时按模型请求路由选 provider (DeepSeek 模型路由走 legacy Messages 搜索 `deepseek-official`, 其余走 `deepseek-search-api`) | 无 (本仓不消费 `ctx.web` 搜索路径)                 |
+| bundle 默认值 | base `web` 行删除 `searchProvider: deepseek-search-api` 固定配置 (改为运行时路由选择)                                                                                                                      | 无 (profile 未覆盖该配置)                          |
+| llm 适配器    | `llm-deepseek` 内容安全审查 `safetyCheck` 开关 (默认始终请求); refusal 终止先报计费 usage 再抛 `CONTENT_REFUSED`                                                                                           | 无 (refusal 前仍上报 usage, 与本仓 usage 口径兼容) |
+| web 搜索      | `web_search_result` snippet 优先取自带 `snippet`, 无则回落 citation excerpt; provider 描述文案更新                                                                                                         | 无                                                 |
+| 客户端 / web  | `ui-settings-web-search` 设置卡文案; `tool-cordis` api-catalog 生成物随 web 语义刷新                                                                                                                       | 无 (TUI 走自有渲染层)                              |
+| liveshare     | 实验包 (Electron Host tunnel 启动方式与 owner credential 时钟)                                                                                                                                             | 无 (本仓不挂实验包)                                |
 
 ## 2. 本仓影响判定
 
@@ -59,8 +61,9 @@
    - `dsh --profile fff --dump-config`: **875** 行、**152** 个 `- id:` 行——官方（`@deepseek-ai/*`）**110** 条（其中 `dsh-*` 109 + `cordis-plugin-timer` 1）、本仓（`@dsh-toolset/*`）**42** 条; 无条件 `disabled: true` **9** 条（tool-plugin-manager / hmr / session-title-llm / deepseek-account / fs-observation-policy / plan-mode / tool-executor-ptc / llm-deepseek-account / session-title-all-prompts-llm; 与 rc.3 相比多 `hmr` 一条——install.sh 生成的 hmr-root 区现为无条件 disabled）、条件式 `disabled: !!js` **8** 条 → 官方活跃项 **101** 条（rc.3 为 102）。
    - 组合树健康检查: 官方新老行与本仓 42 包全部在位; 唯一遗留告警为 fff / fff-test patch 里的 `ponytail` 陈旧条目（`patch: entry "ponytail" not found`, 用户按 plan 预留于 user profile 侧清理, 与本仓无关）。
 3. 类型面: 根与 tool-surface 锁文件已重生成到 rc.5 并物化, `pnpm run check` 全绿（**41 包**, 含 tool-surface 对 `dsh-tools@0.2.2-rc.5` 的类型核验）; 离线 `pnpm install` 均 up-to-date。
-4. `HOST-PACKAGES.md` 头部注记已加 rc.5 增量行；2026-12-15 复核已把版本口径更新到 rc.5（rc.4 / rc.5 包零增删，计数沿用 rc.3 实测；§1 / §2 行清单全量重排仍待 §6）。
+4. `HOST-PACKAGES.md` 头部注记已加 rc.5 增量行；2026-12-15 复核已把版本口径更新到 rc.5（rc.4 / rc.5 包零增删，计数沿用 rc.3 实测；§1 / §2 行清单全量重排仍待 §6；后续 2026-12-18 已随 rc.4 全量重生成）。
 5. 真机验收: 无代码面变更; 四 smoke 的 `REQUIRED_VERSION = 0.2.2-rc.5` 版本门禁已抬高（旧代 41 包时期的包，已随新代删除，不再有待跑项）。
+6. 后续（2026-12-18）：`HOST-PACKAGES.md` 已按 rc.4 全量重生成（388 包 / 127 服务）；本文所述行清单待办关闭。
 
 ## 6. 依据
 

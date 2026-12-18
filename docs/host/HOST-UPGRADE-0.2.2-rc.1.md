@@ -3,6 +3,7 @@
 > 职责: 记录 `dsh-v0.2.1-rc.5 → dsh-v0.2.2-rc.1` 的接口面增量与本仓影响判定
 > 不负责: 包清单 (见 `HOST-PACKAGES.md`)、ctx 接口逐条研读 (见 `DSH-CTX-API.md`)
 > 过期条件: 出现下一版宿主 (0.2.2-rc.2 及以后) 时由新对照文档接替
+> 历史注记（2026-12-18）：当前宿主基线为 `dsh 0.3.0-rc.4`，见 `HOST-UPGRADE-0.3.0-rc.4.md`；本文为当时升级记录，旧代包名、路径、模块计数与待办状态均为当时口径，结论不重写。
 
 ## 0. 版本与来源
 
@@ -17,19 +18,19 @@
 
 ## 1. 增量总览 (按面)
 
-| 面 | 变更 | 影响本仓 |
-| --- | --- | --- |
-| 工具面 | `dsh-tools` 重构为「共享定义 + 可插拔执行器」: 新增 `tool-executor-native` / `tool-executor-ptc`, 配置字段 `mode` / `maxParallelSubCalls` 删除, `ToolRuntime` 更名 `ToolsService` (别名保留), `register()` 新增可选 `when`; `tool-fs` 新增 `apply_patch` | 需核 (见 §2): 配置面零改动; 类型别名保留; 执行器由 `dsh-base` 提供 |
-| 事件面 | 新增 `fs/delete-intent` / `llm/models-updated` / `schedule/input-invalid` / `schedule/target-archived`; `agent/pre-step` 载荷加 `modelSelection`; `agent/request` 标弃用; `session/created` 语义收紧 | 无破坏; TUI 有弃用项 (见 §4) |
-| 服务面 | 新增 `agent.model` (`current` / `select`)、`ctx.fs.deleteFile`、`approvalState` 投影; 10 个新服务 (客户端 / 实验面); 投影注册改 `Service.init` 内 `await` | 无破坏; 投影读取方式有弃用项 (见 §5) |
-| 投影面 | `cachedSnapshot` 弃用; `snapshot()` 只算返回单元; `session.list` 摘要去 `contextBreakdown` / `contextPressure`; `SessionProjectionStateMap` 撤除 | 弃用项 (见 §5), 运行不中断 |
-| fs | `fs-observation-policy` 在 `dsh-base` 改 `disabled: true`; 新增 `apply_patch` 工具, 但 rc.1 的**所有出厂组合**都写 `applyPatch: false` | 行为变化 + 文档口径需改 (见 §6) |
-| agent / LLM | `Agent.model.select()` 成为模型与推理档的正规入口; `agent/request` 弃用且 `temperature` / `stop` 无替代; `LlmRequestPurposeMap` 改为合并声明 | 见 §4; 与暂停条目「回合预算调整」直接相关 |
-| 调度 | `schedule` 服务与模型工具大改 (target / rrule / 投递历史), `schedule_update` / `schedule_delete` 被 `schedule_edit` 取代 | 不影响 (本仓不挂 `tool-schedule`) |
-| 子代理 | `modelSelectionSettings` → `modelSelection`, 新增 `modelDiscovery`; `list-agents` 行移除, `list_agents` 并入 control 行; 新增 `/model-selection-settings` 路由授权 | 待核实 (见 §8) |
-| 会话 | 存储会话 append 需 `session/created` 完成播报; `user-questions` 新增 `kind: 'approval'` 意图 | 无破坏 (见 §9) |
-| 客户端 / web | 槽契约与实验包增删 (forge / liveshare / action-cards 等) | 无 (TUI 走自有渲染层) |
-| 工程 / 测试 | `node 24` 指南回填、`tool-testkit` 新包、`official-bundles` 拆包 | 无 (本仓不 import 这些入口) |
+| 面           | 变更                                                                                                                                                                                                                                                     | 影响本仓                                                           |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 工具面       | `dsh-tools` 重构为「共享定义 + 可插拔执行器」: 新增 `tool-executor-native` / `tool-executor-ptc`, 配置字段 `mode` / `maxParallelSubCalls` 删除, `ToolRuntime` 更名 `ToolsService` (别名保留), `register()` 新增可选 `when`; `tool-fs` 新增 `apply_patch` | 需核 (见 §2): 配置面零改动; 类型别名保留; 执行器由 `dsh-base` 提供 |
+| 事件面       | 新增 `fs/delete-intent` / `llm/models-updated` / `schedule/input-invalid` / `schedule/target-archived`; `agent/pre-step` 载荷加 `modelSelection`; `agent/request` 标弃用; `session/created` 语义收紧                                                     | 无破坏; TUI 有弃用项 (见 §4)                                       |
+| 服务面       | 新增 `agent.model` (`current` / `select`)、`ctx.fs.deleteFile`、`approvalState` 投影; 10 个新服务 (客户端 / 实验面); 投影注册改 `Service.init` 内 `await`                                                                                                | 无破坏; 投影读取方式有弃用项 (见 §5)                               |
+| 投影面       | `cachedSnapshot` 弃用; `snapshot()` 只算返回单元; `session.list` 摘要去 `contextBreakdown` / `contextPressure`; `SessionProjectionStateMap` 撤除                                                                                                         | 弃用项 (见 §5), 运行不中断                                         |
+| fs           | `fs-observation-policy` 在 `dsh-base` 改 `disabled: true`; 新增 `apply_patch` 工具, 但 rc.1 的**所有出厂组合**都写 `applyPatch: false`                                                                                                                   | 行为变化 + 文档口径需改 (见 §6)                                    |
+| agent / LLM  | `Agent.model.select()` 成为模型与推理档的正规入口; `agent/request` 弃用且 `temperature` / `stop` 无替代; `LlmRequestPurposeMap` 改为合并声明                                                                                                             | 见 §4; 与暂停条目「回合预算调整」直接相关                          |
+| 调度         | `schedule` 服务与模型工具大改 (target / rrule / 投递历史), `schedule_update` / `schedule_delete` 被 `schedule_edit` 取代                                                                                                                                 | 不影响 (本仓不挂 `tool-schedule`)                                  |
+| 子代理       | `modelSelectionSettings` → `modelSelection`, 新增 `modelDiscovery`; `list-agents` 行移除, `list_agents` 并入 control 行; 新增 `/model-selection-settings` 路由授权                                                                                       | 待核实 (见 §8)                                                     |
+| 会话         | 存储会话 append 需 `session/created` 完成播报; `user-questions` 新增 `kind: 'approval'` 意图                                                                                                                                                             | 无破坏 (见 §9)                                                     |
+| 客户端 / web | 槽契约与实验包增删 (forge / liveshare / action-cards 等)                                                                                                                                                                                                 | 无 (TUI 走自有渲染层)                                              |
+| 工程 / 测试  | `node 24` 指南回填、`tool-testkit` 新包、`official-bundles` 拆包                                                                                                                                                                                         | 无 (本仓不 import 这些入口)                                        |
 
 ## 2. 工具执行器拆分 (`@deepseek-ai/dsh-tools`)
 
@@ -103,22 +104,22 @@
 
 ## 11. 本仓影响清单 (按处理优先级)
 
-| # | 项 | 位置 | 性质 |
-| --- | --- | --- | --- |
-| 1 | `agent/request` 弃用 → 迁 `agent.model.select()` | `TUI/src/app/adapter/dsh.ts:234` 与 `dsh-session.ts` 的会话模型路径 | 弃用, rc.1 仍可用 |
-| 2 | 核实 `ctx.subagents.start` 显式路由是否受 `/model-selection-settings` 约束 | `command-template/src/subagent.ts:75`、`task-engine/src/subagent.ts:221` | 已核实: 仅模型侧工具受约束, 编程式 start 不受影响 |
-| 3 | `apply_patch` 写面未登记 (路径在补丁文本) | `security-guard/src/tool-registry.ts:12-22` | 潜在漏拦 (fff 未开该工具) |
-| 4 | 宿主工具面清单过期 (`schedule_*` 改名 / `list_agents` 并入 / 新执行器工具) | `security-guard/README.md:214-216` | 文档与扫描面 |
-| 5 | `sessionProjections.stateOf(session, key)` 弃用 (运行时警告) | `task-engine` / `context-report` / `rule-engine` | 弃用, 功能不变 |
-| 6 | `fs-observation-policy` 缺省关闭的口径 | `hash-edit` / `ast-tools` / `md-logic` README、`docs/ARCHITECTURE-REUSE.md` | 文档口径 |
-| 7 | `escalation-hint` 的 write / edit 类提示未含 `apply_patch` | `escalation-hint/src/index.ts:31-32` | 覆盖缺口 (fff 未开该工具) |
+| #   | 项                                                                         | 位置                                                                        | 性质                                              |
+| --- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------- |
+| 1   | `agent/request` 弃用 → 迁 `agent.model.select()`                           | `TUI/src/app/adapter/dsh.ts:234` 与 `dsh-session.ts` 的会话模型路径         | 弃用, rc.1 仍可用                                 |
+| 2   | 核实 `ctx.subagents.start` 显式路由是否受 `/model-selection-settings` 约束 | `command-template/src/subagent.ts:75`、`task-engine/src/subagent.ts:221`    | 已核实: 仅模型侧工具受约束, 编程式 start 不受影响 |
+| 3   | `apply_patch` 写面未登记 (路径在补丁文本)                                  | `security-guard/src/tool-registry.ts:12-22`                                 | 潜在漏拦 (fff 未开该工具)                         |
+| 4   | 宿主工具面清单过期 (`schedule_*` 改名 / `list_agents` 并入 / 新执行器工具) | `security-guard/README.md:214-216`                                          | 文档与扫描面                                      |
+| 5   | `sessionProjections.stateOf(session, key)` 弃用 (运行时警告)               | `task-engine` / `context-report` / `rule-engine`                            | 弃用, 功能不变                                    |
+| 6   | `fs-observation-policy` 缺省关闭的口径                                     | `hash-edit` / `ast-tools` / `md-logic` README、`docs/ARCHITECTURE-REUSE.md` | 文档口径                                          |
+| 7   | `escalation-hint` 的 write / edit 类提示未含 `apply_patch`                 | `escalation-hint/src/index.ts:31-32`                                        | 覆盖缺口 (fff 未开该工具)                         |
 
 无影响面 (已逐项核): `herdr-use` / `herdr-integration` / `coagent` / `session-channel` / `session-paths` / `memory-base` / `pin-note` / `flow-track` / `term-check` / `md-table-check` / `symbol-normalizer` / `clock-base` / `shell-parse` / `preference-analysis` / `output-compress` / `fs-digest` / `md-map` / `code-map` / `goal-contract` / `metric-loop` / `agent-group` / `background-daemon` / `script-interpreter` / `tool-consult` (`restrict` 只多一条保留名拒绝) / `behavior-correction` / `auto-approve` (判定表是配置驱动, 无硬编码工具名)。`rule-engine` 只落在 #5 的投影读法弃用, 事件载荷未变。
 
 ## 12. 升级后的取舍裁定 (2026-11-08 已裁)
 
 1. **「读后改前」守卫: 不恢复, 维持 `disabled: true`。** 官方是量过才关的 —— `.agents/notes/implemented/feature/2026-10-29-shipped-fs-mutation-defaults.md` 记明「Benchmark runs … with the tool enabled and with the policy disabled were compared against the baseline, and the shipped defaults were decided from those results」, 四个发行组合统一关闭。本机同时跑 herdr 多终端 / coagent 常驻会话 / workflow 并发子代理, 同一文件被另一会话改过即 `FS_STALE_VERSION`; 且官方 README 说明观察不持久, 会话恢复后必须重读。兜底已有 `security-guard` 敏感文件层 + 沙箱围栏 + git。要恢复仍是一行 patch (`- id: fs-observation-policy` + `disabled: false`), 不锁死。
-2. **`apply_patch`: 不启用, 维持 `applyPatch: false`。** 与既有 `hash_edit`(行级锚点 + stale 校验) 与 `write` 重叠; 官方 guidance 明说应用阶段「stop at the first failure, and are not rolled back」, 只有校验阶段是原子的; 写面覆盖面刚补 (2026-11-08), 但相对路径窄面仍在 (`security-guard/README.md` 已记), 现在启用等于把已知有窄面的写面带进日常; 启用还会给每次请求多加一段 schema 与 guidance, 与工具面收敛方向相反。将来若跨文件重构变多, 先补相对路径绝对化再启用。
+2. **`apply_patch`: 不启用, 维持 `applyPatch: false`。**（历史裁定失效：rc.4 起 `dsh-base` 删去 `applyPatch: false`，`apply_patch` 默认随 `edit` 开启；旧代 `security-guard` / `hash_edit` 已不存在，需按 D4 重裁，见 `HOST-UPGRADE-0.3.0-rc.4.md` §5.1） 与既有 `hash_edit`(行级锚点 + stale 校验) 与 `write` 重叠; 官方 guidance 明说应用阶段「stop at the first failure, and are not rolled back」, 只有校验阶段是原子的; 写面覆盖面刚补 (2026-11-08), 但相对路径窄面仍在 (`security-guard/README.md` 已记), 现在启用等于把已知有窄面的写面带进日常; 启用还会给每次请求多加一段 schema 与 guidance, 与工具面收敛方向相反。将来若跨文件重构变多, 先补相对路径绝对化再启用。
 3. 是否给 `ctx.subagents.start` 的显式路由记录授权 (见 §8); 已核实 rc.1 的授权只在模型侧工具层 (`assertAllowedModelSelection`), 编程式 start 不受约束, 故本仓暂无阻塞。
 4. 树外插件 `session-title-all-prompts-llm` 与 fff 的 patch 行 (无 `mode` / 无 `list-agents` 行) 已确认不冲突, 重装后 `--dump-config` 已复核执行器两行在位。
 

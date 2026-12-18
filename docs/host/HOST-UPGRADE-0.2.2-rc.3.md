@@ -3,6 +3,8 @@
 > 职责: 记录 `dsh-v0.2.2-rc.1 → dsh-v0.2.2-rc.3` 的接口面增量与本仓影响判定
 > 不负责: 包清单全量 (见 `HOST-PACKAGES.md`)、ctx 接口逐条研读 (见 `DSH-CTX-API.md`)
 > 过期条件: 出现下一版宿主 (0.2.2-rc.4 及以后、或 0.2.3 线 tag) 时由新对照文档接替; `HOST-PACKAGES.md` 与 §12「待补」在实装升级后刷新
+> 历史注记（2026-12-18）：当前宿主基线为 `dsh 0.3.0-rc.4`，见 `HOST-UPGRADE-0.3.0-rc.4.md`；本文为当时升级记录，旧代包名、路径、模块计数与待办状态均为当时口径，结论不重写。
+> 后续状态（2026-12-18）：§12「待补」已随 2026-11-16 实装与状态行回填关闭；`HOST-PACKAGES.md` 已按 rc.4 全量重生成；文中 `apply_patch`「不启用」裁定在 rc.4 失效（待 D4 重裁），Node 门槛已升至 `^24.22.3 || >=26.13.1`（见 `HOST-UPGRADE-0.3.0-rc.4.md`）。
 
 ## 0. 版本与来源
 
@@ -17,18 +19,18 @@
 
 ## 1. 增量总览 (按面)
 
-| 面 | 变更 | 影响本仓 |
-| --- | --- | --- |
-| 包 | +11 / −9, 372 → 374; Agent Teams 由 `experimental/*` 毕业为 `team/*`; `office-to-pdf` → `office-kit` + `tool-office`; 账号平台包去 `-platform` 后缀; Exa / Perplexity 搜索包移除 | 无 (本仓不 import 这些包) |
-| 事件 | +11 个, **无删除** (97 → 108) | 无 (本仓无监听) |
-| 工具面 | 新增 `wait_agent`、`office_convert` / `office_recalculate` / `office_render`、`user_terminal_list` / `user_terminal_read`; Agent Teams 工具 9 → 4 (只留任务板); **base 出厂关闭 `interrupt_agent`** | 文档口径过期 (见 §5 / §10) |
-| 工具管线 | 新增 `ToolContextUnavailableError` 与错误码文件 `src/error-codes.ts`; `ToolGuard` 可返回 `ToolGuardDenial { reason, info? }`; `PostToolDecision.block` 新增 `info`; 取消归为 `ABORTED` | 向后兼容, 零改动 |
-| 会话 | `Session.append` 增数组重载; `SurfaceManager.prepareBatch`; 存储会话写入门禁 (0.2.1-rc.2 起) | 无 (本仓不替换 `append`) |
-| 投影 | `stateOf(session, key)` 仍弃用未删除; 注册返回 `handle.stateOf(session)` | 既有弃用项不变 (见 §10 #5) |
-| 子代理 | 再删 `waitForChildren` / `listChildren` / `drainChildren` / `interruptByParent` / `list`; 新增 `rootOf` / `namesOf` / `resolveName` / `interruptByUser` / `waitForTreeWork`; 控制工具改按名寻址 | **既有退化** (见 §8 / §10 #1) |
-| bundle 默认值 | base 加 `agent-team` / `tool-agent-team` 两行; `tool-subagent-control` 加 `interrupt: false`; web 搜索默认改 `deepseek-search-api`; `deepseek-account` 行换包名 | 见 §7 |
-| 运行时要求 | Node ≥ 24.9 (`node-24` 指南, 0.2.1-rc.2 起) | 根 `engines` 声明过时 (见 §10 #8) |
-| 客户端 / web | 账号通知、上下文菜单、窗口 drag region、终端侧边栏等客户端面变更 | 无 (TUI 走自有渲染层) |
+| 面            | 变更                                                                                                                                                                                                | 影响本仓                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| 包            | +11 / −9, 372 → 374; Agent Teams 由 `experimental/*` 毕业为 `team/*`; `office-to-pdf` → `office-kit` + `tool-office`; 账号平台包去 `-platform` 后缀; Exa / Perplexity 搜索包移除                    | 无 (本仓不 import 这些包)         |
+| 事件          | +11 个, **无删除** (97 → 108)                                                                                                                                                                       | 无 (本仓无监听)                   |
+| 工具面        | 新增 `wait_agent`、`office_convert` / `office_recalculate` / `office_render`、`user_terminal_list` / `user_terminal_read`; Agent Teams 工具 9 → 4 (只留任务板); **base 出厂关闭 `interrupt_agent`** | 文档口径过期 (见 §5 / §10)        |
+| 工具管线      | 新增 `ToolContextUnavailableError` 与错误码文件 `src/error-codes.ts`; `ToolGuard` 可返回 `ToolGuardDenial { reason, info? }`; `PostToolDecision.block` 新增 `info`; 取消归为 `ABORTED`              | 向后兼容, 零改动                  |
+| 会话          | `Session.append` 增数组重载; `SurfaceManager.prepareBatch`; 存储会话写入门禁 (0.2.1-rc.2 起)                                                                                                        | 无 (本仓不替换 `append`)          |
+| 投影          | `stateOf(session, key)` 仍弃用未删除; 注册返回 `handle.stateOf(session)`                                                                                                                            | 既有弃用项不变 (见 §10 #5)        |
+| 子代理        | 再删 `waitForChildren` / `listChildren` / `drainChildren` / `interruptByParent` / `list`; 新增 `rootOf` / `namesOf` / `resolveName` / `interruptByUser` / `waitForTreeWork`; 控制工具改按名寻址     | **既有退化** (见 §8 / §10 #1)     |
+| bundle 默认值 | base 加 `agent-team` / `tool-agent-team` 两行; `tool-subagent-control` 加 `interrupt: false`; web 搜索默认改 `deepseek-search-api`; `deepseek-account` 行换包名                                     | 见 §7                             |
+| 运行时要求    | Node ≥ 24.9 (`node-24` 指南, 0.2.1-rc.2 起)                                                                                                                                                         | 根 `engines` 声明过时 (见 §10 #8) |
+| 客户端 / web  | 账号通知、上下文菜单、窗口 drag region、终端侧边栏等客户端面变更                                                                                                                                    | 无 (TUI 走自有渲染层)             |
 
 ## 2. 包增删
 
@@ -103,24 +105,24 @@ rc.1 → rc.3 的 `packages/bundle/base/cordis.patch.yml` 实际 diff 只有 4 �
 
 ## 9. 官方指南与代码不一致项
 
-| 项 | 指南 / 文档说法 | rc.3 代码 | 取谁 |
-| --- | --- | --- | --- |
-| `apply_patch` 出厂默认 | `docs/tool-catalog.md` 与 `fs-observation-policy-default-off` 指南称 base 与 Web standard 已启用 | base 与 standard 均 `applyPatch: false` | 代码 (不启用) |
-| 升级指南目录 | 无 `v0.2.2-rc.2` / `v0.2.2-rc.3` 目录 | 变更记录在 `v0.2.2-rc.1/` 下的回填指南里 | 代码 + 指南作线索 |
+| 项                     | 指南 / 文档说法                                                                                  | rc.3 代码                                | 取谁              |
+| ---------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------- | ----------------- |
+| `apply_patch` 出厂默认 | `docs/tool-catalog.md` 与 `fs-observation-policy-default-off` 指南称 base 与 Web standard 已启用 | base 与 standard 均 `applyPatch: false`  | 代码 (不启用)     |
+| 升级指南目录           | 无 `v0.2.2-rc.2` / `v0.2.2-rc.3` 目录                                                            | 变更记录在 `v0.2.2-rc.1/` 下的回填指南里 | 代码 + 指南作线索 |
 
 ## 10. 本仓影响清单 (按处理优先级)
 
-| # | 项 | 位置 | 性质 |
-| --- | --- | --- | --- |
-| 1 | `ctx.subagents.start(name, request)` 已不存在 (0.2.1-rc.2 起), 本仓仍按旧面调用 | `task-engine/src/host.ts:13`、`task-engine/src/subagent.ts:144,230`、`command-template/src/subagent.ts`、`TUI/src/app/adapter/dsh-panels.ts:645-652` | **既有退化**, 非本次引入; 已登记 BACKLOG「子代理委派改走 `startActivation()`」, 并按 2026-11-15 裁定成为**升级前置** (先修完再升级) |
-| 2 | `interrupt_agent` 出厂关闭 | `security-guard/README.md`、`docs/host/HOST-PACKAGES.md` | 文档口径过期; TUI `/agents` 打断走 `subagents.interrupt` 服务面, 不受影响 |
-| 3 | 新工具 `wait_agent` / `office_*` / `user_terminal_*` 未登记 | `security-guard/src/tool-registry.ts`、`escalation-hint/src/index.ts` | 覆盖缺口, 风险低 (`office_*` 只写自管暂存目录) |
-| 4 | `list_agents` 与子代理目录按名寻址 (目录条目在 `external` / `continuable` 变体上新增可选 `name`, `id` / `label` / `activity` 保留) | `TUI/src/app/adapter/dsh-panels.ts:238-260` | 待核真机行内容 (见 §12) |
-| 5 | 投影 `stateOf(session, key)` 弃用 | `task-engine` / `context-report` / `rule-engine` | 无变化, 延后迁移 |
-| 6 | `apply_patch` 文档与代码不一致 | 本文 §4 / §9 | 结论不变: 不启用; 三处写面清单已含它 |
-| 7 | 账号两包移除、`deepseek-account` 换包名、`account-ui/*` 事件新增 | `docs/BACKLOG.md` §6 挂起条目、`profiles/example/cordis.patch.yml:228-229` 注释 | 挂起条目的依据与恢复路径需复核; profile 只用行 id, **不需改** |
-| 8 | 宿主要求 Node ≥ 24.9 | 根 `package.json:26-28` (`>=22.19.0`) | 声明过时; 本机 v24.16.0 满足 |
-| 9 | 工具管线新增 `info` / `ABORTED` 归类 | `security-guard`、`tool-surface`、各 `post-execute` 消费者 | 向后兼容, 零改动; 可选增量: 拒绝回执带 `info.code` |
+| #   | 项                                                                                                                                 | 位置                                                                                                                                                 | 性质                                                                                                                                |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `ctx.subagents.start(name, request)` 已不存在 (0.2.1-rc.2 起), 本仓仍按旧面调用                                                    | `task-engine/src/host.ts:13`、`task-engine/src/subagent.ts:144,230`、`command-template/src/subagent.ts`、`TUI/src/app/adapter/dsh-panels.ts:645-652` | **既有退化**, 非本次引入; 已登记 BACKLOG「子代理委派改走 `startActivation()`」, 并按 2026-11-15 裁定成为**升级前置** (先修完再升级) |
+| 2   | `interrupt_agent` 出厂关闭                                                                                                         | `security-guard/README.md`、`docs/host/HOST-PACKAGES.md`                                                                                             | 文档口径过期; TUI `/agents` 打断走 `subagents.interrupt` 服务面, 不受影响                                                           |
+| 3   | 新工具 `wait_agent` / `office_*` / `user_terminal_*` 未登记                                                                        | `security-guard/src/tool-registry.ts`、`escalation-hint/src/index.ts`                                                                                | 覆盖缺口, 风险低 (`office_*` 只写自管暂存目录)                                                                                      |
+| 4   | `list_agents` 与子代理目录按名寻址 (目录条目在 `external` / `continuable` 变体上新增可选 `name`, `id` / `label` / `activity` 保留) | `TUI/src/app/adapter/dsh-panels.ts:238-260`                                                                                                          | 待核真机行内容 (见 §12)                                                                                                             |
+| 5   | 投影 `stateOf(session, key)` 弃用                                                                                                  | `task-engine` / `context-report` / `rule-engine`                                                                                                     | 无变化, 延后迁移                                                                                                                    |
+| 6   | `apply_patch` 文档与代码不一致                                                                                                     | 本文 §4 / §9                                                                                                                                         | 结论不变: 不启用; 三处写面清单已含它                                                                                                |
+| 7   | 账号两包移除、`deepseek-account` 换包名、`account-ui/*` 事件新增                                                                   | `docs/BACKLOG.md` §6 挂起条目、`profiles/example/cordis.patch.yml:228-229` 注释                                                                      | 挂起条目的依据与恢复路径需复核; profile 只用行 id, **不需改**                                                                       |
+| 8   | 宿主要求 Node ≥ 24.9                                                                                                               | 根 `package.json:26-28` (`>=22.19.0`)                                                                                                                | 声明过时; 本机 v24.16.0 满足                                                                                                        |
+| 9   | 工具管线新增 `info` / `ABORTED` 归类                                                                                               | `security-guard`、`tool-surface`、各 `post-execute` 消费者                                                                                           | 向后兼容, 零改动; 可选增量: 拒绝回执带 `info.code`                                                                                  |
 
 ## 11. 无影响面 (逐项已核)
 
@@ -140,7 +142,7 @@ rc.1 → rc.3 的 `packages/bundle/base/cordis.patch.yml` 实际 diff 只有 4 �
    - `dsh --profile fff --dump-config`：**883** 行、**152** 个顶层 `- id:` 行，其中官方（`@deepseek-ai/*`）**110** 条、本仓（`@dsh-toolset/*`）**42** 条 → 无条件 `disabled: true` **8** 条（tool-plugin-manager / session-title-llm / deepseek-account / fs-observation-policy / plan-mode / tool-executor-ptc / llm-deepseek-account / session-title-all-prompts-llm，全为官方行）、条件式 `disabled: !!js` 8 条 → 官方活跃项 **102** 条（rc.1 为 101）。
    - 首行 `patch: entry "ponytail" not found`（fff profile 的 `cordis.patch.yml` 仍带指向已移除 `ponytail` 的 patch 条目；install.sh 按设计保留已有 patch 文件未覆盖，属陈旧配置告警，不致命）。
 2. 类型面：根依赖与 `tool-surface` 已抬到 `0.2.2-rc.3` 并重生成锁文件，物化后 `pnpm run check` 通过（**41 包全绿**，含 tool-surface 对 `dsh-tools@0.2.2-rc.3` 的类型核验）。
-3. 真机验收（2026-11-16，升级后一次覆盖）：`/council` 与 `task-engine` 子代理路径（影响 #1）走 `startActivation(provider='spawn')`；`interrupt_agent` 出厂关闭后的工具面（影响 #2）；`/agents` 面板按名寻址（影响 #4）。**待补**：用户真机确认与本档状态行。
+3. 真机验收（2026-11-16，升级后一次覆盖）：`/council` 与 `task-engine` 子代理路径（影响 #1）走 `startActivation(provider='spawn')`；`interrupt_agent` 出厂关闭后的工具面（影响 #2）；`/agents` 面板按名寻址（影响 #4）。**待补**：用户真机确认与本档状态行。（已关闭：状态行已回填；旧代验收记录保留作历史。）
 4. `HOST-PACKAGES.md` 已刷新 rc.3 口径（2026-11-16）：头部/版本口径/§1 计数按 337/326 与本次 dump 更新，官方活跃 102；§2 行清单按 rc.3 安装树增补（见该文件「rc.3」注记）。
 
 ## 13. 依据

@@ -3,6 +3,7 @@
 > 职责：记录 `dsh-v0.2.1-rc.2 → dsh-v0.2.1-rc.3` 的接口面增量与本仓影响判定
 > 不负责：包清单（见 `HOST-PACKAGES.md`）、ctx 接口逐条研读（见 `DSH-CTX-API.md`）
 > 过期条件：出现下一版宿主（rc.4 / 0.2.2）时由新对照文档接替
+> 历史注记（2026-12-18）：当前宿主基线为 `dsh 0.3.0-rc.4`，见 `HOST-UPGRADE-0.3.0-rc.4.md`；本文为当时升级记录，旧代包名、路径、模块计数与待办状态均为当时口径，结论不重写。
 
 ## 0. 版本与来源
 
@@ -13,15 +14,15 @@
 
 ## 1. 增量总览（按面）
 
-| 面 | 变更 | 影响本仓 |
-| --- | --- | --- |
-| 进程内 ctx 服务 / 事件 / patch DSL / 启动契约 | 无（`packages/core` / `host` / `session` / `boot` / `interaction` / `compaction` 非 manifest 变更 0 个；新增 `ctx.provide` 全在 web 客户端与测试夹具） | 无 |
-| `bundle/base`（dsh-base）patch | 无（仅版本号） | 无 |
-| 官方插件配置 schema（我们挂载的行） | 无 | 无 |
-| LLM 路由 | `llm-deepseek` 改为跟随官方 `/models` 列表；`llm-deepseek-api-key` / `-account` 同步 | 仅行为面（模型集合由服务端决定） |
-| web 客户端 | 导航入口定制（新包 `@deepseek-ai/dsh-client-ui-entry-customization`，`web-app` patch 新增 `entry-customization` 行）、菜单图标、埋点 | 无（本仓不挂 web 栈） |
-| 生成物 | `tool-cordis` 的 `api-catalog.ts`、`cordis-client-runner` 的 `slot-catalog.ts` | 无 |
-| 工程配置 | `tsconfig*.json`、`vitest.config.ts`、`pnpm-lock.yaml`、`snapshots/web` | 无 |
+| 面                                            | 变更                                                                                                                                                   | 影响本仓                         |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
+| 进程内 ctx 服务 / 事件 / patch DSL / 启动契约 | 无（`packages/core` / `host` / `session` / `boot` / `interaction` / `compaction` 非 manifest 变更 0 个；新增 `ctx.provide` 全在 web 客户端与测试夹具） | 无                               |
+| `bundle/base`（dsh-base）patch                | 无（仅版本号）                                                                                                                                         | 无                               |
+| 官方插件配置 schema（我们挂载的行）           | 无                                                                                                                                                     | 无                               |
+| LLM 路由                                      | `llm-deepseek` 改为跟随官方 `/models` 列表；`llm-deepseek-api-key` / `-account` 同步                                                                   | 仅行为面（模型集合由服务端决定） |
+| web 客户端                                    | 导航入口定制（新包 `@deepseek-ai/dsh-client-ui-entry-customization`，`web-app` patch 新增 `entry-customization` 行）、菜单图标、埋点                   | 无（本仓不挂 web 栈）            |
+| 生成物                                        | `tool-cordis` 的 `api-catalog.ts`、`cordis-client-runner` 的 `slot-catalog.ts`                                                                         | 无                               |
+| 工程配置                                      | `tsconfig*.json`、`vitest.config.ts`、`pnpm-lock.yaml`、`snapshots/web`                                                                                | 无                               |
 
 包目录数：342 → 343（唯一新增是 web 专用的 `dsh-client-ui-entry-customization`）。
 
@@ -56,6 +57,8 @@
 - 本机 `dsh` 仍为 rc.2：升级宿主（全局安装 + 重装 profile）后需复测安装树包计数与 fff 活跃
   挂载行数，并重生成 `HOST-PACKAGES.md` 的计数部分。
 - 本仓代码无需适配（接口面无变更）。
+
+> 后续状态（2026-12-18）：本节待办已关闭——rc.3 随后已实装并复测，`HOST-PACKAGES.md` 已在 rc.4 全量重生成；旧代包名与计数不再现行。
 
 ## 5. 依据
 
