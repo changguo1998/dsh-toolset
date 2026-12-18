@@ -8,7 +8,7 @@
 
 - 适用于**任何**改动：不论范围大小、不论种类（文档、代码、配置、目录结构）；其中**改动量少、逻辑简单直接**的小改动走快速流程（见 `docs/WORKFLOW-FAST.md`），其余走本文的标准流程。
 - 执行者可以是人，也可以是 agent；多 agent 可并行，每个**任务**由一份追踪文档承载。
-- 本仓 21 个包 = `TUI` 与 20 个插件；跨包改动归**项目级**（清单以 `AGENTS.md`「结构与约定」为单一来源）。
+- 本仓 21 个包 = `TUI` 与 20 个插件；跨包改动归**项目级**（清单以 `AGENTS.md`「文档与结构约定」为单一来源）。
 
 ## 2. 分层与目录
 
@@ -18,7 +18,7 @@
 | DESIGN.md       | 无（架构分布在模块 DESIGN 与 `docs/host/`）         | `<模块>/docs/DESIGN.md`         | 架构设计                 |
 | BACKLOG.md      | `docs/BACKLOG.md`（跨包条目）                       | `<模块>/docs/BACKLOG.md`        | 可执行条目               |
 | STATUS.md       | 无（新代状态表待重建；旧代快照在 `docs/archived/`） | `<模块>/docs/STATUS.md`（按需） | 对照文档：记录已实现内容 |
-| implementation/ | `docs/implementation/`                              | `<模块>/docs/implementation/`   | 进行中的追踪文档         |
+| implementation/ | `docs/implementation/`（按需创建）                  | `<模块>/docs/implementation/`   | 进行中的追踪文档         |
 | archived/       | `docs/archived/`                                    | `<模块>/docs/archived/`         | 已关闭的追踪文档         |
 
 其他约定：
@@ -107,6 +107,6 @@
 
 - **极小改动**（错别字、措辞）：走快速流程（见 `docs/WORKFLOW-FAST.md`，免条目与追踪文档）；若 agent 判定不适用，再走标准流程。
 - **一个任务接多个条目**：文件头列出全部条目，接取与完成时对每个条目各写一次状态。
-- **跨模块改动**：条目放项目级 `docs/BACKLOG.md`，追踪文档放 `docs/implementation/`。
+- **跨模块改动**：条目放项目级 `docs/BACKLOG.md`，追踪文档放 `docs/implementation/`（开工时按需创建，关闭后移入 `docs/archived/`）。
 - **冻结基线需要重冻**（如 TUI 的 `focus-frame` 逐行基线、`content-mapping` 双轨）：先取得用户**明确许可**（「允许审查 diff 后重冻」），再在追踪文档**逐场景记明**场景与原因；**不得静默重冻**，也不得为省事直接删断言。
 - **宿主升级**：条目放项目级；升级记录进追踪文档；宿主面知识文档（`docs/host/`）在关闭后回写。

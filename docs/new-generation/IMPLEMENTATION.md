@@ -1,6 +1,6 @@
 # 实现方案(新代)
 
-> 落地状态（2026-12-15 注记）: 本文件是规划期方案存档; 批次 0–8 已于 2026-12-05 至 2026-12-12 完成（登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`）。文中「工作树隔离」「主分支保持原样」「本分支不预写」等为规划期约定; 现状以各包代码、`README.md` 与 `docs/` 为准。已知未做项（`preference-analysis` 功能暂缓、组 5 规则包与 `output-compress` 不承接等）见第 8 节风险与 `docs/BACKLOG.md` 挂起项。
+> 落地状态（2026-12-18 注记）: 本文件是规划期方案存档; 批次 0–8 已于 2026-12-05 至 2026-12-12 完成（登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`）。文中「工作树隔离」「主分支保持原样」「本分支不预写」等为规划期约定; 现状以各包代码、`README.md` 与 `docs/` 为准。已知未做项（`preference-analysis` 功能暂缓、组 5 规则包与 `output-compress` 不承接等）见第 8 节风险与 `docs/BACKLOG.md` 挂起项; 规划期计数与部分口径已被后续实现更新（TUI 本地命令 40 条、c-tool 接管后请求头工具面 39 个、TUI 接管唯一标题 provider；批次 7 当时的两项未达已在批次 8 / 2026-12-12 修复）。
 
 ## 目的
 
@@ -31,7 +31,7 @@
 5. 清单与构建序: 21 包名平铺根目录, 目录名与规划一致(界面用 `TUI`); `default_pkgs` 与 `canonical_pkgs` 按第 3 节层序同序; 包目录随批次出现; 构建序不再写死包名, 批次 0 把 `test-parallel.sh` 与 `install.sh` 里 `code-map` / `md-map` 的旧特例删掉, 改为读各包 `package.json` 的 `@dsh-toolset/*` 依赖做拓扑排序: 无依赖的包并行, 有依赖的包等前置 `dist` 完成; 批次 0 在 `scripts/` 下加一个拓扑排序小脚本, 两个入口共用, 不各自复制逻辑; 登记类引用只用本地结构类型, 不 import 对方包, 不产生构建边; 清单顺序同时是服务激活序。
 6. 服务挂载: 一律挂 `ctx.cXxx`(如 `ctx.cSync`), 方法名与 5.0 的接口清单对齐; 不额外造别名。装配顺序由 cordis 的 `inject` 决定, 清单顺序只保证底层先可用。
 7. 登记类依赖: 命令与工具在装配期交给 c-command / c-tool, 按 `inject` 等对方服务就绪, 不改依赖方向; 同批互引的包先按 `PLAN.md` 冻结接口, 唯一例外是 c-tool 对 c-memory 用调用期 `ctx.get` 读, 理由见 5.4。
-8. 模型面: 14 个工具在装配期一次注册完成, 清单与所属包见第 6 节。
+8. 模型面: 14 个仓内工具在装配期一次注册完成, 清单与所属包见第 6 节（rc.4 接管后请求头工具面共 39 个：21 初始完整 + 18 短说明/占位，见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md`）。
 9. 计划、任务与包文档: 每批开工时, 先在包目录写 `<包名>/PLAN.md` 与 `<包名>/TASKS.md`(要求见 4.1 与 4.3), 再写代码; 本分支不预写这两份文件; 包内 `README.md` 面向使用者; 出现跨组件协议 / 状态机 / 时序契约的包另写 `DESIGN.md`(口径沿用现状 `docs/PACKAGES.md` 的轻重包判定); 根 `docs/PACKAGES.md`、`README.md`、`README.zh.md`、`AGENTS.md` 的包数、清单、`DESIGN.md` 轻重包清单与命令面在批次 0 一并改到 21; `STATUS.md` 由用户择时更新。
 10. 环境前置: 开发机备好 Redis、tree-sitter 预编译包与 herdr; 批次 1 的跨进程判据要求 Redis 可用, 缺环境只跑单测与降级路径, 不算批次通过; 临时 profile 用独立名字, 不写在用 profile。
 11. 校验: 每批只跑该批包的 check / build / test; 批次 0 只跑 `sh -n scripts/*.sh`、旧包名检索、`install.sh --help` 冒烟与 `check:docs`, 不跑根 `check` / `build` / `test`; 根 `test-install.sh` 的全量 21 包目录断言留到批次 8; 文档改动跑 `check:docs`; `files` 里的 `dist` 需先 build 才存在, `check:docs` 放在 build 之后跑。
@@ -510,7 +510,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 7. `task`: 无参数; 只读任务树与推进状态。
 8. `goal` / `loop`: 只读视图; `goal` 显示当前节点目标, `loop` 显示当前节点循环状态; 参数同 `task`, 不做循环开关。
 9. `preference`: `list`; `accept <id>`; `delete <id>`; 本分支暂缓, 不注册。
-10. TUI 本地命令 36 条, 清单见 5.21; 批次 7 的 `TASKS.md` 固化逐条行为; `main` 中未列入 `PACKAGES.md` 的别名(如 `clean`)删除, 其余转发宿主注册表的命令不列。
+10. TUI 本地命令规划期 36 条、落地后 40 条（含 6 个旧代别名）, 清单见 5.21 与 `TUI/README.md`; 批次 7 的 `TASKS.md` 固化逐条行为; `main` 中未列入 `PACKAGES.md` 的别名(如 `clean`)删除, 其余转发宿主注册表的命令不列。
 
 #### 5.0.4 宿主包装
 
@@ -931,15 +931,15 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 模型: `c_log` 读日志原文(来源 shell / notice; shell 读会话目录 `shell.log` 与 `.1` 轮转副本, notice 读宿主会话事件里的 notice 原文; 参数 `source` / `limit` / `since`; 经 `cTool.register` 登记, 取代旧代 `tui_local_log` / `notice_history`, 2026-12-12 落地)
   - 库: 无
   - 宿主包装: 无
-  - slash 命令(本地处理, 不注册宿主): 已落地 36 条 —— `help` / `quit` / `theme` / `clear` / `collapse` / `verbose` / `model` / `provider` / `effort` / `policy` / `permission` / `session` / `new` / `continue` / `stats` / `rename` / `task` / `guard` / `agents` / `memory` / `files` / `jobs` / `skills` / `tools` / `search` / `copy` / `init` / `symbol-unify` / `detect-char-width` / `cleanquit` / `restart`, 另含别名 `cls` / `exit` / `thinking` / `usage` / `context`(路由与主体命令相同); 原清单里的 `clearscreen` / `fork` / `settings` / `config` / `workflows` / `loop` / `group` / `contract` / `council` 本代未接(数据面或宿主能力缺失, 见落地要点第 7 条与 `docs/BACKLOG.md`)
+  - slash 命令(本地处理, 不注册宿主): 落地后 40 条（含 6 个旧代别名：`cls` / `exit` / `thinking` / `usage` / `context` / `clean`）—— `help` / `quit` / `settings` / `config` / `theme` / `clear` / `collapse` / `verbose` / `model` / `provider` / `effort` / `policy` / `permission` / `session` / `new` / `continue` / `stats` / `rename` / `task` / `guard` / `agents` / `memory` / `files` / `jobs` / `skills` / `tools` / `search` / `copy` / `init` / `symbol-unify` / `fork` / `detect-char-width` / `cleanquit` / `restart` 及上述别名; 清单与现状见 `TUI/README.md`
 - 落地要点:
   1. 位置与命名: 目录 `TUI`, 包名 `@dsh-toolset/tui`; 不声明 `bin`(决策 3b), 用户经 `dsh --profile <p>` 起界面, 自有参数经 `ctx.get("cmdlineArgs")` 解析。
   2. 自研渲染层: 不依赖第三方运行时, 单一渲染路径, 按布局装配后输出。
   3. 事件接入: 直接订阅宿主事件, 本代实际接入 `session/event` 内的 `turn/begin`、`turn/end`、`step/start`、`step/end`、`tool/call`、`tool/result`、`assistant/message`、`user/message`、`session/title`、`goal/change`、`goal/activation-changed`、`todo/write`、`sandbox/mode`、`approval/policy`、`model/selection`、`agent-preset/selected`、`compaction/start`、`compaction/end`, 另有 `agent/assistant-stream`、`agent/status`、`approval/request`、`user-questions/request`; `session/event` 带 `seq` 守卫。审批面板以观察者身份向 `cBoundary` 注册在 `approval` 时机并只缓存历史上下文(`adapter/host-approval.ts:83`), 面板数据另从 `approval/request` 取; 单活跃会话。
   4. cache 段: 取 `assistant/message` 的 `usage`, 口径 `ctx = input + cacheRead`、`cache% = cacheRead / (input + cacheRead)`, 分母 0 给 `n/a`; 窗口上限取 `llm.resolveModelInfo` 并按 `provider/model` 缓存。原定的「请求前上下文快照估算」未采用。
-  5. 标题: 未注册宿主标题 provider, 改用宿主 `sessionTitle.rename(live Session, title)` 写路径与 `session/title` 事件链路刷新, 官方 `session-title-all-prompts-llm` 保持启用; `/rename` 是唯一入口。
+  5. 标题: TUI 接管唯一标题 provider（`tui-title-cutoff`；bundle 停挂 base `session-title-llm`）, 用宿主 `sessionTitle.rename(live Session, title)` 写路径与 `session/title` 事件链路刷新, `/rename` 为手动覆盖入口（规划期原口径为不注册标题 provider, 后已变更）。
   6. 用量统计: `/stats` 双口径(最近一次调用与本会话累计), 取自 `usage` 事件求和, 上下文 = `input + cacheRead`; 原定的「折叠会话日志产出 token 分桶」未采用。
-  7. 命令面: 36 条界面命令本地处理; 自 2026-12-12 起不再登记进 `cCommand`(按旧代口径只读宿主命令目录, 供 `/help` 与补全第二来源); 命令目录按 `cCommand.completions()` 与宿主 `commands.list(undefined)` 两来源合并(2026-12-10 补: 宿主原生命令 `/compact` / `/feedback` / `/goal` 不经 `cCommand`, 未并时两处都看不到); 其余 slash 行交宿主命令表, 宿主侧未命中即 fail-close 提示未知命令, 不再把该行当用户消息发给模型。未接的 9 条见「接口」小节。
+  7. 命令面: 落地后 40 条界面命令本地处理（含 6 个旧代别名）; 自 2026-12-12 起不再登记进 `cCommand`(按旧代口径只读宿主命令目录, 供 `/help` 与补全第二来源); 命令目录按 `cCommand.completions()` 与宿主 `commands.list(undefined)` 两来源合并(2026-12-10 补: 宿主原生命令 `/compact` / `/feedback` / `/goal` 不经 `cCommand`, 未并时两处都看不到); 其余 slash 行交宿主命令表, 宿主侧未命中即 fail-close 提示未知命令, 不再把该行当用户消息发给模型。
   8. 状态恢复: 模型按「宿主日志 `model/selection` → `Agent.model.current()` 兜底」恢复; 显示开关(主题、状态列显隐、下半区、符号统一)落 `<会话目录>/tui-state.json`, 400ms 合并写, 切换会话与 `dispose` 前 flush。
   9. 只读回读: `c_log` 已实现(见「接口」小节模型一行)——shell 读会话目录 `shell.log` 与 `.1` 轮转副本, notice 走宿主读取链(live `sessions.get` → `readSession` → `readSurface`)抽 `source.form='notice'` 消息, 不直读 zstd 日志; `$` 模式仍把命令与输出写 `shell.log`(1 MiB 轮转 `.1`), notice 给路径与行区间。
   10. 服务数据面只读: 已接 `cFlow`(任务树与阶段)、`cBoundary` / `cConstrain` / `cGuide`(守卫面板与观察者)、`cMemory`(记忆面板)、`cSync`(会话别名)、`cCommand`(命令登记与补全)、宿主 `jobs`、`subagents`、`llm`、`agentDefaultModel`、`approval`、`permissionPresets`、`sessionQuery`、`sessions`、`sessionTitle`、`fileReferences`; 仅登记 cBoundary 观察者与命令, 其余只读。
@@ -947,7 +947,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   12. 交付分段: 7a 输入 / 流式渲染 / 工具区 / 审批面板 / 状态行(提交 `48992096`); 7b 命令 / 面板 / 主题(提交 `0cf63ed3`); 7c cache 段 / 标题 / 用量统计加会话恢复、历史重放与 `$` 模式(提交 `1df2dccb`)。
 - 依赖: 宿主 `agents` / `commands` / `cmdlineArgs` / `llm` / `agentDefaultModel` / `approval` / `permissionPresets` / `sessionQuery` / `sessions` / `sessionTitle` / `user-questions` / `fileReferences` / `jobs` / `subagents` / `guard` 事件与服务; 本仓 `cCommand`(命令登记与补全)、`cFlow`(任务树)、`cBoundary` / `cConstrain` / `cGuide`(守卫与观察者)、`cMemory`(记忆面板)、`cSync`(会话别名)。
 - 参考: `main` 分支旧代 `TUI`(渲染层、布局、命令表、面板); 排版、渲染、组件与状态层从 `main` 复制, 适配层与控制器重写。
-- 完成判据: 7a 在临时 profile 完成最小交互(输入、流式渲染、工具区、审批面板、状态行); 7b 命令与面板可用; 7c cache 段、标题与用量统计可用; 重启后恢复会话。本代验收结论: 四条机械判据(check / build / test 1294 例 / check:docs 0 错 0 警)全过; 临时 profile `profiles/new-gen-batch7/` 的 PTY 冒烟证明首帧可用(标题栏、会话区、回合区、状态行、输入区、提示行齐备, 状态行每秒刷新)。同时发现两项未达: 一是 20 个插件包在真实宿主里装配不全(缺 `inject` 声明, `c-tool` 抛错、五个包 pending、`c-command` 登记冲突), 二是 `c_log` 工具与本地旁路日志未实现; 两项都已登记 `docs/BACKLOG.md`, 不阻塞本批 TUI 判据。
+- 完成判据: 7a 在临时 profile 完成最小交互(输入、流式渲染、工具区、审批面板、状态行); 7b 命令与面板可用; 7c cache 段、标题与用量统计可用; 重启后恢复会话。本代验收结论: 四条机械判据(check / build / test 1294 例 / check:docs 0 错 0 警)全过; 临时 profile `profiles/new-gen-batch7/` 的 PTY 冒烟证明首帧可用(标题栏、会话区、回合区、状态行、输入区、提示行齐备, 状态行每秒刷新)。同时发现两项未达: 一是 20 个插件包在真实宿主里装配不全(缺 `inject` 声明, `c-tool` 抛错、五个包 pending、`c-command` 登记冲突), 二是 `c_log` 工具与本地旁路日志未实现; 两项都已登记 `docs/BACKLOG.md`, 不阻塞本批 TUI 判据（以上为批次 7 当时结论；两项未达后续已在批次 8 与 2026-12-12 修复，见完成索引）。
 
 ## 6. 横切约定
 

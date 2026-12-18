@@ -13,7 +13,7 @@
 ## 2. 方向
 
 > 依据一律用**文档路径**引用（`docs/BACKLOG.md` 的 `#n` 随整理重编，不作跨引用）；已完成项的完成记录见各层 `docs/archived/`。
-> 旧代（41 包）的方向进度快照已归档：`docs/archived/2026-12-05-roadmap-old-gen-progress.md`。下列判据是**新代目标**，落地情况随批次在 `docs/BACKLOG.md` 记录，不在本节写进度。
+> 旧代（41 包）的方向进度快照已归档：`docs/archived/2026-12-05-roadmap-old-gen-progress.md`。下列判据是**新代目标**，批次落地情况登记在 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`；未完成项见 `docs/BACKLOG.md` §1（本节不写进度）。
 
 ### A. 工作流能力成为一等公民
 
@@ -24,19 +24,19 @@
 ### B. 会话之间可协作
 
 - **目标**：多个 dsh 会话能互发消息、被作为成员编组、同步状态，并在界面里可读。
-- **判据**：跨会话共享资源与别名可登记与寻址（c-sync）；消息可收发（c-channel）；成员可建组、发指令并结算（c-group）；常驻会话可拉起与退出（c-spawn）；界面能显示在线会话与别名（TUI 的 `lived-sessions`）。
+- **判据**：跨会话共享资源与别名可登记与寻址（c-sync，含 `lived-sessions` 命令）；消息可收发（c-channel）；成员可建组、发指令并结算（c-group）；常驻会话可拉起与退出（c-spawn）；界面能显示在线会话与别名（TUI 标题栏别名、`/agents` 面板与状态列）。
 - **依据**：`docs/new-generation/IMPLEMENTATION.md` §5.1 / §5.7 / §5.10 / §5.18。
 
 ### C. 会话资产自动沉淀
 
 - **目标**：会话过程中值得留下的内容进入分层记忆，并被后续会话与流程复用。
-- **判据**：全局 / 项目 / 会话 / 上下文四级记忆可读写（c-memory）；工具全文的按需揭示与上下文保持走同一套保持位（c-tool + c-memory）；上下文与用量可分桶查看（TUI 的 `stats` / `usage` / `context`）。
+- **判据**：全局 / 项目 / 会话 / 上下文四级记忆可读写（c-memory）；工具全文的按需揭示与上下文保持走同一套保持位（c-tool + c-memory）；上下文与用量可按两种口径查看（TUI 的 `/stats`：最近一次调用 + 本会话累计；`/usage`、`/context` 为别名）。
 - **依据**：`docs/new-generation/IMPLEMENTATION.md` §5.2 / §5.4 / §5.21。
 
 ### D. 宿主演进与文档资产
 
 - **目标**：宿主演进（新版本、新契约）能被稳定跟进；调研结论沉淀为可复用文档；宿主能力按需接成插件。
-- **判据**：升级后有复核机制与记录（`docs/host/`）；规划文档分工明确（方向在本文、需求与接口在 `docs/new-generation/`、进度在 BACKLOG）；宿主能力接入有明确取舍（写进对应包 `DESIGN.md` / `README.md`）。
+- **判据**：升级后有复核机制与记录（`docs/host/`）；规划文档分工明确（方向在本文、需求与接口在 `docs/new-generation/`、未完成项在 `docs/BACKLOG.md`、已完成登记在完成索引）；宿主能力接入有明确取舍（写进对应包 `DESIGN.md` / `README.md`）。
 - **依据**：`docs/host/HOST-UPGRADE-*.md`、`docs/PACKAGES.md`、`docs/new-generation/IMPLEMENTATION.md` 第 3 节。
 
 ### E. 界面与输出规范

@@ -1,12 +1,14 @@
 # 包规划(新代)
 
+> 落地状态（2026-12-18 注记）: 本文件是规划期需求存档; 批次 0–8 已于 2026-12-05 至 2026-12-12 完成（登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`）。现状以各包代码、`README.md`、`DESIGN.md` 与 `docs/` 为准; 文中规划期计数与部分口径已被后续实现更新（如 TUI 本地命令为 40 条、c-tool 接管后请求头工具面为 39 个、TUI 接管唯一标题 provider）。
+
 ## 目的
 
 以包为单位汇总新代设计: 每个包一节, 按功能边界、技术方案、接口工具三组写明; 本文件是新代规划的唯一现行来源; 参数、回执与失败语义在 DESIGN 阶段定稿。
 
 > - 范围: 只写新代设计, 现状包与迁移判定留在归档的旧文档。
 > - 前提: 假设所需新服务面(如 cParse 统一解析底座)均已就绪, 不以建成与否调整方案。
-> - 顺序: L1 底座甲 6 → L2 底座乙 3 → L3 组合与执行 5 → L4 流程 1 → L5 固定模式 2 → L6 工具面 2 → L7 业务级 2, 共 21 个包(c-memory / c-tool 的服务面与模型面同节); 模型面工具共 14 个。
+> - 顺序: L1 底座甲 6 → L2 底座乙 3 → L3 组合与执行 5 → L4 流程 1 → L5 固定模式 2 → L6 工具面 2 → L7 业务级 2, 共 21 个包(c-memory / c-tool 的服务面与模型面同节); 仓内登记模型面工具 14 个（rc.4 接管后请求头工具面共 39 个: 21 初始完整 + 18 短说明/占位）。
 > - 命名: 包名 `c-` + 短名(如 `c-sync`); 服务面 `<服务>.<方法>`, 服务名 `c` + camelCase(如 `cSync.register`), 调用形态对齐宿主 `ctx.<服务>.<方法>`(如 `ctx.sessions.create`); 模型面工具 `c_<对象>_<动作>`(如 `c_file_structure`); 单工具形态不带动作后缀(如 `c_group` / `c_channel` / `c_run` / `c_memory` / `c_log`); `coagent` 例外, 不带 `c_` 前缀(常驻会话管理)。
 > - 分组: 功能边界 = 做什么 / 不做什么 / 和宿主的关系; 技术方案 = 后端、存续、定时、组合、分工等按包取用; 接口工具 = 服务 / 模型 / 库 / 宿主包装 / slash 命令, 缺项写「无」; 宿主包装只收沿用宿主工具名、同位置顶替的条目(只调参数或预处理后交回宿主), 禁用宿主功能并由本包另取名承担记为取代, 不记宿主包装。
 > - 取向: 服务面按「一次调用一个独立目的」划分, 倾向分开不合并, 接口划分与形态不考虑模型交互(「单工具 + 参数切换」与「多工具」的形态取舍只属模型面); 工具小而专, 「小」按动作或输入输出方向切分, 语言与格式一般由工具内部按扩展名与内容自动识别（`c_run` 例外：`language` 由调用方显式指定，见第 19 节）, 语言支持渐进扩充(通用骨架先覆盖 ts / js / py / md / json / yaml / shell)。
@@ -469,13 +471,13 @@
 
 - 功能边界
   - 做什么: 终端界面, 作为 Web / 命令行之外的第三种交互方式 — 状态显示(含 cache 命中段)、会话与回合内容的渲染、标题与用量统计、输入与提示、面板交互、命令入口、主题与显示开关、会话状态恢复。
-  - 不做什么: 不复制服务面能力(状态、记忆、消息均消费底层); 服务数据面只读, 仅登记 cBoundary 观察者与命令, 其余不进服务写路径; 不改宿主标题 provider 配置; 单活跃会话, 不做多会话并行; 不对外提供服务面。
+  - 不做什么: 不复制服务面能力(状态、记忆、消息均消费底层); 服务数据面只读, 仅登记 cBoundary 观察者、命令与标题 provider（bundle 另插 `tool-ask-user`）, 其余不进服务写路径; 单活跃会话, 不做多会话并行; 不对外提供服务面。
   - 和宿主的关系: 复用宿主会话、agent 驱动与审批链, 宿主没有终端界面与渲染层, 这块要自建。
 - 技术方案
   - 形态: 自研渲染层, 不依赖第三方运行时; 单一渲染路径, 按布局装配后输出。
   - 事件接入: 直接订阅宿主会话 / 回合 / 工具 / 审批 / `agent/pre-step` 事件, 落成界面内容; 审批面板以观察者身份向 cBoundary 注册, 只缓存其会话历史上下文, 面板仍由审批应答者触发。
   - cache 段: 取 `assistant/message` 的 `usage`, 上下文 = `input + cacheRead`、命中率 = `cacheRead / (input + cacheRead)`, 分母 0 给 `n/a`; 窗口上限取 `llm.resolveModelInfo` 并按 `provider/model` 缓存。
-  - 标题: 不改宿主标题 provider 配置, 用 `sessionTitle.rename(live Session, title)` 写路径与 `session/title` 事件链路刷新, `/rename` 为唯一入口。
+  - 标题: 由 TUI 接管唯一标题 provider（`tui-title-cutoff`，bundle 停挂 base `session-title-llm`），用 `sessionTitle.rename(live Session, title)` 写路径与 `session/title` 事件链路刷新, `/rename` 为手动覆盖入口。
   - 用量统计: `/stats` 双口径(最近一次调用与本会话累计), 取自 `usage` 事件求和, 上下文 = `input + cacheRead`。
   - 命令面: 界面自身的命令本地处理(不再登记进 `cCommand`, 只读其补全投影), 其余转发宿主命令注册表; 宿主侧未命中即 fail-close, 不把 slash 行当用户消息发给模型。
   - 状态恢复: 模型按「宿主日志 `model/selection` → `Agent.model.current()` 兜底」恢复; 显示开关落会话目录 `tui-state.json`(400ms 合并写)。
@@ -485,7 +487,7 @@
   - 模型: `c_log` 日志回读(按来源取原文: `shell` = 会话目录 `shell.log` 与 `.1` 轮转副本, `notice` = 宿主会话事件里的 notice 原文; 参数 `source` 必填 / `limit` / `since`; 经 `cTool.register` 登记)
   - 库: 无
   - 宿主包装: 无
-  - slash 命令(本地处理, 不注册宿主): 已落地 36 条(含 `cls` / `exit` / `thinking` / `usage` / `context` 五个别名)
+  - slash 命令(本地处理, 不注册宿主): 规划期 36 条；落地后 40 条（含 6 个旧代别名，清单见 `TUI/README.md`）
     - `help` / `quit` / `clear` / `stats` / `rename`: 帮助、退出、清缓冲、用量、会话标题
     - `theme` / `collapse` / `verbose`: 主题与显示开关
     - `model` / `provider` / `effort` / `policy` / `permission`: 模型与权限

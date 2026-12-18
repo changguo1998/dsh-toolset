@@ -26,7 +26,7 @@ scripts/install.sh --help          # 全部选项
 
 profile 侧脚本写下的都是**副本**（`package.json` / `cordis.patch.yml` / `pnpm-workspace.yaml`）；插件本身按上面的协议指向仓库或留快照。想让插件彻底不依赖仓库路径，用 `dsh plugin --profile <p> add <包名或 tarball>` 换成发布式安装。
 
-手工复制（等价于脚本的 profile 步骤）：
+手工复制示例（`profiles/example/` 是最小子集模板：只含 5 个本仓包——`tui` / `c-path` / `c-memory` / `c-constrain` / `c-flow`；完整 21 包清单由 `scripts/install.sh` 生成）：
 
 ```sh
 # 1) 复制示例到宿主 profile 目录（目录名 = `dsh --profile <名字>` 的名字）
@@ -35,7 +35,7 @@ cp -r profiles/example ~/.dsh/profiles/myprofile
 # 2) 把 package.json 里的依赖占位路径改成本仓库真实路径
 #    "link:/path/to/dsh-toolset/TUI" → "link:$PWD/TUI"（实时开发）
 #    或 "file:$PWD/TUI"（稳定快照；装完后再整包复制一份断开 pnpm 建的硬链接）。
-#    注意 pnpm v11 不跟踪 file: 目录的内容变化：改源码后要重装才生效
+#    注意 pnpm 对 file: 目录依赖不跟踪内容变化（已实测，见 docs/DEVELOPMENT.md）：改源码后要重装才生效
 #    （删掉 node_modules/.modules.yaml 再 pnpm install，scripts/install.sh 已代劳）。
 
 # 3) 装依赖：全部指向本仓库包时可跳过（link:）或不联网（file:）；含第三方包时必须装
@@ -51,5 +51,5 @@ dsh --profile myprofile
 - 只放配置骨架，**不含凭据、令牌、私有端点或真实模型名**：模型 provider 名、访问凭据与端点由 profile patch 中的对应插件条目管理（如 `llm-pi-ai`），本目录**不包含它们**，个人模型配置一律以 `PROVIDER` / `MODEL` 占位、复制后替换；示例里的依赖路径一律用 `/path/to/...` 占位（`link:` / `file:` 两种写法见「用法」），需自行替换。
 - 用户层 patch 的 `config` 是**整键替换**（`dsh-app-boot` 的 `composeEntries` → `cordis-plugin-include` 的 `applyEntryPatches` 按顶层键赋值）：覆盖带默认表的条目（如 `compaction-basic` / `llm-pi-ai`）时，未重述的字段回落到插件 schema 默认值，故示例只重述要改的字段。
 - 行**缺 `config`** 时宿主按该包 `Config` schema 校验 `undefined`：只含带默认值 / 可选字段的包照常激活，但**含 `.required()` 字段**的包会激活失败并打 `N entry did not activate`（如 `message-feedback.maxNoteBytes`）——`--dump-config` **查不出来**（它不实例化插件），须真机启动看 stderr。新增 `- insert:` 官方行前先核对目标包 schema 的 `.required()` 字段。
-- 示例的条目 id 取自当前基线：宿主 `dsh-base` 的 `compaction-basic` / `hmr` / `session-title-llm` / `agent-default-model` / `llm-pi-ai` / `agent-team` / `plan-mode` / `tool-goal` / `tool-todo`（后两条停挂），本仓新代的 `tui` / `c-path` / `c-memory` / `c-flow` / `c-constrain`；宿主升级后若 id 变化，`dsh --profile <p> --dump-config` 与启动日志里的 patch 告警是最快的核对手段。`hmr` 生成区由 `install.sh` 按 profile 分化：主 profile 默认**配置热重载**（`root: []`，只监听 profile 配置、不监听仓库，省 inotify）；伴随 profile（link: 开发形态）才写启用仓库监视版——`base` 指仓库绝对路径、`root: ['.']` 相对 base，忽略 `**/*.md` / `**/docs/**`（hmr 的 baseDir 默认是 profile 目录，只写 root 会监听错位置）。
+- 示例的条目 id 取自当前基线 rc.4：宿主 `dsh-base` 的 `compaction-basic` / `hmr` / `session-title-llm` / `agent-default-model` / `llm-pi-ai` / `agent-team` / `plan-mode` / `tool-goal` / `tool-todo`（后两条停挂）等，以及本仓 `tui` / `c-path` / `c-memory` / `c-flow` / `c-constrain` / `c-spawn` 与 `subagent` / `tool-subagent` / `deepseek-account` / `llm-deepseek-account` 等覆盖行、多组 `- insert:` 行；`rc.4` 待核对项（`message-feedback` 冷会话、`workspace-changes.timeoutMs`、`subagent-model-selection-settings` 注释、`apply_patch` D4、`profiles/new-gen-batch7` 的 `task-engine` 陈旧行）见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §3.2 与 §5.3。宿主升级后若 id 变化，`dsh --profile <p> --dump-config` 与启动日志里的 patch 告警是最快的核对手段。`hmr` 生成区由 `install.sh` 按 profile 分化：主 profile 默认**配置热重载**（`root: []`，只监听 profile 配置、不监听仓库，省 inotify）；伴随 profile（link: 开发形态）才写启用仓库监视版——`base` 指仓库绝对路径、`root: ['.']` 相对 base，忽略 `**/*.md` / `**/docs/**`（hmr 的 baseDir 默认是 profile 目录，只写 root 会监听错位置）。
 - 示例不含 profile 根的 `cordis.yml`：它是宿主在**每次启动时重写**的空条目桩（只作 loader 的 anchor，手改无效），配置一律写在 `cordis.patch.yml`。同理 `node_modules/`、`.dsh-module-fallback/` 与 `$DSH_HOME/profiles/node_modules` 也由宿主每次启动自行维护。

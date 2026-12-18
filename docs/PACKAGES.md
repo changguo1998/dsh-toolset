@@ -41,4 +41,4 @@
 
 ## DESIGN.md 口径
 
-有独立架构与机制沉淀的包必须有 `DESIGN.md`（跨组件协议 / 状态机 / 时序契约这类内容），**轻量包只留 `README.md`（`BACKLOG.md` 按需）**。新代现行：`c-sync` / `c-memory` / `c-boundary` / `c-tool` / `c-flow` / `c-file` / `c-group` / `TUI` 已备 `DESIGN.md`；其余 13 个包为轻量包，机制变厚时再补。各包在开工批次写 `PLAN.md` 与 `TASKS.md`，批次完成后按需沉淀 `DESIGN.md`。
+有独立架构与机制沉淀的包必须有 `DESIGN.md`（跨组件协议 / 状态机 / 时序契约这类内容），**轻量包不留 `DESIGN.md`（只留 `README.md`，`BACKLOG.md` 按需）**。新代现行：`c-sync` / `c-memory` / `c-boundary` / `c-tool` / `c-flow` / `c-file` / `c-group` 与 `TUI` 已备 `DESIGN.md`；其余 13 个插件包为轻量包，机制变厚时再补。`PLAN.md` / `TASKS.md` 是批次实现期的计划与任务记录（19 个 `c-*` 包均有，`TUI` 与 `preference-analysis` 未生成；现状以 README / DESIGN 与源码为准）；批次完成后按需沉淀 `DESIGN.md`。

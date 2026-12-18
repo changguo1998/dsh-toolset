@@ -4,9 +4,9 @@
 
 ## 为什么不是进程内形态
 
-`e2e` 原设想经 `@deepseek-ai/dsh/profile-boot` 的 `runProfile()` 在进程内装配真宿主，而宿主 `0.2.2-rc.5` 的安装目录里没有这个包（只有 `dsh-app-boot`）。2026-12-13 用户裁定走**子进程形态**（等价于把人工验收的 `scripts/run-new-gen.sh` 固化成断言），不等待 `profile-boot`。
+`e2e` 原设想经 `@deepseek-ai/dsh/profile-boot` 的 `runProfile()` 在进程内装配真宿主，而当时宿主 `0.2.2-rc.5` 的安装树没有独立 `dsh-profile-boot` 包（只有 `dsh-app-boot`）。2026-12-13 用户裁定走**子进程形态**（等价于把人工验收的 `scripts/run-new-gen.sh` 固化成断言），不等待 `profile-boot`。后续 rc.4 提供 `@deepseek-ai/dsh/profile-boot` 子路径（`c-path/tests/host-parity.test.ts` 已在用），但 e2e 维持子进程形态。
 
-## 现状（2026-12-11）
+## 现状（2026-12-11 实测，rc.5 时期；2026-12-18 升 rc.4 后未重跑）
 
 | 编号 | 用例                                            | 状态                       |
 | ---- | ----------------------------------------------- | -------------------------- |
@@ -23,7 +23,7 @@
 
 ```sh
 TOLLGATE_API_KEY=<任意非空> pnpm run test:e2e              # 两条稳定用例，约 2 分钟
-TOLLGATE_API_KEY=<任意非空> E2E_TOOLS=1 pnpm run test:e2e  # 追加工具与审批用例，约 7 分钟
+TOLLGATE_API_KEY=<任意非空> E2E_TOOLS=1 pnpm run test:e2e  # 追加工具与审批用例，约 5 分钟（含一次 profile 安装与四次真宿主起停）
 ```
 
 每次运行把去 ANSI 的屏幕文本落到 `tmp/e2e/<用例名>.log`（原始 ANSI 流另存 `.ansi.log`），失败复盘直接看现场。
@@ -32,7 +32,7 @@ TOLLGATE_API_KEY=<任意非空> E2E_TOOLS=1 pnpm run test:e2e  # 追加工具与
 
 1. `dsh` 在 PATH 上（宿主 `0.3.0-rc.4`）；`script`（util-linux）提供 PTY。
 2. 本地模型网关：`http://127.0.0.1:8787/v1`（`tg` provider，`apiKeyEnv: TOLLGATE_API_KEY`，值任意非空即可）。
-3. 宿主 `0.2.2` 起 provider 的模型必须显式声明（catalog 不描述私有路由），故覆盖层写了 `models: [ds41f]` 与 `reasoningEfforts`；缺这段时请求以 `INVALID_CONFIG`（`provider "tg" resolves no models`）失败，而回合末态只是 `✗`，很容易误判成模型没调工具。
+3. 宿主 `0.2.2` 起（当前 `0.3.0-rc.4` 同）provider 的模型必须显式声明（catalog 不描述私有路由），故覆盖层写了 `models: [ds41f]` 与 `reasoningEfforts`；缺这段时请求以 `INVALID_CONFIG`（`provider "tg" resolves no models`）失败，而回合末态只是 `✗`，很容易误判成模型没调工具。
 4. `redis-server`（c-sync / c-channel）与 `herdr`（c-spawn）——当前四条用例不需要。
 5. 代理变量由夹具清空（`ALL_PROXY` 等）并设 `NO_PROXY=127.0.0.1`：宿主把 SOCKS 型 `all_proxy` 判为不支持，请求会发不出去。
 6. 夹具落 `tmp/e2e/`（临时 `DSH_HOME`、pnpm store、模型覆盖层、屏幕转存），已在 `.gitignore`；首次运行装依赖约 1 分钟，之后复用。

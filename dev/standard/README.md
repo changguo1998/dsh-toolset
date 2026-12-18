@@ -18,7 +18,7 @@ node dev/standard/index.mjs --rule term.interface   # 只看一条规则, 有命
 | 规则 id                            | 严重度 | 查什么                                                                             | 范围                      |
 | ---------------------------------- | ------ | ---------------------------------------------------------------------------------- | ------------------------- |
 | `symbol.variant`                   | 错误   | 20 条变体映射（`✔` → `✓` 等）                                                      | Markdown 正文、`.ts` 注释 |
-| `symbol.emoji`                     | 错误   | 40 个白名单符号之外的 emoji                                                        | 同上                      |
+| `symbol.emoji`                     | 错误   | 39 个白名单符号之外的 emoji                                                        | 同上                      |
 | `term.replace`                     | 错误   | `docs/GLOSSARY.md`「禁止术语」表的条件型以外旧称                                   | 现行 Markdown             |
 | `term.interface`                   | 错误   | 界面旧称（`活动区` / `历史区` / `状态栏` 等），与 `term.replace` 同表同规则        | 同上                      |
 | `count.packages` / `count.plugins` | 错误   | 「本仓 N 个包」「N 个包（TUI 与 M 个插件）」的数量断言                             | 同上                      |
@@ -37,10 +37,10 @@ node dev/standard/index.mjs --rule term.interface   # 只看一条规则, 有命
 - `docs/host/` 只查符号, 不查术语、数量与链接（`AGENTS.md` 定该目录不参与变更流程）。
 - 术语与数量整文件豁免当前为空（旧代 `docs/STATUS.md` 与 `docs/ARCHITECTURE-REUSE.md` 已移入 `docs/archived/`，由归档规则豁免；重建状态表时在 `rules.mjs` 的 `EXEMPT_FILES` 加回）。
 - 行内代码、围栏代码块、链接地址、HTML 注释与 front matter 里的字符不参与检查。
-- 讨论字符本身的句子（含 `U+`、`码点`、`字符`)不按符号规范判；符号表源码（`TUI/src/app/layout/markdown.ts`、`TUI/scripts/gen-width-table.mts`）与各包 `tests/` 整文件豁免。
+- 讨论字符本身的句子（含 `U+`、`码点`、`字符`)不按符号规范判；符号表源码（`TUI/src/app/layout/markdown.ts`）与各包 `tests/` 整文件豁免。
 - 带「原名」「旧称」「历史对照」的行允许引用旧称。
 - 「模块」「工具集」「收口」属条件型术语，检查器不自动判定（`AGENTS.md` 与 `docs/GLOSSARY.md` 有条件说明）。
 
 ## 存量与严重度
 
-警告档只余 `link.anchor`. `.ts` 注释的简写路径与失效路径已于 2026-11-04 清零（实测 587 + 60, 规则已改为错误档); 界面旧称已于 2026-11-03 清零. `pnpm run check` 侧即可当门禁用.
+警告档只余 `link.anchor`. `.ts` 注释的简写路径与失效路径已于 2026-11-04 清零（实测 587 + 60, 规则已改为错误档); 界面旧称已于 2026-11-03 清零. 文档改动后用 `pnpm run check:docs`（或 `check:docs:strict`）作门禁.
