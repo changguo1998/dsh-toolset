@@ -465,10 +465,13 @@ return 0`;
 
 /** 跨进程实现：每次操作直读 / 直写 Redis 键空间（键名全由 `keys.ts` 生成）。 */
 export class RedisStore implements SyncStore {
-  constructor(
-    private readonly client: RedisClient,
-    private readonly keys: SyncKeys,
-  ) {}
+  private readonly client: RedisClient;
+  private readonly keys: SyncKeys;
+
+  constructor(client: RedisClient, keys: SyncKeys) {
+    this.client = client;
+    this.keys = keys;
+  }
 
   #decodeRecord(raw: string): RegistrationRecord | undefined {
     try {

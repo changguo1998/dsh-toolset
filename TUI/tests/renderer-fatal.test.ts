@@ -62,15 +62,11 @@ for (const item of CASES) {
       "utf8",
     );
     try {
-      const r = spawnSync(
-        process.execPath,
-        ["--experimental-transform-types", probe],
-        {
-          cwd: process.cwd(),
-          encoding: "utf8",
-          timeout: 20_000,
-        },
-      );
+      const r = spawnSync(process.execPath, [probe], {
+        cwd: process.cwd(),
+        encoding: "utf8",
+        timeout: 20_000,
+      });
       assert.equal(r.error, undefined, `子进程应正常结束：${r.error?.message}`);
       assert.equal(r.status, 1, `子进程应以退出码 1 结束（实际 ${r.status}）`);
       assert.match(

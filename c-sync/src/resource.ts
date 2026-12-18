@@ -91,7 +91,11 @@ function sleep(ms: number): Promise<void> {
 export class ResourceManager {
   #seq = 0;
   #handles = new Map<string, SyncHandle>();
-  constructor(private readonly deps: ResourceDeps) {}
+  private readonly deps: ResourceDeps;
+
+  constructor(deps: ResourceDeps) {
+    this.deps = deps;
+  }
 
   /** 登记共享资源, 回句柄。 */
   async register(registration: SyncRegistration): Promise<SyncHandle> {

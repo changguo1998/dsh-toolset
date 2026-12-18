@@ -7,6 +7,8 @@
 import { displayWidth } from "../../src/app/layout.ts";
 
 export class ScreenEmu {
+  public cols: number;
+  public rows: number;
   /** 屏幕单元格（按显示列索引；宽字符第二格为 ""） */
   private cells: string[][];
   private row = 0;
@@ -14,14 +16,14 @@ export class ScreenEmu {
   private pendingWrap = false;
   /** 触底滚屏次数（`scroll: true` 时统计；能发现「帧比终端高」把整屏顶掉一行） */
   scrollCount = 0;
+  /** `scroll: true` = 按真实 VT 语义处理触底换行/自动换行（整屏上滚一格）。
+   *  缺省 false 保留旧行为（底行钳位），既有断言不受影响。 */
+  private opts: { scroll?: boolean };
 
-  constructor(
-    public cols: number,
-    public rows: number,
-    /** `scroll: true` = 按真实 VT 语义处理触底换行/自动换行（整屏上滚一格）。
-     *  缺省 false 保留旧行为（底行钳位），既有断言不受影响。 */
-    private opts: { scroll?: boolean } = {},
-  ) {
+  constructor(cols: number, rows: number, opts: { scroll?: boolean } = {}) {
+    this.cols = cols;
+    this.rows = rows;
+    this.opts = opts;
     this.cells = Array.from({ length: rows }, () =>
       Array.from({ length: cols }, () => " "),
     );

@@ -118,11 +118,15 @@ function createHandler(
 
 /** 服务面实现：目录、补全投影与宿主接入。 */
 export class CCommandService implements CCommand {
-  constructor(
-    readonly catalog: Catalog,
-    private readonly ctx: unknown,
-    private readonly diagnostics: Diagnostics,
-  ) {}
+  readonly catalog: Catalog;
+  private readonly ctx: unknown;
+  private readonly diagnostics: Diagnostics;
+
+  constructor(catalog: Catalog, ctx: unknown, diagnostics: Diagnostics) {
+    this.catalog = catalog;
+    this.ctx = ctx;
+    this.diagnostics = diagnostics;
+  }
 
   register(spec: CommandSpec, options?: RegisterOptions): () => void {
     const normalized = normalizeCommandSpec(spec);

@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "check": "tsc -p tsconfig.json --noEmit",
-    "test": "node --experimental-transform-types --test 'tests/*.test.ts'"
+    "test": "node --test 'tests/*.test.ts'"
   },
   "dependencies": {
     "@dsh-toolset/c-cascade": "link:../c-cascade",

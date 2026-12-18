@@ -45,7 +45,7 @@ export function spawnWorker(
 ): WorkerHandle {
   const child = spawn(
     process.execPath,
-    ["--experimental-transform-types", "--no-warnings", WORKER_PATH, scenario],
+    ["--no-warnings", WORKER_PATH, scenario],
     {
       stdio: ["pipe", "pipe", "pipe"],
       env: {

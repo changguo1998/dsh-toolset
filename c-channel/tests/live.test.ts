@@ -95,19 +95,15 @@ async function startPeerChild(sessionId: string): Promise<{
 }> {
   const here = dirname(fileURLToPath(import.meta.url));
   const entry = resolve(here, "helpers/peer.ts");
-  const child = spawn(
-    process.execPath,
-    ["--experimental-transform-types", entry],
-    {
-      env: {
-        ...process.env,
-        CCHANNEL_REDIS_URL: REDIS_URL,
-        CCHANNEL_KEY_PREFIX: KEY_PREFIX,
-        CCHANNEL_SESSION_ID: sessionId,
-      },
-      stdio: ["pipe", "pipe", "pipe"],
+  const child = spawn(process.execPath, [entry], {
+    env: {
+      ...process.env,
+      CCHANNEL_REDIS_URL: REDIS_URL,
+      CCHANNEL_KEY_PREFIX: KEY_PREFIX,
+      CCHANNEL_SESSION_ID: sessionId,
     },
-  );
+    stdio: ["pipe", "pipe", "pipe"],
+  });
   const pending = new Map<
     string,
     Array<(payload: Record<string, unknown>) => void>

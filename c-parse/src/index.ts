@@ -368,7 +368,11 @@ function normalizeTree(
 }
 
 class CParseService implements CParse {
-  constructor(readonly cacheLimit?: number) {}
+  readonly cacheLimit: number | undefined;
+
+  constructor(cacheLimit?: number) {
+    this.cacheLimit = cacheLimit;
+  }
 
   async detectLanguage(
     input: ParseInput,

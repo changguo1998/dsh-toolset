@@ -98,6 +98,7 @@ function messageTextOf(message: unknown): string {
 
 /** 假 agent：记下每次 `followup` 的消息对象（`texts` 由消息内容派生），可指定抛错。 */
 export class FakeAgent {
+  readonly id: string;
   /** 交给 `followup` 的原始消息对象（按调用序）。 */
   readonly messages: unknown[] = [];
   /** 非 `undefined` 时 `followup` 抛这个错。 */
@@ -109,7 +110,9 @@ export class FakeAgent {
   /** `whenIdle` 被调用次数（断言等待顺序用）。 */
   whenIdleCalls = 0;
 
-  constructor(readonly id: string) {}
+  constructor(id: string) {
+    this.id = id;
+  }
 
   /** 收到的正文（从结构型消息的 text 块拼出），旧断言按正文比较。 */
   get texts(): string[] {
@@ -135,7 +138,11 @@ export class FakeAgent {
 
 /** 假宿主 agents 面：`get` 与 `list` 两种反查路径都提供。 */
 export class FakeAgents {
-  constructor(readonly entries: readonly FakeAgent[]) {}
+  readonly entries: readonly FakeAgent[];
+
+  constructor(entries: readonly FakeAgent[]) {
+    this.entries = entries;
+  }
 
   get(id: string): FakeAgent | undefined {
     return this.entries.find((entry) => entry.id === id);

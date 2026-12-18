@@ -5,7 +5,7 @@
  *   也就是先序 DFS 的第一个未完成叶子; 子节点全 `done` 的父节点排在其后序位置, 因此上一
  *   阶段验完才轮到它自己验收。`failed` / `blocked` 的节点照旧算当前任务（停点, 不跳过）。
  *
- * 单独运行: `pnpm -C c-flow exec node --experimental-transform-types --test c-flow/tests/current-task.test.ts`
+ * 单独运行: `node --test c-flow/tests/current-task.test.ts`
  */
 
 import assert from "node:assert/strict";

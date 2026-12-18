@@ -17,4 +17,4 @@ if [ "$found" = 0 ]; then
     exit 0
 fi
 
-node --experimental-transform-types --test --test-force-exit --test-concurrency=4 e2e/*.test.ts
+node --test --test-force-exit --test-concurrency=4 e2e/*.test.ts

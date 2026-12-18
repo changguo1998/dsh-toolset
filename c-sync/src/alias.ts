@@ -27,7 +27,11 @@ export interface AliasDeps {
 /** 会话上报与别名映射的实现。 */
 export class AliasManager {
   #reported = new Set<string>();
-  constructor(private readonly deps: AliasDeps) {}
+  private readonly deps: AliasDeps;
+
+  constructor(deps: AliasDeps) {
+    this.deps = deps;
+  }
 
   /**
    * 会话上报：已有别名就复用, 否则分配新别名并写双向映射与在线登记。

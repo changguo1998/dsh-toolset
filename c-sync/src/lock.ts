@@ -45,7 +45,11 @@ function makeToken(): string {
 
 /** 跨进程互斥的实现。 */
 export class LockManager {
-  constructor(private readonly deps: LockDeps) {}
+  private readonly deps: LockDeps;
+
+  constructor(deps: LockDeps) {
+    this.deps = deps;
+  }
 
   /** 取锁：拿到租约返回, 等不到回超时, Redis 不可用回明确失败。 */
   async exclusive(

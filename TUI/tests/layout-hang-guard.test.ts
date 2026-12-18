@@ -72,15 +72,11 @@ test("生成语料 × 窄宽：排版不死循环、单帧成本有上界（子�
   const probe = join(dir, "probe.mts");
   writeFileSync(probe, probeSource(process.cwd()), "utf8");
   try {
-    const r = spawnSync(
-      process.execPath,
-      ["--experimental-transform-types", probe],
-      {
-        cwd: process.cwd(),
-        encoding: "utf8",
-        timeout: 60_000, // 兜底：同步死循环会卡到超时被杀
-      },
-    );
+    const r = spawnSync(process.execPath, [probe], {
+      cwd: process.cwd(),
+      encoding: "utf8",
+      timeout: 60_000, // 兜底：同步死循环会卡到超时被杀
+    });
     if (r.error !== undefined) {
       const last =
         (r.stderr ?? "").trim().split("\n").filter(Boolean).pop() ?? "(无)";
