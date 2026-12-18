@@ -1,6 +1,6 @@
 # TUI 设计（新代）
 
-> 职责：TUI 包的分层、单向数据流、各层契约与已知边界（新代重写后重写本文件；旧代设计见 `tmp/old-tui/TUI/docs/DESIGN.md`，只作历史对照）
+> 职责：TUI 包的分层、单向数据流、各层契约与已知边界（新代重写后重写本文件；旧代设计未随仓库保留）
 > 不负责：使用说明与命令表（见 `TUI/README.md`）、渲染与折行的逐条算法（见 `TUI/docs/SPEC.md`）
 > 过期条件：分层或数据流改动时随代码维护
 
@@ -52,7 +52,7 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 - 本地命令与宿主同名时保留宿主命令（`c-command` 侧告警 `host-name-conflict`）。
 - 补全候选来自命令目录：`cCommand.completions()` 投影（本仓插件登记）与宿主 `commands.list(undefined)` 全局视图（宿主原生命令 `/compact` / `/feedback` / `/goal`，不经 `cCommand`）按序合并，同名只留先到者；本地界面命令在两侧都优先；`@` 文件提及走宿主 `fileReferences`（60ms 去抖 + 在途取消），服务缺失即整特性关闭。
 - 配置命令：`/settings` 只读 `settings.describe()`（secret 脱敏）；`/config` 解析 `/config [list|show <id>|set <id> <key>=<value>|unset <id> <key>]`，经 `configEditor.edit` 写 profile patch，写入前按 `CONFIG_KEY_TYPES` 校验已知键（宿主无运行时 schema 的键由 TUI 侧兜底），失败 / 无服务只提示。
-- `/fork` 走宿主 `sessions.fork` 并以中文映射错误码；`/clean` 与 `/cleanquit` 等价，仅打开退出确认面板；`/symbol-unify` 保留开关 / 标题图标 / 快照，当前仓未承接 `symbol-normalizer` 时开启会提示输出原文透传。
+- `/fork` 走宿主 `sessions.fork` 并以中文映射错误码（宿主 0.3.0-rc.4 已移除 `sessions.fork`，当前暂不可用、待适配）；`/clean` 与 `/cleanquit` 等价，仅打开退出确认面板；`/symbol-unify` 保留开关 / 标题图标 / 快照，当前仓未承接 `symbol-normalizer` 时开启会提示输出原文透传。
 
 ### 4.1 模型面工具 `c_log`
 
@@ -86,4 +86,5 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 4. `c_log` 的两个来源按需读取：shell 依赖会话目录已落盘（会话尚未持久化时回明确失败），notice 依赖宿主读取面可用（缺失时回明确失败）。
 5. `localLog` 段与旧 `config.provider` / `config.model` / `config.reasoningEffort` 回落不承接（`shell.log` + `c_log` 与宿主 `agentDefaultModel` 基线替代）；`config-edit.ts` 的旧键类型表仅用于 `/config` 编辑校验，运行期不消费。
 6. `symbol-normalizer` 规则包未承接：`/symbol-unify` 只记录偏好并显示标题图标，开启时提示输出原文透传；审批倒计时沿用状态行 1s 节拍，不另设定时器。
-7. 词条与取舍的由来见 `docs/archived/2026-12-07-new-gen-batch7.md`（批次 7 追踪文档）与 `docs/archived/2026-12-16-tui-parity-repair.md`。
+7. 空会话清理的 live 集合判定在 rc.4 下有已知缺陷：`controller/lifecycle.ts` 读 `entry.sessionId`，而宿主 `sessions.list()` 返回的 Session 用 `id` / `header.id`，live 集合恒空，可能把 live 会话算进待删清单；对照 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §3.3 第 3 条，待修。
+8. 词条与取舍的由来见 `docs/archived/2026-12-07-new-gen-batch7.md`（批次 7 追踪文档）与 `docs/archived/2026-12-16-tui-parity-repair.md`。
