@@ -94,9 +94,11 @@ export interface CToolConfig {
   readonly scope?: "root" | "all" | undefined;
   /** 初始工具通配名单（fnmatch: `*` / `?`）。 */
   readonly initialTools?: readonly string[] | undefined;
-  /** 条件工具白名单: 命中的条件工具保留宿主原样。 */
+  /** 条件工具显式名单（rc.4 无 `when` 标记；支持精确名与 `*`/`?` 通配，缺省为 rc.4 已知条件工具全集）。 */
+  readonly conditionalTools?: readonly string[] | undefined;
+  /** 条件工具白名单: 命中的条件工具保留宿主原样，不做静态移出也不注册影子。 */
   readonly allowedWhenTools?: readonly string[] | undefined;
-  /** 条件豁免名单: 命中的工具即使带 `when` 也按普通工具处理。 */
+  /** 条件豁免名单: 命中的工具按普通工具处理（非初始时注册影子并走揭示门禁）。 */
   readonly plainWhenTools?: readonly string[] | undefined;
   /** 总开关（缺省 true）。 */
   readonly enabled?: boolean | undefined;

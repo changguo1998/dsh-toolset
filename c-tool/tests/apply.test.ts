@@ -35,6 +35,8 @@ function makeCtx(
     execute: async () => "searched",
   });
   ctx.host.conditional.add("web_search");
+  ctx.host.offer("root", "web_search");
+  ctx.host.offer("sub", "web_search");
   return ctx;
 }
 
@@ -231,5 +233,154 @@ test("事件订阅: 首条 user/message 后服务面拒绝登记", async () => {
   handle.dispose();
   assert.equal(seen.namesOf("root").includes("c_late"), false);
   assert.equal(service.rejectedRegistrations().length, 1);
+  dispose();
+});
+
+test("新根代理延后接管: 晚于 c-tool 运行的条件工具提供方也能被收短", async () => {
+  const ctx = new FakeCtx();
+  ctx.host.addTool({
+    name: "bash",
+    description: "执行命令。完整细节\n第二段",
+    parameters: { type: "object", properties: { command: { type: "string" } } },
+    execute: async () => "ok",
+  });
+  ctx.host.addTool({
+    name: "team_task_create",
+    description:
+      "Create one unowned pending task on the shared Team task board.",
+    parameters: { type: "object", properties: { subject: { type: "string" } } },
+    execute: async () => "ok",
+  });
+  ctx.host.conditional.add("team_task_create");
+  const dispose = apply(ctx);
+  const late = ctx.host.createAgent({ id: "late" });
+  for (const entry of ctx.handlers.get("agent/created") ?? []) {
+    entry.handler({ agent: late });
+  }
+  // 模拟 tool-agent-team 的 agent/created 监听器在 c-tool 之后才 set(agent, names)。
+  ctx.host.offer("late", "team_task_create");
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const descriptions = new Map(
+    ctx.host
+      .schemasOf("late")
+      .map((schema) => [schema.name, schema.description]),
+  );
+  assert.match(descriptions.get("bash") ?? "", /c_tool_query/);
+  assert.match(
+    descriptions.get("team_task_create") ?? "",
+    /c_tool_query/,
+    "team_task_create 在提供方开放后被收短",
+  );
+  dispose();
+});
+
+test("首条收件/认领事件兜底补做: 不等延后定时器也可在步骤前接管", () => {
+  const ctx = new FakeCtx();
+  ctx.host.addTool({
+    name: "bash",
+    description: "执行命令。完整细节\n第二段",
+    parameters: { type: "object", properties: { command: { type: "string" } } },
+    execute: async () => "ok",
+  });
+  const dispose = apply(ctx);
+  const late = ctx.host.createAgent({ id: "late" });
+  assert.equal(
+    ctx.host.schemasOf("late").find((schema) => schema.name === "bash")
+      ?.description,
+    "执行命令。完整细节\n第二段",
+  );
+  for (const entry of ctx.handlers.get("agent/inbox/claimed") ?? []) {
+    entry.handler({ agent: late, message: { role: "user" } });
+  }
+  assert.match(
+    ctx.host.schemasOf("late").find((schema) => schema.name === "bash")
+      ?.description ?? "",
+    /c_tool_query/,
+    "收件/认领前兜底接管, 不依赖宏任务定时器",
+  );
+  dispose();
+});
+
+test("根未就绪: 不接管但登记可用; tools/change 后重试接管并重呈现待接管工具", async () => {
+  const ctx = makeCtx();
+  ctx.host.rootReady = false;
+  const dispose = apply(ctx, EMPTY_LISTS);
+  // 首次失败: 只告警 root-pending 一条, 不装门禁与查询工具, cTool 登记仍按完整定义可用。
+  assert.equal(
+    ctx.logs.length,
+    1,
+    `应恰一条告警, 实际: ${ctx.logs.join(" | ")}`,
+  );
+  assert.match(ctx.logs[0] ?? "", /工具根尚未就绪/);
+  assert.equal(ctx.boundary?.registrations.length, 0);
+  assert.equal(ctx.host.namesOf("root").includes(QUERY_TOOL_NAME), false);
+  const service = ctx.get("cTool") as CTool;
+  service.register(toolOf("c_pending"));
+  assert.equal(
+    ctx.host.schemasOf("root").find((schema) => schema.name === "c_pending")
+      ?.description,
+    "c_pending 的完整说明\n第二行细节",
+    "等待期间按完整定义登记",
+  );
+
+  // 根就绪并发出 tools/change: 重试接管成功, 查询工具登记, c_pending 重呈现为短定义。
+  ctx.host.rootReady = true;
+  await ctx.emit("tools/change");
+  assert.equal(
+    ctx.logs.length,
+    1,
+    `重试成功不应再告警: ${ctx.logs.join(" | ")}`,
+  );
+  assert.equal(ctx.boundary?.registrations.length, 1);
+  assert.equal(ctx.boundary?.registrations[0]?.id, GATE_ID, "门禁应就位");
+  const root = ctx.host.schemasOf("root");
+  const query = root.find((schema) => schema.name === QUERY_TOOL_NAME);
+  assert.ok(query, "c_tool_query 应登记");
+  assert.match(
+    String(query.description),
+    /查询并揭示一个工具的完整说明与完整参数 schema/,
+  );
+  assert.deepEqual(query.parameters, {
+    type: "object",
+    properties: {
+      name: { type: "string", description: "要查询并揭示的工具名" },
+    },
+    required: ["name"],
+    additionalProperties: false,
+  });
+  const pending = root.find((schema) => schema.name === "c_pending");
+  assert.match(pending?.description ?? "", /c_tool_query/, "重呈现为短说明");
+  assert.deepEqual(pending?.parameters, {
+    type: "object",
+    properties: {},
+    additionalProperties: true,
+    description: "完整参数 schema 经 c_tool_query 查询",
+  });
+  assert.match(
+    root.find((schema) => schema.name === "bash")?.description ?? "",
+    /c_tool_query/,
+    "宿主工具也在此次接管中收编",
+  );
+  dispose();
+});
+
+test("PTC 根: 按 D5 保持现状, 不接管 PTC 工具面, 只告警一次且 cTool 按完整定义登记", () => {
+  const ctx = makeCtx();
+  ctx.host.ptcRoot = true;
+  const dispose = apply(ctx, EMPTY_LISTS);
+  assert.equal(
+    ctx.logs.length,
+    1,
+    `应恰一条告警, 实际: ${ctx.logs.join(" | ")}`,
+  );
+  assert.match(ctx.logs[0] ?? "", /PTC/);
+  assert.equal(ctx.boundary?.registrations.length, 0);
+  assert.equal(ctx.host.namesOf("root").includes(QUERY_TOOL_NAME), false);
+  const service = ctx.get("cTool") as CTool;
+  service.register(toolOf("c_plain"));
+  const plain = ctx.host
+    .schemasOf("root")
+    .find((schema) => schema.name === "c_plain");
+  assert.equal(plain?.description, "c_plain 的完整说明\n第二行细节");
   dispose();
 });

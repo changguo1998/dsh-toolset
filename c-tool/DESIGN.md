@@ -27,7 +27,7 @@
 ### 2.2 全文来源与两条入径
 
 1. 经 `cTool.register` 登记：`description` / `parameters` 取登记声明；模型面呈现短说明与宽松占位；`source` 取登记声明的来源包（缺省 `unknown`）。
-2. 宿主面收编：`src/host.ts` 按**目标作用域**重读 `definitions(scope)`（并与全局视图合并）里「非初始、非条件、未登记」的工具，从宿主定义取全文与完整 schema，`source` 记 `host`；对根代理注册同名影子。装配期全局视图可能为空（实测 0 个），宿主工具常常要到 `agent/created` 接入时才可见，故收编名单不能用装配期快照。
+2. 宿主面收编：`src/host.ts` 按根 Agent 作用域读 `getAll(agent)` 快照里「非初始、非条件、未登记」的工具，从宿主定义取全文与完整 schema，`source` 记 `host`；对该 Agent 注册同名影子。装配期通常没有 Agent，工具面要到 `agent/created` 才可见；rc.4 实测部分条件工具提供方（`tool-agent-team`）的 `agent/created` 监听器晚于本包运行，故新 Agent 的接入延后到当前宏任务末，并在首条 `agent/inbox/*` 前兜底。
 3. 存取一律深拷贝（JSON 字段结构化克隆，`available` 按引用带走）；调用方改返回副本不影响 catalog。注销即移除条目，卸载即清空。
 
 ### 2.3 呈现口径
@@ -47,33 +47,32 @@
 
 ```text
 apply
-  → 校验 ctx / 归一配置
-  → 挂服务面（provide 优先, 属性兜底）
-  → 取宿主工具面 tools（ctx.get("tools") 或 ctx.tools）
-  → 取 cBoundary（缺失即整体不接管）
-  → installHostSurfaces:
-      自检 definitions / register / schemas
-      → 每个根代理作用域（无代理注册表时退回插件级）:
-          按作用域重读 definitions(scope) 并与全局视图合并
-          → 本作用域的条件工具分类（executable(name) 为空且不在 plainWhenTools）
-          → 本作用域的初始集（initialTools 通配 ∪ declaredInitial, 去白名单外条件工具）
-          → restrict({ deny }) 静态移出白名单外条件工具（无作用域时告警一次、保持原样）
-          → 核对 schemas() 无残留
+  → 校验 ctx / 归一配置 → 挂服务面 → 取 tools / cBoundary（缺一不接管）
+  → 订阅 tools/change、session/event、session/disposed、agent/created、
+         agent/inbox/inserted、agent/inbox/claimed、agent/disposed
+  → attemptTakeover:
+      自检 tools.getAll / tools.register
+      → 根探测 getAll(): 根未就绪抛 phase=root → 置 rootPending 等 tools/change 重试
+                    PTC 根（仅 run_code）抛 phase=ptc → 告警一次、保持宿主原样
+      → 对已有根代理（agents.list()）逐个 admit:
+          读 getAll(agent) → 显式 conditionalTools 分类 + plain/allowed
+          → 初始集（精确名 + 通配展开 + declaredInitial, 去白名单外条件工具）
+          → restrict({ deny }) 预先移出（接受尚未提供的名字）
+          → 核对 getAll(agent) 无移出残留
           → 收编 + 注册同名影子（短说明 + 宽松占位 + 严格校验）
           → 核对影子说明等于短说明
-  → installGate（注册 c-tool:unrevealed）
-  → 登记 c_tool_query（initial: true）
-  → 订阅 session/event（冻结）、session/disposed、agent/created、agent/disposed
+      → installGate → 登记 c_tool_query（initial） → rePresentPending（等待期完整登记的工具转短）
+  → 新根代理 agent/created: 延后到当前宏任务末 admit；首条 inbox/inserted / inbox/claimed 前兜底 admit
 ```
 
-1. 作用域：根代理各自一份（`agents.list()` 过滤子代理）。无代理注册表时退回插件级工具面（只有一份，即根代理视图）。子代理不注册影子、不设静态移出（已定口径：影子注册只做根代理）。
-2. 名单来源：收编与判定一律按目标作用域重读 `definitions(scope)`。宿主工具按作用域可见，装配期 `definitions()` 的全局视图实测为空，若复用装配期快照则宿主工具永远不会被收编（2026-12-10 真机定位；`agent/created` 时重读后收编 22 个宿主工具）。
-3. 静态移出只能在 agent 作用域做（宿主 `restrict` 要求 scoped ctx）：无作用域的目标遇到条件工具时告警一次（`deny-unscoped`），保持宿主原样、不隐藏也不改呈现。
-4. 新根代理出现（`agent/created`）补做同一套；失败只告警一次并让该代理不接管，不影响其他代理。
-5. 影子注册失败仍纳管（`managed` 里保留），未揭示先拒绝，宁多拦不绕过门禁。
-6. 撤销影子与静态移出即恢复原状：`dispose()` 逐个调用登记返回值，移除收编条目与 `managed` 集合；`schemas()` 与接管前逐名一致。
-7. 提示：`scope: "all"` 尚未实现，配置命中时只告警一次并按 `root` 处理（PLAN 第 5 节第 6 条）。
-8. 缺省名单（2026-12-15 用户裁定）：`initialTools` 13 个宿主工具全名（`read` / `glob` / `grep` / `ask_user_question` / `skill` / `write` / `edit` / `read_image` / `job_output` / `job_list` / `job_kill` / `web_search` / `web_fetch`）；`plainWhenTools` 6 个（`web_search` / `web_fetch` / `team_task_*` 四件；`web_*` 同时在 `initialTools`，留在本名单只为不被当作白名单外条件工具静态移出）。仓内登记工具的初始身份由各包登记声明 `initial: true` 决定（当前 `c_tool_query` / `c_run` / `c_flow_*` / `c_file_*`）；显式配置整体替换缺省，不做并集；宿主 `when` 只当适配其它环境，本部署恒真。
+1. 作用域：根代理各自一份（`agents.list()` 过滤子代理；`scope: "all"` 含全部代理）。不再有插件级兜底影子；无代理时只做根探测，等 `agent/created` 或 inbox 兜底。
+2. 名单来源：收编与判定一律按目标 Agent 的 `getAll(agent)` 快照（D3 选 a：不追运行期动态新增/撤回）。收编名单不能复用装配期视图：rc.4 装配期无 Agent，宿主工具要到 `agent/created` 才可见。
+3. 条件工具分类（D2 选 c）：`conditionalTools` 显式名单（精确名一律列出，通配按可见名与 unscoped `getAll()` 展开）减去 `plainWhenTools`，再减去 `allowedWhenTools` 得移出集；精确名即使当前无人提供也预先 `deny`（rc.4 `restrict` 接受未知名）。`exit_plan_mode` 与 `document_*` 在缺省名单中默认移出；本仓 plan-mode 停挂，完全不使用宿主 plan-mode 工具。
+4. 新根代理接入：`agent/created` 延后到当前宏任务末，避开晚于本包运行的条件工具提供方（rc.4 实测 `tool-agent-team` 在 c-tool 监听器之后才 `set(agent, names)`）；首条 `agent/inbox/inserted` / `agent/inbox/claimed` 在 `ToolStep.capture` 前兜底。失败只告警一次、该代理不接管。
+5. 影子注册失败仍纳管（未揭示先拒绝，宁多拦不绕过门禁）；撤销影子与静态移出即恢复原状：`getAll(agent)` 与接管前逐名一致，catalog 收编条目移除。
+6. 根未就绪重试（D4 选 a）：`TOOL_REGISTRY_UNAVAILABLE` 时只告警 `root-pending` 一次，`tools/change` 监听器不抛错（避免根选择回滚）；等待期 `cTool.register` 的工具按完整定义登记，接管成功后重呈现为短定义（冻结后不再改工具面）。
+7. PTC（D5 保持现状）：不接管 PTC 根，不新增 PTC 配置/验收；TUI 手动 overlay 开 PTC 不属于本仓支持形态。
+8. 缺省名单：`initialTools` 13 个（`read` / `glob` / `grep` / `ask_user_question` / `skill` / `write` / `edit` / `read_image` / `job_output` / `job_list` / `job_kill` / `web_search` / `web_fetch`）；`conditionalTools` 10 个（`web_search` / `web_fetch` / `team_task_*` 四件 / `exit_plan_mode` / `document_*` 三件）；`plainWhenTools` 6 个（`web_*` 与 `team_task_*` 四件）；`allowedWhenTools` 空。仓内登记工具的初始身份由各包登记声明 `initial: true` 决定；显式配置整体替换缺省；精确初始名暂未可见也保留初始，通配未命中告警一次。
 
 ## 5. 冻结与被拒登记
 
@@ -112,19 +111,22 @@ apply
 
 ## 7. 失败回退判据
 
-| 编号 | 失败点                                                | 判据                                    | 处置                                       |
-| ---- | ----------------------------------------------------- | --------------------------------------- | ------------------------------------------ |
-| 1    | `ctx` 不可用 / 配置 `enabled: false`                  | 挂载入口判断                            | 只告警（或不动作）后返回空卸载函数         |
-| 2    | 宿主工具面缺失（无 `tools.register`）                 | 取面失败                                | 整体不接管，登记按宿主默认，告警一次       |
-| 3    | cBoundary 缺失或 `register` 不可用                    | 取面失败                                | 整体不接管（未揭示调用无法拦），告警一次   |
-| 4    | 自检失败（缺 `definitions` / `register` / `schemas`） | `HostSurfaceError.phase = self-check`   | 整体不接管，回退宿主默认，告警一次         |
-| 5    | 静态移出失败（缺 `restrict` 或抛错）                  | `phase = deny`                          | 整体不接管，已装登记回退，告警一次         |
-| 6    | 残留核对失败（`schemas()` 不可读或仍有移出工具）      | `phase = residual`                      | 整体不接管，已装登记回退，告警一次         |
-| 7    | 门禁注册失败                                          | `cBoundary.register` 抛错               | 整体不接管，回退宿主工具面，告警一次       |
-| 8    | `c_tool_query` 登记失败                               | 宿主 `register` 抛错                    | 整体不接管，摘门禁与影子，告警一次         |
-| 9    | 新根代理接入失败                                      | `agent/created` 后的 `HostSurfaceError` | 只告警一次，该代理不接管，其他代理照常     |
-| 10   | 影子注册失败                                          | 宿主 `register` 抛错                    | 不整体回退：仍纳管该工具，告警一次         |
-| 11   | 订阅失败（`ctx.on` 缺失或某事件抛错）                 | 订阅返回值                              | 不整体回退：缺订阅只影响冻结与生命周期清理 |
+| 编号 | 失败点                                               | 判据                                   | 处置                                                           |
+| ---- | ---------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------- |
+| 1    | `ctx` 不可用 / 配置 `enabled: false`                 | 挂载入口判断                           | 只告警（或不动作）后返回空卸载函数                             |
+| 2    | 宿主工具面缺失（无 `tools.register` / `getAll`）     | 取面失败                               | 整体不接管，登记按宿主默认，告警一次                           |
+| 3    | cBoundary 缺失或 `register` 不可用                   | 取面失败                               | 整体不接管（未揭示调用无法拦），告警一次                       |
+| 4    | 自检失败（缺 `getAll` / `register`）                 | `HostSurfaceError.phase = self-check`  | 整体不接管，回退宿主默认，告警一次                             |
+| 5    | 静态移出失败（缺 `restrict` 或抛错）                 | `phase = deny`                         | 整体不接管，已装登记回退，告警一次                             |
+| 6    | 残留核对失败（`getAll(agent)` 不可读或仍有移出工具） | `phase = residual`                     | 整体不接管，已装登记回退，告警一次                             |
+| 7    | 门禁注册失败                                         | `cBoundary.register` 抛错              | 整体不接管，回退宿主工具面，告警一次                           |
+| 8    | `c_tool_query` 登记失败                              | 宿主 `register` 抛错                   | 整体不接管，摘门禁与影子，告警一次                             |
+| 9    | 新根代理接入失败                                     | 延后 `admit` 阶段的 `HostSurfaceError` | 只告警一次，该代理不接管，其他代理照常                         |
+| 10   | 影子注册失败                                         | 宿主 `register` 抛错                   | 不整体回退：仍纳管该工具，告警一次                             |
+| 11   | 订阅失败（`ctx.on` 缺失或某事件抛错）                | 订阅返回值                             | 不整体回退：缺订阅只影响冻结与生命周期清理                     |
+| 12   | 工具根未就绪（`TOOL_REGISTRY_UNAVAILABLE`）          | `phase = root`                         | 只告警 `root-pending` 一次；等 `tools/change` 重试，不整体回退 |
+| 13   | PTC 根（`getAll()` 仅 `run_code`）                   | `phase = ptc`                          | 只告警 `ptc-unsupported` 一次；保持宿主原样，不接管 PTC 工具面 |
+| 14   | 等待期登记的 cTool 工具重呈现失败                    | `register` 抛错                        | 回退该工具完整定义并告警一次；其余工具照常                     |
 
 「整体不接管」= 门禁不注册、影子与静态移出全部撤销、登记入口按宿主默认落完整定义；每类失败只告警一次（`warnOnce` 按原因去重）。
 
@@ -134,4 +136,4 @@ apply
 2. `ToolRegistration` 增补可选 `source`（来源包）：`rejectedRegistrations()` 与 catalog 的「来源」字段需要它；缺省 `unknown`。
 3. 执行回调入参为单对象 `{ arguments, callId, agent, sessionId }`，第二个实参是同内容的执行上下文；与 c-memory 的 `input.arguments` / `input.sessionId` 读法一致。
 4. 宿主注册需要 `output { schema, render }`：登记声明不声明输出契约时，本包按 `schema: {}` 加文本呈现合成一份（值按字符串或 JSON 文本呈现）。
-5. 条件工具识别依赖宿主 `executable(name)`；该方法缺失时按「无条件工具」处理（不分类、不静态移出），只在 `DESIGN.md` 记明。
+5. 适配 `dsh 0.3.0-rc.4`（D1 选 b：仅 rc.4，不兼容 `dsh 0.2.2-rc.5`）：移除 `definitions` / `schemas` / `executable` 旧读面；条件工具改为 `conditionalTools` 显式名单（D2 选 c）；按 Agent 快照接管（D3 选 a）；根未就绪重试（D4 选 a）；PTC 不接管（D5 保持现状）。rc.4 实测条件提供方晚于本包运行，故新 Agent 接入延后到宏任务末并加 inbox 兜底（见第 4 节）。

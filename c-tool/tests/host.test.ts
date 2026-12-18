@@ -39,6 +39,9 @@ function setupHost(): { ctx: FakeCtx; host: FakeHost } {
     execute: async () => "searched",
   });
   host.conditional.add("web_search");
+  // rc.4 条件工具由提供方按 Agent 开放; 这里模拟条件成立: 根与子代理都可见。
+  host.offer("root", "web_search");
+  host.offer("sub", "web_search");
   return { ctx, host };
 }
 
@@ -47,6 +50,7 @@ function install(
   ctx: FakeCtx,
   options: {
     initialTools?: readonly string[];
+    conditionalTools?: readonly string[];
     allowedWhenTools?: readonly string[];
     plainWhenTools?: readonly string[];
     owned?: readonly string[];
@@ -104,7 +108,7 @@ test("根代理视图: 非初始工具换成短说明与宽松占位, 子代理�
 
 test("条件工具: 白名单外的被一次性静态移出, 根代理视图看不到", () => {
   const { ctx } = setupHost();
-  const { surfaces } = install(ctx);
+  const { surfaces } = install(ctx, { conditionalTools: ["web_search"] });
   assert.deepEqual([...surfaces.denied], ["web_search"]);
   assert.equal(
     ctx.host.namesOf("root").includes("web_search"),
@@ -120,7 +124,10 @@ test("条件工具: 白名单外的被一次性静态移出, 根代理视图看�
 
 test("条件工具: 豁免名单按普通工具处理; 白名单保留宿主原样", () => {
   const exempt = setupHost();
-  install(exempt.ctx, { plainWhenTools: ["web_search"] });
+  install(exempt.ctx, {
+    conditionalTools: ["web_search"],
+    plainWhenTools: ["web_search"],
+  });
   const webRoot = exempt.ctx.host
     .schemasOf("root")
     .find((schema) => schema.name === "web_search");
@@ -132,7 +139,10 @@ test("条件工具: 豁免名单按普通工具处理; 白名单保留宿主原�
   );
 
   const kept = setupHost();
-  const { surfaces } = install(kept.ctx, { allowedWhenTools: ["web_search"] });
+  const { surfaces } = install(kept.ctx, {
+    conditionalTools: ["web_search"],
+    allowedWhenTools: ["web_search"],
+  });
   assert.deepEqual([...surfaces.denied], []);
   const keptRoot = kept.ctx.host
     .schemasOf("root")
@@ -189,7 +199,21 @@ test("缺省名单: web_* 同属初始与豁免则保留完整定义; bash 非�
     initialTools: DEFAULT_INITIAL_TOOLS,
     plainWhenTools: DEFAULT_PLAIN_WHEN_TOOLS,
   });
-  assert.equal(surfaces.denied.size, 0, "web_search 在豁免名单, 不被静态移出");
+  assert.equal(
+    surfaces.denied.has("web_search"),
+    false,
+    "web_search 在豁免名单, 不被静态移出",
+  );
+  assert.equal(
+    surfaces.denied.has("exit_plan_mode"),
+    true,
+    "plan-mode 工具默认静态移出（本仓完全不使用宿主 plan-mode 工具）",
+  );
+  assert.equal(
+    surfaces.denied.has("document_render"),
+    true,
+    "未挂载的显式条件工具也预先 deny",
+  );
   assert.equal(surfaces.initial.has("read"), true);
   assert.equal(surfaces.initial.has("web_search"), true);
   assert.equal(surfaces.initial.has("bash"), false);
@@ -211,7 +235,11 @@ test("缺省名单: web_* 同属初始与豁免则保留完整定义; bash 非�
     /完整说明与参数 schema 经 c_tool_query 查询/,
     "bash 不在初始名单, 换成短说明",
   );
-  assert.match(warns.join(" | "), /initialTools 未命中任何工具/);
+  assert.equal(
+    warns.some((line) => line.includes("initialTools 未命中")),
+    false,
+    "缺省初始名单都是精确名: 暂未可见也不告警",
+  );
 });
 
 test("本包登记与显式初始的名字跳过影子; 影子执行面转交原回调", async () => {
@@ -266,7 +294,7 @@ test("撤销影子: 根代理视图与接管前逐名一致, catalog 收编条�
   assert.deepEqual([...surfaces.managed], []);
 });
 
-test("自检失败: definitions 缺失时抛 HostSurfaceError 且不落任何登记", () => {
+test("自检失败: getAll 缺失时抛 HostSurfaceError 且不落任何登记", () => {
   const ctx = new FakeCtx({ agents: [{ id: "root" }] });
   const catalog = new Catalog();
   assert.throws(
@@ -344,20 +372,16 @@ test("残留失败: 静态移出后模型面仍残留同名工具时整体回退
   assert.equal(catalog.size, 0);
 });
 
-test("schemas 读不到: 残留核对无法完成时整体回退", () => {
-  const ctx = new FakeCtx({ agents: [{ id: "root" }] });
-  ctx.host.addTool({
-    name: "bash",
-    description: "执行命令。细节",
-    parameters: {},
-  });
-  ctx.host.schemasUndefined = true;
+test("根未就绪: getAll 抛 TOOL_REGISTRY_UNAVAILABLE 时抛 phase=root（供接线层延迟重试）", () => {
+  const { ctx } = setupHost();
+  ctx.host.rootReady = false;
+  const catalog = new Catalog();
   assert.throws(
     () =>
       installHostSurfaces({
         ctx,
         tools: ctx.host.tools,
-        catalog: new Catalog(),
+        catalog,
         config: resolveConfig({ initialTools: [], plainWhenTools: [] }),
         owned: new Set(),
         declaredInitial: new Set(),
@@ -365,10 +389,37 @@ test("schemas 读不到: 残留核对无法完成时整体回退", () => {
         warn: () => {},
       }),
     (error: unknown) => {
-      assert.equal((error as HostSurfaceError).phase, "residual");
+      assert.equal(error instanceof HostSurfaceError, true);
+      assert.equal((error as HostSurfaceError).phase, "root");
       return true;
     },
   );
+  assert.equal(catalog.size, 0);
+});
+
+test("PTC 根: getAll 仅返回 run_code 时抛 phase=ptc（不接管 PTC 工具面）", () => {
+  const { ctx } = setupHost();
+  ctx.host.ptcRoot = true;
+  const catalog = new Catalog();
+  assert.throws(
+    () =>
+      installHostSurfaces({
+        ctx,
+        tools: ctx.host.tools,
+        catalog,
+        config: resolveConfig({ initialTools: [], plainWhenTools: [] }),
+        owned: new Set(),
+        declaredInitial: new Set(),
+        warnOnce: () => {},
+        warn: () => {},
+      }),
+    (error: unknown) => {
+      assert.equal(error instanceof HostSurfaceError, true);
+      assert.equal((error as HostSurfaceError).phase, "ptc");
+      return true;
+    },
+  );
+  assert.equal(catalog.size, 0);
 });
 
 test("影子注册失败仍纳管（宁多拦不绕过门禁）, 只告警一次", () => {
@@ -433,61 +484,27 @@ test("新根代理出现时补做, 子代理不补做; 代理释放时撤掉该�
   );
 });
 
-test("装配期全局视图为空: 根代理接入时按作用域重读并收编宿主工具", () => {
-  /** 一个有 definitions / schemas / register 的最小工具面（register 覆盖同名定义）。 */
-  const makeFace = (
-    initial: readonly Record<string, unknown>[],
-  ): Record<string, unknown> & {
-    definitions(scope?: unknown): readonly Record<string, unknown>[];
-    schemas(scope?: unknown): readonly Record<string, unknown>[];
-  } => {
-    const defs = new Map<string, Record<string, unknown>>();
-    for (const def of initial) defs.set(String(def["name"]), def);
-    return {
-      definitions: () => [...defs.values()],
-      schemas: () =>
-        [...defs.values()].map((def) => ({
-          name: def["name"],
-          description: def["description"],
-          parameters: def["parameters"],
-        })),
-      register: (def: Record<string, unknown>) => {
-        defs.set(String(def["name"]), def);
-        return () => {
-          for (const original of initial) {
-            if (original["name"] === def["name"])
-              defs.set(String(original["name"]), original);
-          }
-        };
-      },
-    };
-  };
-
-  const bash = {
+test("无代理时不注册全局影子: 根代理出现后 admit 按作用域重读并收编宿主工具", () => {
+  const ctx = new FakeCtx();
+  ctx.host.addTool({
     name: "bash",
     description: "执行命令。完整说明里有大量细节\n第二段",
     parameters: { type: "object", properties: { command: { type: "string" } } },
     execute: async () => "ran",
-  };
-  const read = {
+  });
+  ctx.host.addTool({
     name: "read",
     description: "读文件。完整说明里的细节",
     parameters: { type: "object", properties: { path: { type: "string" } } },
     execute: async () => "read",
-  };
-
-  // 插件级（全局）视图: 装配早期为空（实测宿主就是这个形状）。
-  const pluginFace = makeFace([]);
-  const agentFace = makeFace([bash, read]);
-  const ctx = {
-    get: (name: string): unknown => (name === "tools" ? pluginFace : undefined),
-  };
+  });
+  const beforeGlobal = new Map(ctx.host.global);
 
   const catalog = new Catalog();
   const warns: string[] = [];
   const surfaces = installHostSurfaces({
     ctx,
-    tools: pluginFace as never,
+    tools: ctx.host.tools,
     catalog,
     config: resolveConfig({ initialTools: [], plainWhenTools: [] }),
     owned: new Set<string>(),
@@ -499,87 +516,48 @@ test("装配期全局视图为空: 根代理接入时按作用域重读并收编
     warn: (message) => warns.push(`warn:${message}`),
   });
 
-  assert.equal(surfaces.managed.size, 0, "全局视图为空时没有可收编对象");
+  assert.equal(surfaces.managed.size, 0, "无根代理时没有可收编对象");
   assert.equal(catalog.size, 0);
+  assert.deepEqual([...surfaces.targets], []);
+  assert.equal(warns.length, 0);
 
-  surfaces.admit({
-    id: "root",
-    ctx: {
-      get: (name: string): unknown =>
-        name === "tools" ? agentFace : undefined,
-    },
-    session: { header: {} },
-  } as never);
-
+  const root = ctx.host.createAgent({ id: "root" });
+  surfaces.admit(root as never);
   assert.deepEqual([...surfaces.managed].sort(), ["bash", "read"]);
+  assert.deepEqual([...surfaces.targets], ["root"]);
   assert.equal(catalog.has("bash"), true, "按作用域重读后应被收编");
-  const shadowed = agentFace
-    .definitions()
-    .find((def) => def["name"] === "bash");
+  const shadowed = ctx.host.agentTools("root").get("bash");
   assert.equal(
-    shadowed?.["description"],
+    shadowed?.description,
     "执行命令。完整说明里有大量细节 完整说明与参数 schema 经 c_tool_query 查询。",
   );
-  const bashSchema = (
-    agentFace.schemas() as readonly { parameters?: unknown }[]
-  ).find((schema) => schema.parameters !== undefined);
-  assert.deepEqual(bashSchema?.parameters, {
+  assert.deepEqual(shadowed?.parameters, {
     type: "object",
     properties: {},
     additionalProperties: true,
     description: "完整参数 schema 经 c_tool_query 查询",
   });
+  assert.deepEqual(
+    new Map(ctx.host.global),
+    beforeGlobal,
+    "影子只注册在 agent 作用域, 不污染全局层",
+  );
 });
 
-test("无作用域时条件工具无法静态移出: 告警一次并按普通工具收编", () => {
-  const bash = {
-    name: "bash",
-    description: "执行命令。完整说明\n细节",
-    parameters: { type: "object", properties: {} },
-    execute: async () => "ran",
-  };
-  const face = {
-    definitions: () => [bash],
-    schemas: () => [
-      {
-        name: bash.name,
-        description: bash.description,
-        parameters: bash.parameters,
-      },
-    ],
-    register: (def: { description?: string }) => {
-      bash.description = def.description ?? bash.description;
-      return () => undefined;
-    },
-    executable: (name: string) => (name === "bash" ? undefined : bash),
-  };
-  const ctx = {
-    get: (name: string): unknown => (name === "tools" ? face : undefined),
-  };
+test("无根代理且无工具时接管仍成功: 后续登记与查询工具不受影响", () => {
+  const ctx = new FakeCtx();
   const catalog = new Catalog();
-  const warns: string[] = [];
   const surfaces = installHostSurfaces({
     ctx,
-    tools: face as never,
+    tools: ctx.host.tools,
     catalog,
     config: resolveConfig({ initialTools: [], plainWhenTools: [] }),
     owned: new Set<string>(),
     declaredInitial: new Set<string>(),
-    warnOnce: (key, message) => {
-      if (warns.some((line) => line.startsWith(`${key}:`))) return;
-      warns.push(`${key}:${message}`);
-    },
-    warn: (message) => warns.push(`warn:${message}`),
+    warnOnce: () => {},
+    warn: () => {},
   });
-  assert.equal(
-    warns.some((line) => line.startsWith("deny-unscoped:")),
-    true,
-    "无作用域时须告警一次",
-  );
-  assert.deepEqual(
-    [...surfaces.managed],
-    [],
-    "无作用域时既不能隐藏也不改呈现: 条件工具保持宿主原样",
-  );
-  assert.equal(catalog.has("bash"), false);
+  assert.deepEqual([...surfaces.managed], []);
+  assert.deepEqual([...surfaces.targets], []);
+  surfaces.dispose();
 });

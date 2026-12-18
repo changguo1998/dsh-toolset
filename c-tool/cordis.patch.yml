@@ -1,9 +1,11 @@
 # c-tool 插件的 dsh bundle 声明。
 # dsh 宿主按 package.json 的 dsh.bundle.patch 加载本文件，把服务面挂进进程内。
-# 缺省名单（2026-12-15 用户裁定）：13 个宿主工具全名保留完整定义（旧代 12 个去 bash，
-# 保留 ask_user_question 并加 web_search / web_fetch）；带 `when` 但本部署恒真的 6 个工具
-# （web_* 与 team_task_*）在 plainWhenTools 中按普通工具对待，其中 web_* 因属初始保留完整
-# 定义、team_task_* 走短说明 + 揭示。仓内登记工具的初始身份由各包登记声明 initial: true
+# 缺省名单（初始/豁免沿用 2026-12-15 用户裁定；条件工具显式名单为 2026-12-18 D2 选 c）：
+# 13 个宿主工具全名保留完整定义（旧代 12 个去 bash, 保留 ask_user_question 并加
+# web_search / web_fetch）；rc.4 无 `when` 标记，条件工具由 conditionalTools 显式列出：
+# web_* 与 team_task_* 在 plainWhenTools 中按普通工具对待（web_* 因属初始保留完整定义、
+# team_task_* 走短说明 + 揭示）；exit_plan_mode 与 document_* 默认静态移出（本仓停挂
+# plan-mode，完全不使用其工具）。仓内登记工具的初始身份由各包登记声明 initial: true
 # 决定（c_tool_query / c_run / c_flow_* / c_file_*），不写在本名单里。
 # 要覆盖时在 profile 用户 patch 里按 id 追加 config（见该包 README）。
 - insert:
@@ -24,6 +26,17 @@
           - job_kill
           - web_search
           - web_fetch
+        conditionalTools:
+          - web_search
+          - web_fetch
+          - team_task_create
+          - team_task_list
+          - team_task_get
+          - team_task_update
+          - exit_plan_mode
+          - document_render
+          - document_convert
+          - document_recalculate
         plainWhenTools:
           - web_search
           - web_fetch

@@ -1,37 +1,27 @@
 /**
- * c-tool 的宿主工具面接入: 收编、影子注册、条件工具静态移出、自检与回退。
+ * c-tool 的宿主工具面接入（rc.4 根注册表）: 收编、影子注册、条件工具显式移出、自检与回退。
  *
- * 职责: 读 `definitions()`, 把「非初始、非条件、未经 `cTool.register`」的工具收编进
- *   catalog 并对根代理注册同名影子（短说明 + 宽松占位 + 派发前严格校验）; 条件工具分
- *   豁免 / 白名单保留 / 其余一次性静态移出（`restrict({ deny })`）; 静态移出后核对
- *   `schemas()` 无残留、影子呈现与短说明一致; 撤销影子即恢复原状。
- * 边界: 只对根代理生效（已定口径: 影子注册只做根代理, 子代理沿用宿主原定义）;
- *   不判冻结、不做揭示、不投递全文; 宿主面全部按结构类型访问（不 import 宿主包）。
- * 失败语义: 自检、静态移出或残留核对失败即抛 `HostSurfaceError`, 由接线层整体回退。
+ * 职责: 按 Agent 作用域读 `getAll(agent)` 的可见定义, 把「非初始、非条件、未经 cTool.register」
+ *   的工具收编进 catalog 并对该根代理注册同名影子（短说明 + 宽松占位 + 派发前严格校验）;
+ *   按显式 `conditionalTools` 名单与 `allowedWhenTools` / `plainWhenTools` 分类条件工具,
+ *   对白名单外的条件工具在 Agent 作用域 `restrict({ deny })` 预先移出; 静态移出后核对
+ *   `getAll(agent)` 无残留、影子说明与短说明一致; 撤销影子即恢复原状。
+ * 边界: 只对根代理生效（已定口径: 影子注册只做根代理, 子代理沿用宿主原定义）; 不判冻结、
+ *   不做揭示、不投递全文; 宿主面全部按结构类型访问（不 import 宿主包）。
+ * 失败语义: 根未就绪（TOOL_REGISTRY_UNAVAILABLE）抛 phase=root 供接线层延迟重试; PTC 根抛
+ *   phase=ptc 供接线层跳过接管; 自检、静态移出或残留核对失败即抛 HostSurfaceError, 由接线层
+ *   整体回退。
  */
 
 import type { Catalog } from "./catalog.ts";
-import {
-  expandInitialTools,
-  isSubagentSession,
-  type ResolvedConfig,
-} from "./config.ts";
+import { isSubagentSession, matchGlob, type ResolvedConfig } from "./config.ts";
+import { describeError } from "./diagnostics.ts";
 import {
   deriveShortDescription,
   placeholderParameters,
   wrapExecute,
 } from "./present.ts";
 import type { CatalogEntry, ToolExecutionContext } from "./types.ts";
-
-/** 宿主工具 schema 投影（模型面可见字段）。 */
-export interface HostToolSchemaLike {
-  /** 工具名。 */
-  readonly name?: unknown;
-  /** 模型面说明。 */
-  readonly description?: unknown;
-  /** 模型面参数 schema。 */
-  readonly parameters?: unknown;
-}
 
 /** 宿主工具定义（结构面: 只取本包用到的字段, 其余原样透传）。 */
 export interface HostToolDefinitionLike {
@@ -47,24 +37,17 @@ export interface HostToolDefinitionLike {
   readonly [key: string]: unknown;
 }
 
-/** 宿主工具服务（`ctx.get("tools")` 的最小面）。 */
+/** 宿主工具服务（`ctx.get("tools")` 的最小面, rc.4 根注册表口径）。 */
 export interface HostToolsLike {
   /** 登记工具, 返回注销函数。 */
-  register?(definition: HostToolDefinitionLike, options?: unknown): unknown;
-  /** 读可见定义（省略 scope 为全局视图）。 */
-  definitions?(scope?: unknown): readonly HostToolDefinitionLike[] | undefined;
-  /** 读模型面 schema 投影。 */
-  schemas?(scope?: unknown): readonly HostToolSchemaLike[] | undefined;
-  /** 按 agent 作用域限制全局工具（宿主只允许在 agent.ctx 调用）。 */
+  register?(definition: HostToolDefinitionLike): unknown;
+  /** 读根注册表条目; 省略 scope 为 unscoped 视图, 传 Agent 为该 Agent 的可见视图。 */
+  getAll?(scope?: unknown): readonly HostToolDefinitionLike[] | undefined;
+  /** 按 agent 作用域限制继承工具（宿主只允许在 agent.ctx 调用）。 */
   restrict?(filter: {
     readonly allow?: readonly string[];
     readonly deny?: readonly string[];
   }): unknown;
-  /** 按名取可执行定义（条件工具此处回 undefined）。 */
-  executable?(
-    name: string,
-    scope?: unknown,
-  ): HostToolDefinitionLike | undefined;
 }
 
 /** 宿主 agent（结构面）。 */
@@ -83,16 +66,49 @@ export interface HostAgentsLike {
   list?(): readonly HostAgentLike[] | undefined;
 }
 
-/** 宿主工具面接入失败（接线层据此整体不接管）。 */
+/** 宿主工具面接入失败（接线层据此整体不接管、延迟重试或跳过 PTC）。 */
 export class HostSurfaceError extends Error {
-  /** 失败环节（自检 / 静态移出 / 残留核对）。 */
-  readonly phase: "self-check" | "deny" | "residual";
+  /** 失败环节。 */
+  readonly phase: "self-check" | "root" | "ptc" | "deny" | "residual";
+  /** 原始异常（如 TOOL_REGISTRY_UNAVAILABLE）。 */
+  override readonly cause?: unknown;
 
-  constructor(phase: "self-check" | "deny" | "residual", message: string) {
+  constructor(
+    phase: "self-check" | "root" | "ptc" | "deny" | "residual",
+    message: string,
+    cause?: unknown,
+  ) {
     super(`c-tool: ${message}`);
     this.name = "HostSurfaceError";
     this.phase = phase;
+    if (cause !== undefined) this.cause = cause;
   }
+}
+
+/** 异常是否为「工具根未就绪」（rc.4 TOOL_REGISTRY_UNAVAILABLE）。 */
+export function isRegistryUnavailable(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  for (let depth = 0; depth < 6 && current !== undefined; depth += 1) {
+    if (typeof current !== "object" || current === null) break;
+    if (seen.has(current)) break;
+    seen.add(current);
+    const record = current as Record<string, unknown>;
+    if (
+      record["code"] === "TOOL_REGISTRY_UNAVAILABLE" ||
+      record["name"] === "ToolRegistryUnavailableError"
+    )
+      return true;
+    const message = record["message"];
+    if (
+      typeof message === "string" &&
+      (message.includes("TOOL_REGISTRY_UNAVAILABLE") ||
+        message.includes("selected tool registry is unavailable"))
+    )
+      return true;
+    current = record["cause"];
+  }
+  return false;
 }
 
 /** 从宿主执行对象取执行上下文（`callId` / `agent` / 会话 id）。 */
@@ -248,14 +264,14 @@ export function buildHostDefinition(options: {
   };
 }
 
-/** 一条要接入的宿主作用域。 */
+/** 一条要接入的宿主作用域（带头 Agent）。 */
 interface SurfaceTarget {
-  /** 目标键（agent id, 或 `ctx` 表示插件级兜底）。 */
+  /** 目标键（agent id）。 */
   readonly key: string;
   /** 该作用域的工具服务。 */
   readonly tools: HostToolsLike;
-  /** 传给 `schemas()` 的 scope 实参。 */
-  readonly scope: unknown;
+  /** 传给 `getAll()` 的 scope 实参（Agent）。 */
+  readonly scope: HostAgentLike;
 }
 
 /** 单个作用域已安装的内容。 */
@@ -286,186 +302,209 @@ export interface HostSurfaces {
 
 /** 接入入参。 */
 export interface InstallHostOptions {
-  /** 插件 ctx（取代理注册表与兜底作用域）。 */
+  /** 插件 ctx（取代理注册表与现有 Agent）。 */
   readonly ctx: unknown;
-  /** 宿主工具服务（插件级）。 */
+  /** 宿主工具服务面（根注册表视图）。 */
   readonly tools: HostToolsLike;
-  /** 工具全文注册表（收编工具写入此处）。 */
+  /** catalog。 */
   readonly catalog: Catalog;
   /** 归一化配置。 */
   readonly config: ResolvedConfig;
-  /** 经 `cTool.register` 登记的工具名（跳过影子与收编）。 */
+  /** 经本包登记的工具名（跳过收编与条件判定）。 */
   readonly owned: ReadonlySet<string>;
-  /** 经 `cTool.register` 声明为初始的工具名。 */
+  /** 经本包声明的初始工具名。 */
   readonly declaredInitial: ReadonlySet<string>;
-  /** 同一原因只告警一次。 */
+  /** 告警（同一 key 只写一次）。 */
   readonly warnOnce: (key: string, message: string) => void;
-  /** 不去重告警。 */
-  readonly warn: (message: string) => void;
-}
-
-/** 自检宿主工具面的必需方法。 */
-function selfCheck(tools: HostToolsLike): void {
-  if (typeof tools.definitions !== "function")
-    throw new HostSurfaceError("self-check", "tools.definitions 不可用");
-  if (typeof tools.register !== "function")
-    throw new HostSurfaceError("self-check", "tools.register 不可用");
-  if (typeof tools.schemas !== "function")
-    throw new HostSurfaceError("self-check", "tools.schemas 不可用");
-}
-
-/** 读全局定义并按名索引。 */
-function globalDefinitions(
-  tools: HostToolsLike,
-): Map<string, HostToolDefinitionLike> {
-  const list = tools.definitions?.() ?? [];
-  const defs = new Map<string, HostToolDefinitionLike>();
-  for (const definition of list) {
-    if (typeof definition?.name === "string" && definition.name.length > 0)
-      defs.set(definition.name, definition);
-  }
-  return defs;
+  /** 原始告警出口（保留字段, 当前实现未直接使用）。 */
+  readonly warn?: ((message: string) => void) | undefined;
 }
 
 /**
- * 读一个作用域的可见定义：全局视图 ∪ 该作用域视图。
- *
- * 宿主工具按作用域可见，`definitions()` 的全局视图在装配早期可能为空（实测 0 个），
- * 故收编时一律按目标作用域重读，不能依赖装配期的全局快照。
+ * 自检: 只要求 rc.4 根注册表读面与登记面可用; `restrict` 在存在被移出条件工具时按需检查。
  */
-function definitionsFor(
-  tools: HostToolsLike,
-  scope: unknown,
-): Map<string, HostToolDefinitionLike> {
-  const merged = globalDefinitions(tools);
-  if (scope === undefined) return merged;
-  let visible: readonly HostToolDefinitionLike[] | undefined;
-  try {
-    visible =
-      typeof tools.definitions === "function"
-        ? tools.definitions.call(tools, scope)
-        : undefined;
-  } catch {
-    visible = undefined;
-  }
-  for (const definition of Array.isArray(visible) ? visible : []) {
-    if (typeof definition?.name === "string" && definition.name.length > 0)
-      merged.set(definition.name, definition);
-  }
-  return merged;
+function selfCheck(tools: HostToolsLike): void {
+  if (typeof tools.getAll !== "function")
+    throw new HostSurfaceError("self-check", "tools.getAll 不可用");
+  if (typeof tools.register !== "function")
+    throw new HostSurfaceError("self-check", "tools.register 不可用");
 }
 
-/** 计算条件工具与被静态移出的工具。 */
-function classifyConditional(
+/** 读根注册表条目; 根未就绪/读失败转 HostSurfaceError。 */
+function readAll(
   tools: HostToolsLike,
-  definitions: ReadonlyMap<string, HostToolDefinitionLike>,
+  scope: unknown,
+): readonly HostToolDefinitionLike[] {
+  if (typeof tools.getAll !== "function")
+    throw new HostSurfaceError("self-check", "tools.getAll 不可用");
+  let list: readonly HostToolDefinitionLike[] | undefined;
+  try {
+    list = scope === undefined ? tools.getAll() : tools.getAll(scope);
+  } catch (error) {
+    if (isRegistryUnavailable(error))
+      throw new HostSurfaceError(
+        "root",
+        "工具根未就绪（TOOL_REGISTRY_UNAVAILABLE）",
+        error,
+      );
+    throw new HostSurfaceError(
+      "root",
+      `读工具面失败（${describeError(error)}）`,
+      error,
+    );
+  }
+  if (!Array.isArray(list))
+    throw new HostSurfaceError(
+      "root",
+      scope === undefined
+        ? "tools.getAll 未返回数组"
+        : "tools.getAll(agent) 未返回数组",
+    );
+  return list;
+}
+
+/** 把定义数组转成按名映射; 非对象/空名条目忽略（宿主已做合法性校验）。 */
+function byName(
+  list: readonly HostToolDefinitionLike[],
+): Map<string, HostToolDefinitionLike> {
+  const map = new Map<string, HostToolDefinitionLike>();
+  for (const definition of list) {
+    if (
+      definition !== null &&
+      typeof definition === "object" &&
+      typeof definition.name === "string" &&
+      definition.name.length > 0
+    )
+      map.set(definition.name, definition);
+  }
+  return map;
+}
+
+/** 读 unscoped 全集（用于通配展开）; 失败时退回可见集与自有集。 */
+function universeFor(
+  tools: HostToolsLike,
+  visible: ReadonlyMap<string, HostToolDefinitionLike>,
+  owned: ReadonlySet<string>,
+): Set<string> {
+  const names = new Set<string>([...visible.keys(), ...owned]);
+  try {
+    const all = tools.getAll?.();
+    if (Array.isArray(all)) {
+      for (const definition of all) {
+        if (
+          definition !== null &&
+          typeof definition === "object" &&
+          typeof definition.name === "string" &&
+          definition.name.length > 0
+        )
+          names.add(definition.name);
+      }
+    }
+  } catch {
+    /* 全集只用于通配展开, 读失败时退回可见集与自有集 */
+  }
+  return names;
+}
+
+/** 显式条件名单分类: 条件 / 允许 / 移出。 */
+function classifyConditional(
   config: ResolvedConfig,
   owned: ReadonlySet<string>,
-): { conditional: ReadonlySet<string>; denied: ReadonlySet<string> } {
+  universe: ReadonlySet<string>,
+): {
+  readonly conditional: ReadonlySet<string>;
+  readonly allowed: ReadonlySet<string>;
+  readonly denied: ReadonlySet<string>;
+} {
   const conditional = new Set<string>();
-  const executable = tools.executable;
-  if (typeof executable === "function") {
-    const plain = new Set(config.plainWhenTools);
-    for (const name of definitions.keys()) {
-      if (owned.has(name) || plain.has(name)) continue;
-      let result: HostToolDefinitionLike | undefined;
-      try {
-        result = executable.call(tools, name);
-      } catch {
-        result = undefined;
-      }
-      if (result === undefined) conditional.add(name);
+  for (const pattern of config.conditionalTools) {
+    const wildcard = /[*?]/u.test(pattern);
+    if (!wildcard) {
+      if (!owned.has(pattern)) conditional.add(pattern);
+      continue;
+    }
+    for (const name of universe) {
+      if (!owned.has(name) && matchGlob(pattern, name)) conditional.add(name);
     }
   }
+  for (const name of config.plainWhenTools) conditional.delete(name);
   const allowed = new Set(config.allowedWhenTools);
-  const denied = new Set([...conditional].filter((name) => !allowed.has(name)));
-  return { conditional, denied };
+  const denied = new Set<string>();
+  for (const name of conditional) if (!allowed.has(name)) denied.add(name);
+  return { conditional, allowed, denied };
 }
 
-/** 读 `schemas()` 投影（不可读或非数组时回 undefined）。 */
-function schemaProjection(
-  tools: HostToolsLike,
-  scope: unknown,
-): readonly HostToolSchemaLike[] | undefined {
-  const schemas = tools.schemas;
-  if (typeof schemas !== "function") return undefined;
-  try {
-    const visible =
-      scope === undefined ? schemas.call(tools) : schemas.call(tools, scope);
-    return Array.isArray(visible) ? visible : undefined;
-  } catch {
-    return undefined;
+/**
+ * 初始工具集合: 精确名一律保留（可暂未出现在可见面, 如异步到达的 web_*）; 通配模式按
+ * 已知名字展开, 未命中任何工具时告警一次。
+ */
+function initialSetFor(
+  config: ResolvedConfig,
+  visible: ReadonlyMap<string, HostToolDefinitionLike>,
+  owned: ReadonlySet<string>,
+  declaredInitial: ReadonlySet<string>,
+  universe: ReadonlySet<string>,
+  warnOnce: (key: string, message: string) => void,
+): Set<string> {
+  const known = new Set<string>([...visible.keys(), ...owned, ...universe]);
+  const initial = new Set<string>();
+  const unknownPatterns = new Set<string>();
+  for (const pattern of config.initialTools) {
+    if (!/[*?]/u.test(pattern)) {
+      initial.add(pattern);
+      continue;
+    }
+    let hit = false;
+    for (const name of known) {
+      if (matchGlob(pattern, name)) {
+        initial.add(name);
+        hit = true;
+      }
+    }
+    if (!hit) unknownPatterns.add(pattern);
   }
-}
-
-/** 从 `schemas()` 投影取名字集合。 */
-function schemaNames(
-  projection: readonly HostToolSchemaLike[] | undefined,
-): readonly string[] {
-  if (projection === undefined) return [];
-  return projection
-    .map((schema) => schema.name)
-    .filter((name): name is string => typeof name === "string");
+  if (unknownPatterns.size > 0)
+    warnOnce(
+      "initial-patterns",
+      `initialTools 未命中任何工具: ${[...unknownPatterns].sort().join(", ")}`,
+    );
+  for (const name of declaredInitial) initial.add(name);
+  return initial;
 }
 
 /**
  * 接入宿主工具面。
  *
- * @returns 接入结果（已含撤销手段）。
- * @throws `HostSurfaceError` 时已回退（撤掉本函数做过的全部登记）。
+ * 先探测根注册表（`getAll()`）: 根未就绪抛 phase=root 供接线层延迟重试; PTC 根只暴露
+ * `run_code` 时抛 phase=ptc 供接线层跳过接管。随后对已有根 Agent 逐个接入; 新根 Agent
+ * 由 `admit` 补做。
  */
 export function installHostSurfaces(options: InstallHostOptions): HostSurfaces {
   const { tools, catalog, config, owned, declaredInitial, warnOnce } = options;
   selfCheck(tools);
 
-  const definitions = globalDefinitions(tools);
-  // 装配期的全局视图只作初值: 每建立作用域时会按该作用域重读（见 definitionsFor）。
-  const denied = new Set<string>(
-    classifyConditional(tools, definitions, config, owned).denied,
-  );
-
-  // 初始集: 通配展开 ∪ 显式声明的初始工具, 去掉被静态移出的条件工具。
-  const known = [...new Set([...definitions.keys(), ...owned])];
-  const expanded = expandInitialTools(config.initialTools, known);
-  if (expanded.unknown.length > 0)
-    warnOnce(
-      "initial-patterns",
-      `initialTools 未命中任何工具: ${expanded.unknown.join(", ")}`,
+  // 根探测: unscoped 视图可读即根已就绪; PTC 根只暴露 run_code, 不接管。
+  const rootEntries = readAll(tools, undefined);
+  if (
+    rootEntries.length > 0 &&
+    rootEntries.every(
+      (entry) =>
+        entry !== null &&
+        typeof entry === "object" &&
+        entry.name === "run_code",
+    )
+  )
+    throw new HostSurfaceError(
+      "ptc",
+      "PTC 根仅暴露 run_code, c-tool 不接管 PTC 工具面",
     );
-  const initial = new Set<string>([...expanded.names, ...declaredInitial]);
-  const hiddenInitial = [...initial].filter((name) => denied.has(name));
-  if (hiddenInitial.length > 0) {
-    warnOnce(
-      "initial-hidden",
-      `initialTools 含白名单外条件工具: ${hiddenInitial.join(", ")}; 已按静态移出处理`,
-    );
-    for (const name of hiddenInitial) initial.delete(name);
-  }
 
-  // 作用域: 根代理各自一份（`scope: "all"` 时连子代理一起管）; 无代理注册表时退回插件级。
-  const scopeAll = config.scope === "all";
-  const targets: SurfaceTarget[] = [];
-  const agents = resolveHostAgents(options.ctx);
-  const rootAgents: HostAgentLike[] = [];
-  if (agents !== undefined && typeof agents.list === "function") {
-    for (const agent of agents.list() ?? []) {
-      if (scopeAll || isRootAgent(agent)) rootAgents.push(agent);
-    }
-  }
-  for (const agent of rootAgents) {
-    const agentTools = toolsFaceOf(agent.ctx);
-    if (agentTools === undefined) continue;
-    targets.push({ key: String(agent.id), tools: agentTools, scope: agent });
-  }
-  if (targets.length === 0 && rootAgents.length === 0)
-    targets.push({ key: "ctx", tools, scope: undefined });
-
-  const installs = new Map<string, TargetInstall>();
   const managed = new Set<string>();
+  const denied = new Set<string>();
+  const initial = new Set<string>();
+  const installs = new Map<string, TargetInstall>();
   const disposed = { value: false };
-  const adopted: string[] = [];
 
-  /** 撤掉全部已做的登记（影子 / 静态移出）并移除收编条目。 */
   const rollback = (): void => {
     for (const record of [...installs.values()].reverse()) {
       for (const dispose of record.disposers.splice(0).reverse()) {
@@ -477,7 +516,7 @@ export function installHostSurfaces(options: InstallHostOptions): HostSurfaces {
       }
     }
     installs.clear();
-    for (const name of adopted.splice(0)) catalog.remove(name);
+    for (const name of [...managed]) catalog.remove(name);
     managed.clear();
   };
 
@@ -497,7 +536,6 @@ export function installHostSurfaces(options: InstallHostOptions): HostSurfaces {
       source: "host",
     };
     catalog.put(entry);
-    adopted.push(name);
     return entry;
   };
 
@@ -526,95 +564,137 @@ export function installHostSurfaces(options: InstallHostOptions): HostSurfaces {
     });
   };
 
-  /** 接入一个作用域（静态移出 + 影子 + 残留核对）。 */
+  /** 登记被拒回滚: 撤掉该作用域已登记项与收编条目。 */
+  const cleanupTarget = (key: string): void => {
+    const record = installs.get(key);
+    installs.delete(key);
+    if (record === undefined) return;
+    for (const dispose of record.disposers.splice(0).reverse()) {
+      try {
+        dispose();
+      } catch {
+        /* 忽略 */
+      }
+    }
+    for (const name of record.adopted) {
+      if (
+        ![...installs.values()].some((other) => other.adopted.includes(name))
+      ) {
+        managed.delete(name);
+        catalog.remove(name);
+      }
+    }
+  };
+
+  /** 接入一个根 Agent 作用域（显式条件移出 + 影子 + 残留/影子自检）。 */
   const installTarget = (target: SurfaceTarget): void => {
     if (installs.has(target.key)) return;
-    if (
-      typeof target.tools.register !== "function" ||
-      typeof target.tools.schemas !== "function"
-    )
+    const register = target.tools.register;
+    if (typeof register !== "function")
       throw new HostSurfaceError(
         "self-check",
-        `作用域 ${target.key} 缺少 tools.register / tools.schemas`,
+        `作用域 ${target.key} 缺少 tools.register`,
       );
     const record: TargetInstall = { disposers: [], adopted: [] };
     installs.set(target.key, record);
 
-    // 本作用域的可见定义与判定: 宿主工具按作用域可见, 装配早期的全局视图可能为空,
-    // 故收编名单一律按目标作用域重读, 不复用装配期的全局快照。
-    const local = definitionsFor(target.tools, target.scope);
-    const localClass = classifyConditional(target.tools, local, config, owned);
-    const localInitial = new Set<string>([
-      ...expandInitialTools(config.initialTools, [
-        ...new Set([...local.keys(), ...owned]),
-      ]).names,
-      ...declaredInitial,
-    ]);
-    for (const name of localClass.denied) localInitial.delete(name);
-
-    // 静态移出: 白名单外的条件工具一次性从本作用域模型面移除。
-    // 宿主只允许在 agent 作用域上 restrict, 无作用域时退化为「按普通工具收编, 不隐藏」。
-    const hidden = new Set<string>();
-    if (localClass.denied.size > 0) {
-      if (target.scope === undefined) {
-        warnOnce(
-          `deny-unscoped:${target.key}`,
-          `作用域 ${target.key} 无法静态移出条件工具（${[...localClass.denied].sort((a, b) => a.localeCompare(b)).join(", ")}）: 已按普通工具收编, 未隐藏`,
-        );
-      } else {
-        if (typeof target.tools.restrict !== "function")
-          throw new HostSurfaceError(
-            "deny",
-            `作用域 ${target.key} 缺少 tools.restrict, 无法隐藏条件工具`,
-          );
-        let dispose: unknown;
-        try {
-          dispose = target.tools.restrict.call(target.tools, {
-            deny: [...localClass.denied].sort((a, b) => a.localeCompare(b)),
-          });
-        } catch (error) {
-          throw new HostSurfaceError(
-            "deny",
-            `静态移出条件工具失败（${String(error)}）`,
-          );
-        }
-        record.disposers.push(asDisposer(dispose));
-        for (const name of localClass.denied) hidden.add(name);
-      }
+    const localVisible = byName(readAll(target.tools, target.scope));
+    const universe = universeFor(target.tools, localVisible, owned);
+    const localClass = classifyConditional(config, owned, universe);
+    const localInitial = initialSetFor(
+      config,
+      localVisible,
+      owned,
+      declaredInitial,
+      universe,
+      warnOnce,
+    );
+    const hiddenInitial = [...localInitial].filter((name) =>
+      localClass.denied.has(name),
+    );
+    if (hiddenInitial.length > 0) {
+      warnOnce(
+        "initial-hidden",
+        `initialTools 含白名单外条件工具: ${hiddenInitial.join(", ")}; 已按静态移出处理`,
+      );
+      for (const name of hiddenInitial) localInitial.delete(name);
     }
 
-    // 残留核对: 模型面不得再出现被移出的条件工具名。
-    const afterDeny = schemaProjection(target.tools, target.scope);
-    if (afterDeny === undefined)
-      throw new HostSurfaceError(
-        "residual",
-        `无法核对 schemas(${target.key}), 不能确认条件工具已隐藏`,
+    // 静态移出: 白名单外的显式条件工具在 Agent 作用域预先 deny（接受尚未提供的名字）。
+    if (localClass.denied.size > 0) {
+      if (typeof target.tools.restrict !== "function")
+        throw new HostSurfaceError(
+          "deny",
+          `作用域 ${target.key} 缺少 tools.restrict, 无法静态移出条件工具`,
+        );
+      let dispose: unknown;
+      try {
+        dispose = target.tools.restrict.call(target.tools, {
+          deny: [...localClass.denied].sort((a, b) => a.localeCompare(b)),
+        });
+      } catch (error) {
+        throw new HostSurfaceError(
+          "deny",
+          `条件工具静态移出失败（${describeError(error)}）`,
+          error,
+        );
+      }
+      record.disposers.push(asDisposer(dispose));
+      // 残留核对: 模型面不得再出现被移出的条件工具名。
+      let afterDeny: Map<string, HostToolDefinitionLike>;
+      try {
+        afterDeny = byName(readAll(target.tools, target.scope));
+      } catch (error) {
+        if (error instanceof HostSurfaceError && error.phase === "root")
+          throw error;
+        throw new HostSurfaceError(
+          "residual",
+          `无法核对静态移出结果（${describeError(error)}）`,
+          error,
+        );
+      }
+      const leaked = [...localClass.denied].filter((name) =>
+        afterDeny.has(name),
       );
-    const leaked = schemaNames(afterDeny).filter((name) => hidden.has(name));
-    if (leaked.length > 0)
-      throw new HostSurfaceError(
-        "residual",
-        `静态移出后模型面仍有残留: ${leaked.join(", ")}`,
-      );
+      if (leaked.length > 0)
+        throw new HostSurfaceError(
+          "residual",
+          `静态移出后模型面仍有残留: ${leaked.join(", ")}`,
+        );
+    }
 
-    // 影子注册: 非初始、非条件、非本包登记的工具收短呈现。
+    // 影子注册: 非初始、非条件、非本包登记、未被移出的工具收短呈现。
+    let afterDeny: Map<string, HostToolDefinitionLike>;
+    try {
+      afterDeny = byName(readAll(target.tools, target.scope));
+    } catch (error) {
+      if (error instanceof HostSurfaceError && error.phase === "root")
+        throw error;
+      throw new HostSurfaceError(
+        "residual",
+        `无法核对工具面（${describeError(error)}）`,
+        error,
+      );
+    }
     const shadowed: string[] = [];
-    for (const name of [...local.keys()].sort((a, b) => a.localeCompare(b))) {
-      // 条件工具不动: 白名单内的保留宿主原样, 白名单外的已被静态移出。
+    for (const name of [...afterDeny.keys()].sort((a, b) =>
+      a.localeCompare(b),
+    )) {
       if (
         owned.has(name) ||
         localInitial.has(name) ||
         localClass.conditional.has(name) ||
-        hidden.has(name)
+        localClass.denied.has(name)
       )
         continue;
-      const definition = local.get(name);
+      const definition = afterDeny.get(name);
       if (definition === undefined) continue;
       const entry = adopt(name, definition);
       record.adopted.push(name);
       managed.add(name);
       try {
-        const dispose = target.tools.register?.(
+        const dispose = register.call(
+          target.tools,
           shadowDefinition(definition, entry),
         );
         record.disposers.push(asDisposer(dispose));
@@ -623,49 +703,66 @@ export function installHostSurfaces(options: InstallHostOptions): HostSurfaces {
         // 注册失败也纳管: 未揭示先拒绝, 揭示后放行（宁多拦不绕过门禁）。
         warnOnce(
           `shadow-failed:${target.key}:${name}`,
-          `工具 ${name} 的短定义注册失败（${String(error)}）; 仍按未揭示拒绝`,
+          `工具 ${name} 的短定义注册失败（${describeError(error)}）; 仍按未揭示拒绝`,
         );
       }
     }
 
-    // 影子自检: 已注册影子的说明必须等于短说明。
+    // 影子自检: 已注册影子的说明必须等于短说明（经 getAll(agent) 核对）。
     if (shadowed.length > 0) {
-      const projection = schemaProjection(target.tools, target.scope);
-      if (projection === undefined)
+      let projection: Map<string, HostToolDefinitionLike>;
+      try {
+        projection = byName(readAll(target.tools, target.scope));
+      } catch (error) {
+        if (error instanceof HostSurfaceError && error.phase === "root")
+          throw error;
         throw new HostSurfaceError(
           "residual",
-          `无法核对 schemas(${target.key}), 不能确认短说明已生效`,
+          `无法核对影子呈现（${describeError(error)}）`,
+          error,
         );
-      const byName = new Map(
-        projection
-          .filter((schema) => typeof schema.name === "string")
-          .map((schema) => [schema.name as string, schema]),
-      );
+      }
       for (const name of shadowed) {
         const entry = catalog.get(name);
-        const schema = byName.get(name);
-        if (entry === undefined || schema === undefined) {
+        const definition = projection.get(name);
+        if (entry === undefined || definition === undefined)
           throw new HostSurfaceError(
             "residual",
-            `影子自检失败: ${name} 不在 schemas(${target.key}) 视图内`,
+            `影子自检失败: ${name} 不在 getAll(${target.key}) 视图内`,
           );
-        }
-        if (schema.description !== entry.shortDescription) {
+        if (definition.description !== entry.shortDescription)
           throw new HostSurfaceError(
             "residual",
             `影子自检失败: ${name} 的模型面说明与短说明不一致`,
           );
-        }
       }
     }
 
-    // 汇总到整包视图（返回值的 initial / denied 供门禁与诊断读取）。
     for (const name of localInitial) initial.add(name);
     for (const name of localClass.denied) denied.add(name);
   };
 
+  // 已有根 Agent 在接管时接入; 新 Agent 由 admit 补做。
+  const agents = resolveHostAgents(options.ctx);
+  const rootAgents: HostAgentLike[] = [];
+  if (agents !== undefined && typeof agents.list === "function") {
+    for (const agent of agents.list() ?? []) {
+      if (config.scope === "all" || isRootAgent(agent)) rootAgents.push(agent);
+    }
+  }
+  const initialTargets: SurfaceTarget[] = [];
+  for (const agent of rootAgents) {
+    const agentTools = toolsFaceOf(agent.ctx);
+    if (agentTools === undefined) continue;
+    initialTargets.push({
+      key: String(agent.id),
+      tools: agentTools,
+      scope: agent,
+    });
+  }
+
   try {
-    for (const target of targets) installTarget(target);
+    for (const target of initialTargets) installTarget(target);
   } catch (error) {
     rollback();
     throw error;
@@ -675,7 +772,9 @@ export function installHostSurfaces(options: InstallHostOptions): HostSurfaces {
     managed,
     denied,
     initial,
-    targets: [...targets.map((target) => target.key)],
+    get targets(): readonly string[] {
+      return [...installs.keys()];
+    },
     dispose(): void {
       if (disposed.value) return;
       disposed.value = true;
@@ -683,53 +782,23 @@ export function installHostSurfaces(options: InstallHostOptions): HostSurfaces {
     },
     admit(agent: HostAgentLike): void {
       if (disposed.value) return;
-      if (!scopeAll && !isRootAgent(agent)) return;
+      if (config.scope !== "all" && !isRootAgent(agent)) return;
       const agentTools = toolsFaceOf(agent.ctx);
       if (agentTools === undefined) return;
       const key = String(agent.id);
+      if (installs.has(key)) return;
       try {
         installTarget({ key, tools: agentTools, scope: agent });
       } catch (error) {
-        // 该代理不接管: 撤掉本作用域已做的登记, 其他代理照常。
-        const record = installs.get(key);
-        installs.delete(key);
-        if (record !== undefined) {
-          for (const dispose of record.disposers.splice(0).reverse()) {
-            try {
-              dispose();
-            } catch {
-              /* 忽略 */
-            }
-          }
-          for (const name of record.adopted) {
-            managed.delete(name);
-            catalog.remove(name);
-          }
-        }
+        cleanupTarget(key);
         warnOnce(
           `agent-admit:${key}`,
-          `代理 ${key} 接入失败（${String(error)}）; 本代理不接管`,
+          `代理 ${key} 接入失败（${describeError(error)}）; 本代理不接管`,
         );
       }
     },
     release(agentId: string): void {
-      const record = installs.get(agentId);
-      if (record === undefined) return;
-      installs.delete(agentId);
-      for (const dispose of record.disposers.splice(0).reverse()) {
-        try {
-          dispose();
-        } catch {
-          /* 忽略 */
-        }
-      }
-      for (const name of record.adopted)
-        if (
-          ![...installs.values()].some((other) => other.adopted.includes(name))
-        ) {
-          managed.delete(name);
-          catalog.remove(name);
-        }
+      cleanupTarget(agentId);
     },
   };
 }

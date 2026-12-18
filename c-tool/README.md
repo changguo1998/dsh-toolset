@@ -6,9 +6,9 @@ DSH（DeepSeek Harness）进程内插件：工具注册与咨询 —— 统一�
 
 ## 状态
 
-批次 2 实现完成：登记入口、catalog、`c_tool_query`、未揭示门禁、宿主工具面影子注册与冻结全部落地；机制与时序见 `DESIGN.md`。
+批次 2 实现完成，并已按 `dsh 0.3.0-rc.4` 工具根注册表适配（2026-12-18；仅适配 `0.3.0-rc.4`，不兼容 `0.2.2-rc.5`）：登记入口、catalog、`c_tool_query`、未揭示门禁、宿主工具面影子注册与冻结全部落地；机制与时序见 `DESIGN.md`。
 
-宿主工具的收编与影子注册按**目标作用域**重读 `definitions(scope)`：装配期全局视图可能为空，宿主工具通常要到根代理出现（`agent/created`）时才可见；无作用域时无法 `restrict`，条件工具只告警（`deny-unscoped`）并保持宿主原样。
+宿主工具的收编与影子注册按**根 Agent 作用域**重读 `getAll(agent)`：`c-tool` 装配期通常还没有 Agent，工具面要到 `agent/created` 才可见；rc.4 实测部分条件工具提供方（如 `tool-agent-team`）的 `agent/created` 监听器晚于 `c-tool` 运行，故新 Agent 的接管延后到当前宏任务末尾，并会在首条 `agent/inbox/inserted` / `agent/inbox/claimed` 前兜底补做。条件工具按显式 `conditionalTools` 名单（缺省覆盖 rc.4 已知条件工具）+ `plainWhenTools` / `allowedWhenTools` 分类；白名单外的条件工具在 Agent 作用域用 `restrict({ deny })` 预先移出（`deny` 接受尚未提供的名字）。本包不接管 PTC 工具面：检测到 PTC 根（仅 `run_code`）时只告警一次并保持宿主原样。宿主工具根未就绪（`TOOL_REGISTRY_UNAVAILABLE`）时暂不接管，监听 `tools/change` 重试，期间 `cTool.register` 的工具先按完整定义登记、接管成功后重呈现为短定义。
 
 ## 服务面
 
@@ -29,22 +29,24 @@ profile 的 `cordis.patch.yml` 在本条目 `c-tool` 下追加 `config`：
 | ---- | ------------------ | --------- | -------------------------------------------------------------------------------------------------------- |
 | 1    | `enabled`          | `true`    | 总开关                                                                                                   |
 | 2    | `scope`            | `"root"`  | 管理范围：`root` 只管根代理、子代理会话跳过；`all` 把子代理作用域一并接管（初始作用域与 `admit` 都放宽） |
-| 3    | `initialTools`     | 13 个全名 | 初始工具名单（fnmatch 支持 `*` / `?`；缺省为 13 个宿主工具全名），未命中模式告警；缺省见下文             |
-| 4    | `allowedWhenTools` | `[]`      | 条件工具白名单：命中者保留宿主原样，其余一次性静态移出                                                   |
-| 5    | `plainWhenTools`   | 6 个      | 条件豁免名单：命中者按普通工具处理（初始保留完整定义，非初始收短并揭示）；缺省见下文                     |
+| 3    | `initialTools`     | 13 个全名 | 初始工具名单（fnmatch 支持 `*` / `?`；精确名一律视为初始，通配模式按已知工具名展开、未命中告警一次）     |
+| 4    | `conditionalTools` | 10 个全名 | 条件工具显式名单（精确名或通配；缺省覆盖 rc.4 已知条件工具），未列入名单的可见工具按普通工具收短         |
+| 5    | `allowedWhenTools` | `[]`      | 条件工具白名单：命中者保留宿主原样（不静态移出、不注册影子）                                             |
+| 6    | `plainWhenTools`   | 6 个      | 条件豁免名单：命中者按普通工具处理（初始保留完整定义，非初始收短并揭示）；缺省见下文                     |
 
-缺省名单（2026-12-15 用户裁定）在代码 `config.ts` 的 `DEFAULT_INITIAL_TOOLS` / `DEFAULT_PLAIN_WHEN_TOOLS` 与 bundle 的 `cordis.patch.yml` 各写一遍并保持一致：
+缺省名单（初始与豁免名单沿用 2026-12-15 用户裁定；条件工具名单为 2026-12-18 D2 选 c 的显式口径）在代码 `config.ts` 与 bundle 的 `cordis.patch.yml` 各写一遍并保持一致：
 
-1. `initialTools`（13 个宿主工具全名）：`read` / `glob` / `grep` / `ask_user_question` / `skill` / `write` / `edit` / `read_image` / `job_output` / `job_list` / `job_kill` / `web_search` / `web_fetch`。
-2. `plainWhenTools`（6）：`web_search` / `web_fetch` / `team_task_create` / `team_task_list` / `team_task_get` / `team_task_update`。其中 `web_*` 同时在初始名单，留在本名单只为不被当作白名单外条件工具静态移出；`team_task_*` 非初始，走短说明 + 揭示。
-3. 经 `cTool.register` 登记的仓内工具不走 `initialTools`：初始身份由各自登记声明 `initial: true` 决定（当前 `c_tool_query` / `c_run` / `c_flow_*` / `c_file_*`）；`c_channel` / `c_group` / `coagent` 不声明初始。
-4. 显式给任一名单即整体替换缺省（不做并集）；宿主没挂的工具名只会触发一次「未命中」告警。
+1. `initialTools`（13 个宿主工具全名）：`read` / `glob` / `grep` / `ask_user_question` / `skill` / `write` / `edit` / `read_image` / `job_output` / `job_list` / `job_kill` / `web_search` / `web_fetch`。精确名即使暂未出现在可见面也保留初始身份（如异步到达的 `web_*`）；通配模式未命中时告警一次。
+2. `conditionalTools`（10 个 rc.4 已知条件工具）：`web_search` / `web_fetch` / `team_task_create` / `team_task_list` / `team_task_get` / `team_task_update` / `exit_plan_mode` / `document_render` / `document_convert` / `document_recalculate`。其中 `web_*` 与 `team_task_*` 同时在 `plainWhenTools`，按普通工具处理；`exit_plan_mode` 与 `document_*` 默认被静态移出。本仓 profile 停挂官方 plan-mode，即使挂载也不会使用其工具（`exit_plan_mode` 已在缺省条件名单中预先 deny）。
+3. `plainWhenTools`（6）：`web_search` / `web_fetch` / `team_task_create` / `team_task_list` / `team_task_get` / `team_task_update`。其中 `web_*` 同时在初始名单，留在本名单只为不被当作白名单外条件工具静态移出；`team_task_*` 非初始，走短说明 + 揭示。
+4. 经 `cTool.register` 登记的仓内工具不走 `initialTools`：初始身份由各自登记声明 `initial: true` 决定（当前 `c_tool_query` / `c_run` / `c_flow_*` / `c_file_*`）；`c_channel` / `c_group` / `coagent` 不声明初始。
+5. 显式给任一名单即整体替换缺省（不做并集）；新增宿主条件工具时须同步 `conditionalTools`（D2 选 c 的维护代价），否则其可见时会被当普通工具收短。
 
 ## 依赖与降级
 
 1. c-boundary 是硬依赖：缺面或门禁注册失败即整体不接管、回退宿主默认并告警一次。
 2. c-memory 只在揭示时用 `ctx.get("cMemory")` 取，不进 `inject`、不列入 `package.json` 依赖；缺面时揭示仍写授权、只告警一次且不阻断；缺 S 级写口只告警一次并按「授权只存进程内」处理。S 级写入同步抛错或异步拒绝（如会话释放后 `cPath` 已无法解析目录）也只告警一次，不向上抛、不影响会话切换与工具使用；首次揭示时已落盘的授权不受后续释放失败影响。
-3. 宿主工具面缺失、自检失败、静态移出失败或残留核对失败：整体不接管，宿主工具表保持默认。
+3. 宿主工具面缺失、自检失败、静态移出失败或残留核对失败：整体不接管，宿主工具表保持默认。根未就绪（`TOOL_REGISTRY_UNAVAILABLE`）例外：等待 `tools/change` 重试（只告警 `root-pending` 一次）；PTC 根只告警 `ptc-unsupported` 一次并保持宿主原样，不做 PTC 适配。
 
 ## 测试
 

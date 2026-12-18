@@ -23,7 +23,7 @@ import { FakeCtx, FakeMemory } from "./fake-ctx.ts";
 
 /** 造一个 c-tool ctx（带假 cMemory）。 */
 function makeCtx(): FakeCtx {
-  const ctx = new FakeCtx();
+  const ctx = new FakeCtx({ agents: [{ id: "root" }] });
   ctx.host.addTool({
     name: "bash",
     description: "执行命令。完整说明第二段",

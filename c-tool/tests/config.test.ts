@@ -73,3 +73,43 @@ test("缺省初始名单按当前工具面展开: 未挂载的名字只告警不
   assert.deepEqual([...expanded.names], ["glob", "read"]);
   assert.equal(expanded.unknown.length, 11);
 });
+
+test("条件工具显式名单: 缺省覆盖 rc.4 已知条件工具, 显式给名单整体替换", () => {
+  const config = resolveConfig();
+  assert.deepEqual(
+    [...config.conditionalTools],
+    [
+      "web_search",
+      "web_fetch",
+      "team_task_create",
+      "team_task_list",
+      "team_task_get",
+      "team_task_update",
+      "exit_plan_mode",
+      "document_render",
+      "document_convert",
+      "document_recalculate",
+    ],
+  );
+  assert.equal(
+    config.conditionalTools.includes("exit_plan_mode"),
+    true,
+    "完全不使用宿主 plan-mode 工具: 其工具在缺省条件名单内, 且不在 plain/allowed 名单",
+  );
+  assert.equal(config.plainWhenTools.includes("exit_plan_mode"), false);
+  assert.equal(config.allowedWhenTools.includes("exit_plan_mode"), false);
+
+  const custom = resolveConfig({
+    conditionalTools: ["exit_plan_mode", "doc_*"],
+  });
+  assert.deepEqual([...custom.conditionalTools], ["exit_plan_mode", "doc_*"]);
+});
+
+test("条件工具名单非法: 非法数组项剔掉并告警, 非数组回退缺省", () => {
+  const config = resolveConfig({ conditionalTools: [1, "exit_plan_mode"] });
+  assert.deepEqual([...config.conditionalTools], ["exit_plan_mode"]);
+  assert.match(config.notices.join(" | "), /conditionalTools 含非法项/);
+  const notArray = resolveConfig({ conditionalTools: "exit_plan_mode" });
+  assert.equal(notArray.conditionalTools.length, 10);
+  assert.match(notArray.notices.join(" | "), /conditionalTools 不是数组/);
+});

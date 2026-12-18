@@ -73,7 +73,7 @@ test("scope=all：子代理作用域也被接管（与根代理同口径）", ()
   dispose();
 });
 
-test("scope=all：装配后新出现的子代理经 agent/created 补做", () => {
+test("scope=all：装配后新出现的子代理经 agent/created 补做（延后到当前宏任务末）", async () => {
   const ctx = makeCtx();
   const dispose = apply(ctx, { scope: "all" });
   const late = ctx.host.createAgent({ id: "sub2", subagent: true });
@@ -81,6 +81,7 @@ test("scope=all：装配后新出现的子代理经 agent/created 补做", () =>
   for (const entry of ctx.handlers.get("agent/created") ?? []) {
     entry.handler({ agent: late });
   }
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
   const after = descriptionOf(ctx, "sub2", "custom_tool");
   assert.ok(after !== undefined);
   assert.notEqual(after, FULL, "补做后子代理作用域被接管");

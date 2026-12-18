@@ -1,12 +1,13 @@
 /**
  * c-tool 用例的假宿主 ctx（不启宿主进程）。
  *
- * 职责: 提供宿主工具面（全局层 + agent 作用域影子层 + `restrict` 静态移出 + `schemas()`
- *   投影 + `executable()` 条件判定）、假代理注册表、假 cBoundary、假 cMemory、假事件订阅,
- *   并记录 `logger.warn` 行（用例据此断言告警条数）。
+ * 职责: 按 rc.4 根注册表口径模拟宿主工具面 —— 全局层登记、`getAll(scope)` 可见视图、
+ *   `AgentToolRegistry` 式的条件工具（默认不提供, 可显式 offer 给代理）、agent 作用域影子与
+ *   `restrict({ deny })`、PTC 根模拟、根未就绪（TOOL_REGISTRY_UNAVAILABLE）模拟; 以及假代理
+ *   注册表、假 cBoundary、假 cMemory、假事件订阅, 并记录 `logger.warn` 行。
  * 边界: 只服务本包用例; 不模拟会话日志与真实执行管线; 故障开关只用于造失败与残留。
- * 口径: 作用域语义按宿主实现 —— agent 作用域的登记按名盖过全局, 静态移出只影响继承来的
- *   全局工具, 本作用域自己的登记豁免。
+ * 口径: agent 可见 = 全局非条件工具 + 已 offer 的条件工具 + 本作用域影子 - 本作用域 deny
+ *   （`leakDeny` 打开时 deny 不生效, 用来造残留）; 静态移出只影响继承面, 本作用域影子豁免。
  */
 
 import type { BoundaryRegistrationLike } from "../src/gate.ts";
@@ -20,13 +21,25 @@ export interface FakeHandlerEntry {
 
 /** 一个 agent 作用域的登记层。 */
 interface Layer {
-  /** 本作用域登记的影子（按名盖过全局）。 */
+  /** 本作用域登记的影子（按名盖过继承面）。 */
   readonly shadows: Map<string, HostToolDefinitionLike>;
-  /** 本作用域静态移出的全局工具名。 */
+  /** 本作用域静态移出的继承工具名。 */
   readonly deny: Set<string>;
+  /** 本作用域已获提供的条件工具名。 */
+  readonly offered: Set<string>;
 }
 
-/** 假工具服务面（全局视图或某个 agent 作用域）。 */
+/** 根未就绪异常（与宿主 ToolRegistryUnavailableError 同 code/name/message 口径）。 */
+export function registryUnavailableError(): Error & { code: string } {
+  const error = new Error(
+    "The selected tool registry is unavailable. Load a native or PTC tool registry in this composition before running the agent.",
+  ) as Error & { code: string };
+  error.name = "ToolRegistryUnavailableError";
+  error.code = "TOOL_REGISTRY_UNAVAILABLE";
+  return error;
+}
+
+/** 假工具服务面（全局视图或某个 agent 作用域, rc.4 根注册表口径）。 */
 export class FakeToolsFace implements HostToolsLike {
   readonly #host: FakeHost;
   readonly #agentId: string | undefined;
@@ -36,23 +49,58 @@ export class FakeToolsFace implements HostToolsLike {
     this.#agentId = agentId;
   }
 
-  /** 当前可见定义（含本作用域影子, 已去静态移出）。 */
+  /** 当前可见定义（条件工具需已 offer; 已去静态移出; 本作用域影子盖过继承面）。 */
   visible(): Map<string, HostToolDefinitionLike> {
     const host = this.#host;
     const visible = new Map<string, HostToolDefinitionLike>();
-    const deny =
-      this.#agentId === undefined
-        ? new Set<string>()
-        : host.layerOf(this.#agentId).deny;
+    if (this.#agentId === undefined) {
+      for (const [name, definition] of host.global)
+        visible.set(name, definition);
+      return visible;
+    }
+    const layer = host.layerOf(this.#agentId);
+    const denyOn = !host.leakDeny;
     for (const [name, definition] of host.global) {
-      if (!this.#host.leakDeny && deny.has(name)) continue;
+      if (host.conditional.has(name) && !layer.offered.has(name)) continue;
+      if (denyOn && layer.deny.has(name)) continue;
       visible.set(name, definition);
     }
-    if (this.#agentId !== undefined) {
-      for (const [name, definition] of host.layerOf(this.#agentId).shadows)
-        visible.set(name, definition);
-    }
+    for (const [name, definition] of layer.shadows)
+      visible.set(name, definition);
     return visible;
+  }
+
+  /** rc.4 `getAll(scope)`; 省略 scope 为 unscoped 视图（含未 offer 的条件工具）。 */
+  getAll(scope?: unknown): readonly HostToolDefinitionLike[] | undefined {
+    const host = this.#host;
+    if (host.rootReady === false) throw registryUnavailableError();
+    if (host.ptcRoot) {
+      return [
+        {
+          name: "run_code",
+          description: "PTC run_code",
+          parameters: {},
+          execute: async () => undefined,
+        },
+      ];
+    }
+    if (scope === undefined) return [...this.unscoped()];
+    const agentId = host.agentIdOfScope(scope);
+    if (agentId === undefined) throw new Error("fake: getAll 需要 agent scope");
+    return [...new FakeToolsFace(host, agentId).visible().values()];
+  }
+
+  /** unscoped 视图: 全局层全部定义（含未 offer 的条件工具）。 */
+  unscoped(): readonly HostToolDefinitionLike[] {
+    return [...this.#host.global.values()];
+  }
+
+  get(name: string, scope?: unknown): HostToolDefinitionLike | undefined {
+    if (this.#agentId !== undefined) return this.visible().get(name);
+    if (scope === undefined) return this.#host.global.get(name);
+    const agentId = this.#host.agentIdOfScope(scope);
+    if (agentId === undefined) return undefined;
+    return new FakeToolsFace(this.#host, agentId).visible().get(name);
   }
 
   register(definition: HostToolDefinitionLike): () => void {
@@ -87,11 +135,19 @@ export class FakeToolsFace implements HostToolsLike {
       throw new Error("fake: tools.restrict 需要 agent 作用域");
     if (host.failRestrict)
       throw new Error("fake: tools.restrict 拒绝（用例造）");
-    const names = [...(filter.allow ?? []), ...(filter.deny ?? [])];
-    const unknown = names.filter((name) => !host.global.has(name));
-    if (unknown.length > 0)
-      throw new Error(`fake: restrict 含未知全局工具 ${unknown.join(", ")}`);
     const layer = host.layerOf(this.#agentId);
+    // rc.4: deny 接受任意名字（即使当前无人提供）; allow 只认继承名。
+    if (filter.allow !== undefined) {
+      const inherited = new Set<string>();
+      for (const name of host.global.keys()) {
+        if (host.conditional.has(name) && !layer.offered.has(name)) continue;
+        inherited.add(name);
+      }
+      for (const name of filter.allow) {
+        if (!inherited.has(name))
+          throw new Error(`fake: allow 含未继承的工具 ${name}`);
+      }
+    }
     const previous = new Set(layer.deny);
     for (const name of filter.deny ?? []) layer.deny.add(name);
     if (filter.allow !== undefined) {
@@ -103,38 +159,6 @@ export class FakeToolsFace implements HostToolsLike {
       layer.deny.clear();
       for (const name of previous) layer.deny.add(name);
     };
-  }
-
-  definitions(): readonly HostToolDefinitionLike[] {
-    return [...this.visible().values()];
-  }
-
-  schemas():
-    | readonly {
-        name: string;
-        description: string;
-        parameters: unknown;
-      }[]
-    | undefined {
-    if (this.#host.schemasUndefined) return undefined;
-    return [...this.visible().values()].map((definition) => ({
-      name: definition.name,
-      description:
-        typeof definition.description === "string"
-          ? definition.description
-          : "",
-      parameters: definition.parameters,
-    }));
-  }
-
-  executable(name: string): HostToolDefinitionLike | undefined {
-    if (this.#host.conditional.has(name)) return undefined;
-    return this.visible().get(name);
-  }
-
-  /** 取某个工具定义（用例直接调 `execute` 用）。 */
-  get(name: string): HostToolDefinitionLike | undefined {
-    return this.visible().get(name);
   }
 }
 
@@ -155,7 +179,7 @@ export interface FakeAgent {
 export class FakeHost {
   /** 全局层定义。 */
   readonly global = new Map<string, HostToolDefinitionLike>();
-  /** 带 `when` 的条件工具名（`executable()` 回 undefined）。 */
+  /** 条件工具名（AgentToolRegistry 式: unscoped 可见, 默认不对 Agent 提供）。 */
   readonly conditional = new Set<string>();
   /** 代理 id → 登记层。 */
   readonly layers = new Map<string, Layer>();
@@ -169,8 +193,10 @@ export class FakeHost {
   failRestrict = false;
   /** 故障开关: 静态移出后模型面仍残留（造残留失败）。 */
   leakDeny = false;
-  /** 故障开关: `schemas()` 读不到（回 undefined）。 */
-  schemasUndefined = false;
+  /** 根未就绪开关: false 时 `getAll` 抛 TOOL_REGISTRY_UNAVAILABLE。 */
+  rootReady = true;
+  /** PTC 根开关: true 时 `getAll` 只回 run_code。 */
+  ptcRoot = false;
 
   constructor(
     options: { agents?: readonly { id: string; subagent?: boolean }[] } = {},
@@ -182,15 +208,35 @@ export class FakeHost {
   layerOf(agentId: string): Layer {
     let layer = this.layers.get(agentId);
     if (layer === undefined) {
-      layer = { shadows: new Map(), deny: new Set() };
+      layer = { shadows: new Map(), deny: new Set(), offered: new Set() };
       this.layers.set(agentId, layer);
     }
     return layer;
   }
 
+  /** 由 scope 实参取 agent id（支持 FakeAgent 对象或 id 字符串）。 */
+  agentIdOfScope(scope: unknown): string | undefined {
+    if (typeof scope === "string") return scope;
+    if (scope !== null && typeof scope === "object") {
+      const id = (scope as { id?: unknown }).id;
+      if (typeof id === "string") return id;
+    }
+    return undefined;
+  }
+
   /** 登记一个全局工具（模拟其他包 / 宿主自带）。 */
   addTool(definition: HostToolDefinitionLike): void {
     this.global.set(definition.name, definition);
+  }
+
+  /** 把条件工具提供给某代理（模拟 AgentToolRegistry.set 开放可见性）。 */
+  offer(agentId: string, name: string): void {
+    this.layerOf(agentId).offered.add(name);
+  }
+
+  /** 撤回某代理的条件工具可见性（模拟 set 缩名单）。 */
+  withdraw(agentId: string, name: string): void {
+    this.layerOf(agentId).offered.delete(name);
   }
 
   /** 建一个假代理并挂进注册表。 */
@@ -221,15 +267,24 @@ export class FakeHost {
     return new FakeToolsFace(this, agentId);
   }
 
-  /** 某作用域的模型面 schema 投影（省略 agentId 为全局视图）。 */
+  /** 某作用域的模型面 schema 投影（省略 agentId 为全局 unscoped 视图）。 */
   schemasOf(agentId?: string): readonly {
     name: string;
     description: string;
     parameters: unknown;
   }[] {
-    const face =
-      agentId === undefined ? this.tools : new FakeToolsFace(this, agentId);
-    return face.schemas() ?? [];
+    const definitions =
+      agentId === undefined
+        ? [...this.global.values()]
+        : [...new FakeToolsFace(this, agentId).visible().values()];
+    return definitions.map((definition) => ({
+      name: definition.name,
+      description:
+        typeof definition.description === "string"
+          ? definition.description
+          : "",
+      parameters: definition.parameters,
+    }));
   }
 
   /** 某作用域的工具名集合（按名排序）。 */

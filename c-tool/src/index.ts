@@ -31,8 +31,10 @@ import {
 import { installGate, type BoundaryFaceLike } from "./gate.ts";
 import {
   contextFromExec,
+  HostSurfaceError,
   hostOutput,
   installHostSurfaces,
+  isRegistryUnavailable,
   resolveHostTools,
   type HostAgentLike,
   type HostSurfaces,
@@ -205,6 +207,24 @@ interface ServiceState {
   disposed: boolean;
 }
 
+/** 已登记工具的运行时记录（接管延迟成功时用于重呈现）。 */
+interface OwnedRecord {
+  /** 原始登记声明（重呈现时复用）。 */
+  readonly registration: ToolRegistration;
+  /** 校验归一后的核心字段。 */
+  readonly checked: {
+    readonly name: string;
+    readonly description: string;
+    readonly source: string;
+  };
+  /** 是否初始工具。 */
+  readonly initial: boolean;
+  /** 当前 host 定义是否为短呈现。 */
+  readonly presented: boolean;
+  /** 当前登记的注销函数。 */
+  readonly dispose: () => void;
+}
+
 /** 服务面实现: 登记入口、catalog 与只读的被拒登记投影。 */
 class CToolService implements CTool {
   readonly #catalog: Catalog;
@@ -212,6 +232,8 @@ class CToolService implements CTool {
   readonly #diagnostics: Diagnostics;
   readonly #tools: HostToolsLike | undefined;
   readonly #state: ServiceState;
+  /** 经本包登记的工具记录；接管延迟成功时按此把完整定义重呈现为短定义。 */
+  readonly #records = new Map<string, OwnedRecord>();
 
   constructor(options: {
     readonly catalog: Catalog;
@@ -274,6 +296,23 @@ class CToolService implements CTool {
 
     const initial = registration.initial === true;
     const presented = this.#state.takeover && !initial;
+    return this.#installOwned(registration, checked, initial, presented);
+  }
+
+  /** 登记一次到宿主并记录状态；调用方负责冻结/重复检查与注销旧登记。 */
+  #installOwned(
+    registration: ToolRegistration,
+    checked: {
+      readonly name: string;
+      readonly description: string;
+      readonly source: string;
+    },
+    initial: boolean,
+    presented: boolean,
+  ): ToolHandle {
+    const tools = this.#tools;
+    if (tools === undefined || typeof tools.register !== "function")
+      throw new Error("c-tool: 宿主工具服务不可用, 无法登记工具");
     const shortDescription = deriveShortDescription(
       checked.name,
       checked.description,
@@ -322,6 +361,9 @@ class CToolService implements CTool {
       if (initial) this.#state.declaredInitial.delete(checked.name);
       this.#state.managed.delete(checked.name);
       if (presented) this.#catalog.remove(checked.name);
+      const record = this.#records.get(checked.name);
+      if (record !== undefined && record.dispose === dispose)
+        this.#records.delete(checked.name);
       if (typeof disposeHost === "function") {
         try {
           (disposeHost as () => void)();
@@ -345,7 +387,53 @@ class CToolService implements CTool {
     this.#state.owned.add(checked.name);
     if (presented) this.#state.managed.add(checked.name);
     if (initial) this.#state.declaredInitial.add(checked.name);
+    this.#records.set(checked.name, {
+      registration,
+      checked,
+      initial,
+      presented,
+      dispose,
+    });
     return { name: checked.name, dispose };
+  }
+
+  /**
+   * 接管延迟成功时，把等待期间按完整定义登记的 cTool 工具重呈现为短定义。
+   *
+   * 冻结后不再改工具面（保持冻结口径）; 重呈现失败回退完整定义并告警。
+   */
+  rePresentPending(): void {
+    const pending = [...this.#records.values()].some(
+      (record) => !record.initial && !record.presented,
+    );
+    if (!pending) return;
+    if (this.#freeze.frozen) {
+      this.#diagnostics.warnOnce(
+        "re-present-frozen",
+        "工具表已冻结, 接管延迟成功后不再重呈现已登记工具（保持完整定义）",
+      );
+      return;
+    }
+    for (const [name, record] of [...this.#records]) {
+      if (record.initial || record.presented) continue;
+      record.dispose();
+      try {
+        this.#installOwned(record.registration, record.checked, false, true);
+      } catch (error) {
+        this.#diagnostics.warnOnce(
+          `re-present-failed:${name}`,
+          `接管延迟成功后重呈现 ${name} 失败（${describeError(error)}）, 回退完整定义`,
+        );
+        try {
+          this.#installOwned(record.registration, record.checked, false, false);
+        } catch (restoreError) {
+          this.#diagnostics.warnOnce(
+            `re-present-restore-failed:${name}`,
+            `重新登记 ${name} 失败（${describeError(restoreError)}）`,
+          );
+        }
+      }
+    }
   }
 
   rejectedRegistrations(): readonly RejectedRegistration[] {
@@ -468,21 +556,25 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
   mountService(ctx, service, diagnostics);
 
   let gateDispose: () => void = NOOP;
+  let rootPending = false;
+  let takingOver = false;
 
-  if (tools === undefined || typeof tools.register !== "function") {
-    diagnostics.warnOnce(
-      "no-tools",
-      "宿主工具服务不可用, 本包整体不接管（登记面仍可用, 按宿主默认登记）",
-    );
-  } else if (
-    boundary === undefined ||
-    typeof boundary.register !== "function"
-  ) {
-    diagnostics.warnOnce(
-      "no-c-boundary",
-      "cBoundary 服务面不可用, 本包整体不接管（未揭示调用无法拦, 接管即成门禁漏洞）",
-    );
-  } else {
+  /** 撤销一次未完成的接管（门禁与工具面）。 */
+  const clearTakeover = (): void => {
+    gateDispose();
+    gateDispose = NOOP;
+    state.surfaces?.dispose();
+    state.surfaces = undefined;
+    state.takeover = false;
+  };
+
+  /** 尝试接管; 根未就绪时置 rootPending 等 tools/change 重试。 */
+  const attemptTakeover = (): void => {
+    if (state.disposed || state.takeover || takingOver) return;
+    if (tools === undefined || typeof tools.register !== "function") return;
+    if (boundary === undefined || typeof boundary.register !== "function")
+      return;
+    takingOver = true;
     let surfaces: HostSurfaces | undefined;
     try {
       surfaces = installHostSurfaces({
@@ -506,37 +598,81 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
       state.surfaces = surfaces;
       state.takeover = true;
       gateDispose = gate;
+      rootPending = false;
+      // 接管态登记 `c_tool_query`（初始工具, 不受未揭示门禁）。
+      try {
+        service.register(buildQueryTool(revealDeps));
+      } catch (error) {
+        diagnostics.warnOnce(
+          "query-register-failed",
+          `c_tool_query 登记失败（${describeError(error)}）, 本包整体不接管`,
+        );
+        clearTakeover();
+        return;
+      }
+      // 等待根就绪期间已按完整定义登记的 cTool 工具, 在接管成功后重呈现为短定义。
+      try {
+        service.rePresentPending();
+      } catch (error) {
+        diagnostics.warnOnce(
+          "re-present-failed",
+          `接管延迟成功后重呈现已登记工具失败（${describeError(error)}）`,
+        );
+      }
     } catch (error) {
       surfaces?.dispose();
       state.takeover = false;
       state.surfaces = undefined;
       gateDispose = NOOP;
+      if (
+        (error instanceof HostSurfaceError && error.phase === "root") ||
+        isRegistryUnavailable(error)
+      ) {
+        rootPending = true;
+        diagnostics.warnOnce(
+          "root-pending",
+          "工具根尚未就绪（TOOL_REGISTRY_UNAVAILABLE）, 等待 tools/change 后重试接管",
+        );
+        return;
+      }
+      if (error instanceof HostSurfaceError && error.phase === "ptc") {
+        rootPending = false;
+        diagnostics.warnOnce(
+          "ptc-unsupported",
+          "检测到 PTC 工具根（仅 run_code）, c-tool 不接管 PTC 工具面, 保持宿主原样",
+        );
+        return;
+      }
+      rootPending = false;
       diagnostics.warnOnce(
         "takeover-failed",
         `宿主工具面接入失败（${describeError(error)}）, 本包整体不接管, 回退宿主默认`,
       );
+    } finally {
+      takingOver = false;
     }
-  }
-
-  // 接管态登记 `c_tool_query`（初始工具, 不受未揭示门禁）。
-  if (state.takeover) {
-    try {
-      service.register(buildQueryTool(revealDeps));
-    } catch (error) {
-      diagnostics.warnOnce(
-        "query-register-failed",
-        `c_tool_query 登记失败（${describeError(error)}）, 本包整体不接管`,
-      );
-      gateDispose();
-      gateDispose = NOOP;
-      state.surfaces?.dispose();
-      state.surfaces = undefined;
-      state.takeover = false;
-    }
-  }
+  };
 
   // 冻结订阅与代理 / 会话生命周期订阅（缺 ctx.on 时冻结不生效, 告警一次）。
   const subscriptionDisposers: Array<() => void> = [];
+  // 根注册表选择/卸载会发 tools/change（emit）; 根未就绪时据此重试接管。
+  // 监听器不能抛错: 宿主会把它算作根选择失败并回滚。
+  const onToolsChange = subscribe(
+    ctx,
+    "tools/change",
+    (): void => {
+      if (state.disposed || state.takeover || !rootPending) return;
+      try {
+        attemptTakeover();
+      } catch (error) {
+        diagnostics.warnOnce(
+          "root-retry-failed",
+          `工具根就绪后重试接管失败（${describeError(error)}）`,
+        );
+      }
+    },
+    diagnostics,
+  );
   /** 已从 S 级读回过授权的会话（每会话只读一次） */
   const loadedSessions = new Set<string>();
   const onEvent = subscribe(
@@ -569,14 +705,56 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
     },
     diagnostics,
   );
+  // rc.4 实测: 条件工具提供方（如 tool-agent-team）的 agent/created 监听器可能晚于 c-tool
+  // 运行; 立即 admit 会漏掉随后才 set(agent, names) 的 team_task_*。故新代理的接管延后到
+  // 当前宏任务末尾（全部同步创建监听器已跑完）, 并在首条收件/认领事件前兜底补做。
+  const pendingAdmits = new Map<string, ReturnType<typeof setTimeout>>();
+  const agentOfPayload = (payload: unknown): HostAgentLike | undefined => {
+    const candidate = (payload as { agent?: unknown } | undefined)?.agent;
+    return candidate !== null && typeof candidate === "object"
+      ? (candidate as HostAgentLike)
+      : undefined;
+  };
+  const scheduleAdmit = (agent: HostAgentLike): void => {
+    const id = typeof agent.id === "string" ? agent.id : "";
+    if (id.length === 0 || pendingAdmits.has(id)) return;
+    const timer = setTimeout(() => {
+      pendingAdmits.delete(id);
+      if (!state.disposed) state.surfaces?.admit(agent);
+    }, 0);
+    pendingAdmits.set(id, timer);
+  };
+  const admitBeforeStep = (payload: unknown): void => {
+    const agent = agentOfPayload(payload);
+    if (agent === undefined || state.disposed) return;
+    const id = typeof agent.id === "string" ? agent.id : "";
+    const timer = pendingAdmits.get(id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      pendingAdmits.delete(id);
+    }
+    state.surfaces?.admit(agent);
+  };
   const onAgentCreated = subscribe(
     ctx,
     "agent/created",
     (payload: unknown): void => {
-      const candidate = (payload as { agent?: unknown } | undefined)?.agent;
-      if (candidate === null || typeof candidate !== "object") return;
-      state.surfaces?.admit(candidate as HostAgentLike);
+      const agent = agentOfPayload(payload);
+      if (agent === undefined) return;
+      scheduleAdmit(agent);
     },
+    diagnostics,
+  );
+  const onInboxInserted = subscribe(
+    ctx,
+    "agent/inbox/inserted",
+    admitBeforeStep,
+    diagnostics,
+  );
+  const onInboxClaimed = subscribe(
+    ctx,
+    "agent/inbox/claimed",
+    admitBeforeStep,
     diagnostics,
   );
   const onAgentDisposed = subscribe(
@@ -586,7 +764,13 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
       const candidate = (payload as { agent?: { id?: unknown } } | undefined)
         ?.agent;
       const id = candidate?.id;
-      if (typeof id === "string") state.surfaces?.release(id);
+      if (typeof id !== "string") return;
+      const timer = pendingAdmits.get(id);
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        pendingAdmits.delete(id);
+      }
+      state.surfaces?.release(id);
     },
     diagnostics,
   );
@@ -594,9 +778,29 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
     onEvent,
     onSessionDisposed,
     onAgentCreated,
+    onInboxInserted,
+    onInboxClaimed,
     onAgentDisposed,
+    onToolsChange,
   ]) {
     if (dispose !== undefined) subscriptionDisposers.push(dispose);
+  }
+  // 首次接管尝试（订阅先就位, 根未就绪时等 tools/change）。
+  if (tools === undefined || typeof tools.register !== "function") {
+    diagnostics.warnOnce(
+      "no-tools",
+      "宿主工具服务不可用, 本包整体不接管（登记面仍可用, 按宿主默认登记）",
+    );
+  } else if (
+    boundary === undefined ||
+    typeof boundary.register !== "function"
+  ) {
+    diagnostics.warnOnce(
+      "no-c-boundary",
+      "cBoundary 服务面不可用, 本包整体不接管（未揭示调用无法拦, 接管即成门禁漏洞）",
+    );
+  } else {
+    attemptTakeover();
   }
   if (
     (ctx as Record<string, unknown>)["on"] === undefined ||
@@ -612,6 +816,8 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
     if (disposed) return;
     disposed = true;
     state.disposed = true;
+    for (const timer of pendingAdmits.values()) clearTimeout(timer);
+    pendingAdmits.clear();
     for (const dispose of subscriptionDisposers.splice(0).reverse()) {
       try {
         dispose();
