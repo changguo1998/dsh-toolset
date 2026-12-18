@@ -6,7 +6,7 @@ DSH（DeepSeek Harness）进程内集成插件集: 一组以 cordis bundle 形�
 
 当前版本是**新代**: 旧代 41 个包已删除, 21 个包已从空树按批次重建完成。方案来源是 `docs/new-generation/`(`PACKAGES.md` 定需求, `IMPLEMENTATION.md` 定接口与批次); 本文件按新代已建成的形态描述。
 
-进度: 批次 0 至 8 均已完成, 21 个包目录全部落地(即下文七个层), 批次验收与文档回写已通过。已通过批次见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`。rc.4 后续项(TUI `/tools` 与 `/fork`、`apply_patch` 策略、profile 配置核对、Node 26 测试支持)见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §5.3 与 `docs/BACKLOG.md` §1。
+进度: 批次 0 至 8 均已完成, 21 个包目录全部落地(即下文七个层), 批次验收与文档回写已通过。已通过批次见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`。rc.4 后续项(TUI `/tools` 与 `/fork`、`apply_patch` 策略、profile 配置核对)见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §5.3 与 `docs/BACKLOG.md` §1。
 
 面向 agent 的协作规范见根 `AGENTS.md`; DSH 契约对照见 `docs/host/DSH-CTX-API.md`(只读参考, 最新一次对照是 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md`)。
 
@@ -63,7 +63,7 @@ dsh-toolset/
 ```sh
 pnpm run check   # 全部子包类型检查(tsc --noEmit; 与 test 同款并行调度)
 pnpm run build   # 全部子包编译到 dist/(并行; 按 scripts/pkg-order.sh 的拓扑分波)
-pnpm run test    # 全部子包测试并行运行(scripts/test-parallel.sh; 当前需 Node 24, 见 docs/BACKLOG.md §1)
+pnpm run test    # 全部子包测试并行运行(scripts/test-parallel.sh; Node 26 基线, Node 24.16 同样可运行, 见 docs/DEVELOPMENT.md)
 pnpm run test:tui          # TUI 单包测试快捷入口
 pnpm run check:docs        # 文档与注释标准检查
 sh scripts/run-new-gen.sh  # 人工验收: 在临时 DSH_HOME + 临时 profile 里起 TUI

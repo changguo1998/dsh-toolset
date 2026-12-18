@@ -5,7 +5,7 @@
 > 口径: 本包属轻量包, 只交 `PLAN.md` 与 `TASKS.md`, 不写 `DESIGN.md`; 接 c-sync 与 c-tool 的公共面（只 `import type` 加 `ctx.get`）, 不改批次 1–2 的接口。接口引用 `docs/new-generation/IMPLEMENTATION.md` 5.0.1 的 c-channel 段、5.0.2 第 5 条、5.10、以及「批次 3 参数增补与口径收窄」第 1 条, 与 `docs/new-generation/PACKAGES.md` 第 10 节。
 
 > 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
-> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+> 测试命令为当时口径；Node 26 已移除 `--experimental-transform-types`，现行包脚本为 `node --test 'tests/*.test.ts'`（见 `docs/DEVELOPMENT.md`）。
 
 ## 1. 目标与接口引用
 

@@ -5,7 +5,7 @@
 > 口径: 本包属轻量包, 不另写 `DESIGN.md`; 第 7 节的待决项已由用户 2026-12-05 裁定, 本文按裁定口径写; 实现偏差在实现期回写第 8 节; 需求侧边界见 `docs/new-generation/PACKAGES.md` 第 11 节。
 
 > 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
-> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+> 测试命令为当时口径；Node 26 已移除 `--experimental-transform-types`，现行包脚本为 `node --test 'tests/*.test.ts'`（见 `docs/DEVELOPMENT.md`）。
 
 ## 1. 目标与接口引用
 

@@ -1,7 +1,7 @@
 # c-command 实现计划
 
 > 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
-> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+> 测试命令为当时口径；Node 26 已移除 `--experimental-transform-types`，现行包脚本为 `node --test 'tests/*.test.ts'`（见 `docs/DEVELOPMENT.md`）。
 
 依据：`docs/new-generation/IMPLEMENTATION.md` 第 4.1 / 4.3 / 5.0.1 / 5.0.3 / 5.0.5 / 5.6 节，需求侧 `docs/new-generation/PACKAGES.md` 第 6 节，宿主命令面契约见 `node_modules/@deepseek-ai/dsh/docs/subsystems/commands.zh.md`（只读引用）；旧代 `command-template` 的子命令分派只作写法参考，模板体系不承接。
 

@@ -1,7 +1,7 @@
 # c-file 实现计划
 
 > 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
-> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+> 测试命令为当时口径；Node 26 已移除 `--experimental-transform-types`，现行包脚本为 `node --test 'tests/*.test.ts'`（见 `docs/DEVELOPMENT.md`）。
 
 依据：`docs/new-generation/IMPLEMENTATION.md` 第 5.0.2 节第 6 至 8 条（模型工具 I/O）与第 5.14 节（c-file 落地要点），需求侧 `docs/new-generation/PACKAGES.md` 第 14 节；旧代 `ast-tools` / `code-map` 的检索视角只作写法参考，`hash-edit` 的锚点包装与 `md-logic` 的按节替换均不承接。
 

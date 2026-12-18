@@ -1,7 +1,7 @@
 # c-parse 任务
 
 > 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
-> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条；执行结论列数字为实现期实录。
+> 测试命令为当时口径；Node 26 已移除 `--experimental-transform-types`，现行包脚本为 `node --test 'tests/*.test.ts'`（见 `docs/DEVELOPMENT.md`）；执行结论列数字为实现期实录。
 
 每项任务的验证命令在仓库根执行, 判据为退出码 0 与固定输出; 列出的文件路径均相对仓库根。
 

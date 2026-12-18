@@ -3,7 +3,7 @@
 > 职责：记录 `dsh-v0.2.2-rc.5 → dsh-v0.3.0-rc.4` 的接口面、默认组合、运行时变化与本仓影响判定
 > 不负责：官方包全量清单（见 `HOST-PACKAGES.md`）、ctx 接口逐条研读（见 `DSH-CTX-API.md`）、升级实施
 > 过期条件：出现下一版宿主 tag 时由新对照文档接替；实装升级后同步刷新本文状态与 `HOST-PACKAGES.md`
-> 实装注记（2026-12-18）：`dsh 0.3.0-rc.4` 已装于 Node `v26.15.1` 并切换为 fnm 默认环境；c-tool 适配、安装脚本默认版本/Node 门槛、根 devDep 与锁、21 包 engines、安装脚本测试与文档回写已完成（见 §5.3）；真实 `fff` / `fff-test` 已同步并在 15:54 重启验收，工具面与门禁正常，临时 `tmp/` 与测试 tmux 会话已清理。2026-12-18 文档复核已补齐 `DSH-CTX-API.md` / `AGENT-COMPOSITION.md` / 旧升级文档注记与 `HOST-PACKAGES.md` 全量重生成；TUI `/tools`、`/fork`、`apply_patch` 等 D4 裁定、profile 配置与 Node 26 全仓测试基础设施仍待后续。全部对照以 `dsh-v0.2.2-rc.5` 与 `dsh-v0.3.0-rc.4` 两个 tag 为准。官方 clone 的 `master` 比 rc.4 多 258 个未发版提交，单独列于 §6，不并入 rc.4 结论。
+> 实装注记（2026-12-18）：`dsh 0.3.0-rc.4` 已装于 Node `v26.15.1` 并切换为 fnm 默认环境；c-tool 适配、安装脚本默认版本/Node 门槛、根 devDep 与锁、21 包 engines、安装脚本测试与文档回写已完成（见 §5.3）；真实 `fff` / `fff-test` 已同步并在 15:54 重启验收，工具面与门禁正常，临时 `tmp/` 与测试 tmux 会话已清理。2026-12-18 文档复核已补齐 `DSH-CTX-API.md` / `AGENT-COMPOSITION.md` / 旧升级文档注记与 `HOST-PACKAGES.md` 全量重生成；TUI `/tools`、`/fork`、`apply_patch` 等 D4 裁定与 profile 配置仍待后续，Node 26 全仓测试基础设施已适配（见 §5.3 第 8 行）。全部对照以 `dsh-v0.2.2-rc.5` 与 `dsh-v0.3.0-rc.4` 两个 tag 为准。官方 clone 的 `master` 比 rc.4 多 258 个未发版提交，单独列于 §6，不并入 rc.4 结论。
 
 ## 0. 版本与来源
 
@@ -292,7 +292,8 @@ profile 兼容结论：
 | 4    | 根 devDep 与锁               | ✓ 完成         | 根 `package.json` devDep `@deepseek-ai/dsh` = `0.3.0-rc.4`；`pnpm-lock.yaml` 重生成；根 `node_modules` 已装 rc.4；`c-path` 真宿主对照用例在 rc.4 通过                                                                                                                                                                      |
 | 5    | 21 包 engines                | ✓ 完成         | 21 个子包 `engines.node` 统一为 `^24.22.3` 或 `>=26.13.1`（与根、宿主一致）                                                                                                                                                                                                                                                |
 | 6    | 文档回写                     | ✓ 完成（部分） | 本文、`README.md` / `README.zh.md`、`docs/BACKLOG.md` 基线、`docs/DEVELOPMENT.md`、`e2e/README.md`、`c-path` 注释与 fixture 说明已更新；2026-12-18 复核补齐 `DSH-CTX-API.md`、`AGENT-COMPOSITION.md`、旧升级文档注记，并全量重生成 `HOST-PACKAGES.md`（388 包 / 127 服务）；两条目追踪文档已归档，BACKLOG 与完成索引已收尾 |
-| 7    | 待后续                       | 未做           | TUI `/tools`、`/fork`；`apply_patch` 等 D4 裁定；profile 配置（message-feedback / workspace-changes / subagent 注释 / `task-engine` 陈旧行）；Node 26 全仓测试基础设施；e2e 重跑                                                                                                                                           |
+| 7    | 待后续                       | 未做           | TUI `/tools`、`/fork`；`apply_patch` 等 D4 裁定；profile 配置（message-feedback / workspace-changes / subagent 注释 / `task-engine` 陈旧行）；e2e 重跑                                                                                                                                                                     |
+| 8    | Node 26 全仓测试基础设施     | ✓ 完成         | 21 包 `test` 脚本、`scripts/test-e2e.sh` 与 4 处测试子进程移除旧参数；8 文件 14 处构造器参数属性改为可擦除写法；Node `v26.15.1` 下全仓测试通过（环境依赖项见 `docs/BACKLOG.md` §1 P2）；追踪文档 `docs/archived/2026-12-18-node26-test-infra.md`                                                                           |
 
 ## 6. rc.4 之后 master 的增量（不属于 rc.4）
 

@@ -6,7 +6,7 @@ An in-process plugin toolset for DSH (DeepSeek Harness): a set of TypeScript plu
 
 The current version is the **new generation**: the previous 41 packages were removed and 21 packages were rebuilt batch by batch from the empty tree. The plan of record lives in `docs/new-generation/` (`PACKAGES.md` = requirements, `IMPLEMENTATION.md` = interfaces and batches); this README describes the new generation as built.
 
-Progress: batches 0–8 are complete, all 21 packages exist today (seven layers below), and batch acceptance and documentation write-back have passed. Passed batches are listed in `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`. Remaining rc.4 follow-ups (TUI `/tools` and `/fork`, `apply_patch` policy, profile config checks, Node 26 test support) are tracked in `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §5.3 and `docs/BACKLOG.md` §1.
+Progress: batches 0–8 are complete, all 21 packages exist today (seven layers below), and batch acceptance and documentation write-back have passed. Passed batches are listed in `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`. Remaining rc.4 follow-ups (TUI `/tools` and `/fork`, `apply_patch` policy, profile config checks) are tracked in `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §5.3 and `docs/BACKLOG.md` §1.
 
 For agent-facing collaboration rules, see `AGENTS.md` in the repository root. For DSH contract notes shared across plugins, see `docs/host/DSH-CTX-API.md` (read-only reference; the latest comparison is `docs/host/HOST-UPGRADE-0.3.0-rc.4.md`).
 
@@ -63,7 +63,7 @@ The repository root `package.json` delegates to all subpackages:
 ```sh
 pnpm run check   # type-check all subpackages (tsc --noEmit; same parallel scheduler as test)
 pnpm run build   # compile all subpackages to dist/ (parallel; topological waves via scripts/pkg-order.sh)
-pnpm run test    # run all subpackage tests in parallel (scripts/test-parallel.sh; currently needs Node 24, see docs/BACKLOG.md §1)
+pnpm run test    # run all subpackage tests in parallel (scripts/test-parallel.sh; Node 26 baseline, also runs on Node 24.16, see docs/DEVELOPMENT.md)
 pnpm run test:tui          # TUI single-package test shortcut
 pnpm run check:docs        # document and comment standard check
 sh scripts/run-new-gen.sh  # manual acceptance: start the TUI in a temporary DSH_HOME + temp profile

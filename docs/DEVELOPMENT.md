@@ -11,7 +11,7 @@
 ```sh
 pnpm run check             # 全部子包类型检查（tsc --noEmit；与 test 同款并行调度）
 pnpm run build             # 全部子包编译到 dist/（并行；按 scripts/pkg-order.sh 的拓扑分波）
-pnpm run test              # 全部子包测试并行运行（scripts/test-parallel.sh：GNU parallel 为主、xargs 兜底，node --test；当前需 Node 24）
+pnpm run test              # 全部子包测试并行运行（scripts/test-parallel.sh：GNU parallel 为主、xargs 兜底，node --test）
 pnpm run test:tui          # TUI 单包测试（开发迭代常用，避免全包并行）
 pnpm run test:integration  # 集成测试入口（当前无包注册脚本，各包记 SKIP）
 pnpm run test:coverage     # 覆盖率采集与汇总（dev/coverage/）
@@ -28,7 +28,7 @@ pnpm run run:new-gen       # 人工验收：临时 DSH_HOME + 临时 profile 里
 
 构建序不写死包名：`scripts/pkg-order.sh <包名...>` 读各包 `package.json` 的 `@dsh-toolset/*` 依赖做拓扑分波，`scripts/test-parallel.sh` 与 `scripts/install.sh` 共用同一份逻辑。
 
-`test:tui` 直接转给 `pnpm -C TUI run test`，即 `node --experimental-transform-types --test 'tests/*.test.ts'`；要按测试名过滤时，在 `TUI/` 目录下跑 `node --experimental-transform-types --test --test-name-pattern '<正则>' 'tests/*.test.ts'`。注意：Node 26 已移除 `--experimental-transform-types`，且部分源码 / 测试含不可擦除 TS 语法（构造器参数属性）与带该参数的子进程；2026-12-18 在 Node `v26.15.1` 下强制全量测试（`TEST_CACHE=0 pnpm run test`）21 包均在启动时报 `node: bad option: --experimental-transform-types`，逐包问题已登记 `docs/BACKLOG.md` §1 第 1 条（暂未修复）。当前全仓测试基线仍为 Node `v24.16.0`（21 包全过）。
+`test:tui` 直接转给 `pnpm -C TUI run test`，即 `node --test 'tests/*.test.ts'`；要按测试名过滤时，在 `TUI/` 目录下跑 `node --test --test-name-pattern '<正则>' 'tests/*.test.ts'`。2026-12-18 起全仓测试适配 Node 26 strip-only 类型擦除：21 包 `test` 脚本、`scripts/test-e2e.sh` 与测试子进程去掉已移除的 `--experimental-transform-types`，源码与用例中的构造器参数属性改为可擦除写法。全仓测试基线为 Node `v26.15.1`（`TEST_CACHE=0 pnpm run test`），Node 24.16 同样可运行；环境依赖导致的失败与环境告警见 `docs/BACKLOG.md` §1 P2。
 
 单个子包内直接运行各自的 `pnpm run check / build / test`（新代 TUI 只有这三个脚本，旧代的 `demo` / `bench` / `smoke:pty` 未随新代重建）。
 

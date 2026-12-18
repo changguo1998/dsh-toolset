@@ -3,7 +3,7 @@
 > 管什么: 共享资源（会话状态 / 队列 / 锁 / 时间 / 别名）的统一登记、取号与等待、唤醒、跨进程互斥、读钟与定时、会话别名映射; 后端是专用 Redis + 进程内底座。不管什么: 资源里的内容（消息与 KV 由上层定义）、宿主会话持久化、文件读写（归 c-file）。本包属重包, 本阶段只交 `PLAN.md` 与 `TASKS.md`, `DESIGN.md` 在实现期写。
 
 > 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
-> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+> 测试命令为当时口径；Node 26 已移除 `--experimental-transform-types`，现行包脚本为 `node --test 'tests/*.test.ts'`（见 `docs/DEVELOPMENT.md`）。
 
 ## 1. 目标与接口引用
 

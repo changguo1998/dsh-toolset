@@ -6,7 +6,7 @@
 > 依据：需求侧功能边界、技术方案与接口工具见 `docs/new-generation/PACKAGES.md` 第 13 节；依赖包契约见 5.1（c-sync）与 5.5（c-cascade）；消费方口径见 5.15（c-flow）；第 7 节为 2026-12-05 用户裁定后的定稿口径（`IMPLEMENTATION.md`「批次 3 参数增补与口径收窄」第 4 条）。
 
 > 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
-> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+> 测试命令为当时口径；Node 26 已移除 `--experimental-transform-types`，现行包脚本为 `node --test 'tests/*.test.ts'`（见 `docs/DEVELOPMENT.md`）。
 
 ## 1. 目标与接口引用
 

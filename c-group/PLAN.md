@@ -5,7 +5,7 @@
 > 口径: 机制沉淀按本批要求补 `DESIGN.md`（组状态机 / 指令记录与结算 / 等待与超时 / 缺面降级; 轻重包判定见 `docs/PACKAGES.md` 的 DESIGN 口径）; 组与连接状态只存进程内内存; 接口引用 `docs/new-generation/IMPLEMENTATION.md` 5.0.2 第 12 条与 5.18, 功能边界见 `docs/new-generation/PACKAGES.md` 第 18 节。
 
 > 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
-> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条。
+> 测试命令为当时口径；Node 26 已移除 `--experimental-transform-types`，现行包脚本为 `node --test 'tests/*.test.ts'`（见 `docs/DEVELOPMENT.md`）。
 
 ## 1. 目标与契约引用
 

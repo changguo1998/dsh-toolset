@@ -1,7 +1,7 @@
 # c-flow-pipeline8 任务
 
 > 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
-> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条；执行结论列数字为实现期实录。
+> 测试命令为当时口径；Node 26 已移除 `--experimental-transform-types`，现行包脚本为 `node --test 'tests/*.test.ts'`（见 `docs/DEVELOPMENT.md`）；执行结论列数字为实现期实录。
 
 命令一律在仓库根 `/home/guochang/Projects/dsh-toolset` 直接复制执行；判据是退出码 0 或固定输出，不做人工判断。任务与 `PLAN.md` 第 3 节步骤一一对应，最后一列是执行结论（实现期实录）。
 

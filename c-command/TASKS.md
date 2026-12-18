@@ -1,7 +1,7 @@
 # c-command 任务清单
 
 > 历史记录：本文为批次实现期的计划/任务记录（后续实现与口径可能已变化）；现状以各包 README、DESIGN 与源码为准。
-> 测试命令为当时口径；Node 26 适配见 `docs/BACKLOG.md` §1 第 1 条；执行结论列数字为实现期实录。
+> 测试命令为当时口径；Node 26 已移除 `--experimental-transform-types`，现行包脚本为 `node --test 'tests/*.test.ts'`（见 `docs/DEVELOPMENT.md`）；执行结论列数字为实现期实录。
 
 做法与步骤依据 `c-command/PLAN.md`；所有命令在仓库根 `/home/guochang/Projects/dsh-toolset` 执行，任务与 PLAN 第 3 节步骤一一对应。包内用例只放 `c-command/tests/` 一级（包脚本 glob 为 `tests/*.test.ts`）。
 
