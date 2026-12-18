@@ -30,7 +30,7 @@ TOLLGATE_API_KEY=<任意非空> E2E_TOOLS=1 pnpm run test:e2e  # 追加工具与
 
 ## 前置
 
-1. `dsh` 在 PATH 上（宿主 `0.2.2-rc.5`）；`script`（util-linux）提供 PTY。
+1. `dsh` 在 PATH 上（宿主 `0.3.0-rc.4`）；`script`（util-linux）提供 PTY。
 2. 本地模型网关：`http://127.0.0.1:8787/v1`（`tg` provider，`apiKeyEnv: TOLLGATE_API_KEY`，值任意非空即可）。
 3. 宿主 `0.2.2` 起 provider 的模型必须显式声明（catalog 不描述私有路由），故覆盖层写了 `models: [ds41f]` 与 `reasoningEfforts`；缺这段时请求以 `INVALID_CONFIG`（`provider "tg" resolves no models`）失败，而回合末态只是 `✗`，很容易误判成模型没调工具。
 4. `redis-server`（c-sync / c-channel）与 `herdr`（c-spawn）——当前四条用例不需要。

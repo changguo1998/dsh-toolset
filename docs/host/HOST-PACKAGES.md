@@ -1,8 +1,10 @@
-# 可用官方包清单（DSH 0.2.2-rc.5 安装树口径；2026-11-19 实装升级，rc.4 / rc.5 包零增删、计数沿用 rc.3 实测；§1/§2 行清单以 rc.1 批次为主体、新增包待按 §6 全量重排）
+# 可用官方包清单（DSH 0.2.2-rc.5 安装树口径；2026-11-19 实装升级，rc.4 / rc.5 包零增删、计数沿用 rc.3 实测；2026-12-18 已实装 0.3.0-rc.4，见下「0.3.0-rc.4 实装注记」；§1/§2 行清单以 rc.1 批次为主体、新增包待按 §6 全量重排）
 
 > 职责：宿主官方包与服务字典（由已安装 dsh 生成）
 > 不负责：接口怎么用（见 `docs/host/DSH-CTX-API.md`）
 > 过期条件：**升宿主后必须重新生成**
+
+> **0.3.0-rc.4 实装注记（2026-12-18）**：本机已装 `dsh 0.3.0-rc.4`（Node `v26.15.1`）；安装树 `$(npm root -g)/@deepseek-ai/dsh/node_modules/@deepseek-ai` 下共 **388** 个包（其中 `dsh-*` **377** 个；源码 tag 包目录 443）。真实 `fff` / `fff-test` 已同步新包并在 15:54 重启验收（工具面 39 工具接管正常）。本文 §1 / §2 的行清单与计数仍为 `0.2.2-rc.5` / rc.1 口径，**全量重生成待办**；请不要把旧计数当作 rc.4 实测。
 
 > 来源：本地安装的官方 deepseek-harness（全局 dsh `0.2.1-rc.2`（2026-10-21 升级），`$(npm root -g)/@deepseek-ai/dsh/node_modules/@deepseek-ai/`，下文称**安装树口径**）；源码 clone（`~/GithubRepos/deepseek-harness`）已 checkout 到 tag `dsh-v0.2.1-rc.3`。**0.2.1-rc.3 增量**（2026-10-27 复核）：
 > 包目录 342 → 343，仅新增 web 专用 `@deepseek-ai/dsh-client-ui-entry-customization`；其余包只有版本号变化，接口面与 `dsh-base` patch 无变更（详见 `HOST-UPGRADE-0.2.1-rc.3.md`）。本文件的包计数仍为 rc.2 安装树实测，升级本机后重生成。

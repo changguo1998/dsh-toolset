@@ -1,5 +1,5 @@
 {
-  "source": "recorded from real host: @deepseek-ai/dsh 0.2.2-rc.5, dsh-base profile, sessionPersistence.stat().location.path",
+  "source": "recorded from real host: @deepseek-ai/dsh 0.2.2-rc.5, dsh-base profile, sessionPersistence.stat().location.path; parity rechecked on @deepseek-ai/dsh 0.3.0-rc.4 (2026-12-18)",
   "recordedAt": "2026-12-05T23:14:41.124Z",
   "sessionsRoot": "/sessions",
   "samples": [

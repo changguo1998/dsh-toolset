@@ -3,7 +3,7 @@
 // 覆盖：`planStartupRoute`（命令行 > 基线、--model 拆三段、拆分失败不覆盖、基线不全不猜）、
 // `planStartupSelection`（显式字段优先、缺字段按当前选择补齐、补不齐不预置）、
 // `presetAgentModel`（写 Agent.model.select，失败只告警不阻断）。
-// 口径来源：旧代 `tmp/old-tui/TUI/tests/main.config.test.ts` 与提交 8efc96b0 / df6b33a6。
+// 口径来源：旧代 TUI 测试 `main.config.test.ts` 与提交 8efc96b0 / df6b33a6。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

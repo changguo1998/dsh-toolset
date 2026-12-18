@@ -8,7 +8,7 @@ DSH（DeepSeek Harness）进程内集成插件集: 一组以 cordis bundle 形�
 
 进度: 批次 0 至 8 均已完成, 21 个包目录全部落地(即下文七个层), 全量验收与文档回写已通过。已通过批次见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`。
 
-面向 agent 的协作规范见根 `AGENTS.md`; DSH 契约对照见 `docs/host/DSH-CTX-API.md`(只读参考, 最新一次对照是 `docs/host/HOST-UPGRADE-0.2.2-rc.5.md`)。
+面向 agent 的协作规范见根 `AGENTS.md`; DSH 契约对照见 `docs/host/DSH-CTX-API.md`(只读参考, 最新一次对照是 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md`)。
 
 ## 组成
 
@@ -81,6 +81,8 @@ scripts/install.sh                 # profile 名默认 fff; 同时生成 fff-tes
 scripts/install.sh --help          # --profile/--profile-test/--no-test-profile/--mode/--plugins/--dsh-version/--skip-dsh/--skip-build/--force/--sync/--dry-run/--skip-verify
 ```
 
+需要 Node `^24.22.3 || >=26.13.1`(与随包宿主 `dsh 0.3.0-rc.4` 一致); `scripts/install.sh` 缺省 `--dsh-version 0.3.0-rc.4`, 低版本 Node 会直接退出。
+
 21 包已齐备, 缺省 `--plugins all` 可用; 只装子集时仍用 `--plugins <列表>`。
 
 一次运行生成**两个** profile, 只有插件链接方式不同:
@@ -122,7 +124,7 @@ scripts/install.sh --help          # --profile/--profile-test/--no-test-profile/
 
 - `docs/host/DSH-CTX-API.md` — 宿主 ctx 接口笔记(跨插件契约, 只读参考)。
 - `docs/host/HOST-PACKAGES.md` — 官方宿主包与服务词典(生成物; 升宿主后重生成)。
-- `docs/host/HOST-UPGRADE-0.2.2-rc.5.md` — 当前升级对照与实装状态。
+- `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` — 当前升级对照与实装状态。
 - `docs/host/AGENT-COMPOSITION.md` — 当前 agent 面组合及其官方依据。
 
 **模块级(包根与 `TUI/docs/`)**

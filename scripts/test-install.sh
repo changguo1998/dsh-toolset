@@ -20,11 +20,11 @@ printf '#!/bin/sh\nexit 0\n' > "$fakebin/pnpm"
 chmod +x "$fakebin/pnpm"
 # 假 dsh：--version 给固定宿主版本；--dump-config 默认成功且无告警（收尾自检用）
 fake_dsh_ok() {
-    printf '#!/bin/sh\ncase "$*" in\n*--dump-config*) exit 0 ;;\n*) echo 0.2.2-rc.5 ;;\nesac\n' > "$fakebin/dsh"
+    printf '#!/bin/sh\ncase "$*" in\n*--dump-config*) exit 0 ;;\n*) echo 0.3.0-rc.4 ;;\nesac\n' > "$fakebin/dsh"
     chmod +x "$fakebin/dsh"
 }
 fake_dsh_dump() { # fake_dsh_dump <stderr 文本> <退出码>：--dump-config 时输出该文本并退出
-    printf '#!/bin/sh\ncase "$*" in\n*--dump-config*) printf "%%s\\n" "%s" >&2; exit %s ;;\n*) echo 0.2.2-rc.5 ;;\nesac\n' "$1" "$2" > "$fakebin/dsh"
+    printf '#!/bin/sh\ncase "$*" in\n*--dump-config*) printf "%%s\\n" "%s" >&2; exit %s ;;\n*) echo 0.3.0-rc.4 ;;\nesac\n' "$1" "$2" > "$fakebin/dsh"
     chmod +x "$fakebin/dsh"
 }
 fake_dsh_ok
@@ -111,6 +111,7 @@ sample="TUI c-memory"
 
 # 1）首次安装：不产生备份；示例资产与 21 包口径对齐
 install_ --plugins "$sample"
+assert_log_contains "安装 dsh 0.3.0-rc.4" "默认安装目标版本为 0.3.0-rc.4"
 assert_eq "$(count_glob "$pdir" '*.bak.*')" 0 "首次安装不产生备份"
 assert_count_eq "$pdir/cordis.patch.yml" "theme: dark" 1 "示例资产 TUI 主题为 dark"
 assert_count_eq "$pdir/cordis.patch.yml" "- id: session-title-llm" 1 "示例资产停用官方首条标题 provider（标题归 TUI）"
@@ -152,7 +153,7 @@ node -e '
 const fs = require("fs");
 const file = process.argv[1];
 const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
-manifest.dependencies["@deepseek-ai/dsh-session-stats"] = "0.2.2-rc.5";
+manifest.dependencies["@deepseek-ai/dsh-session-stats"] = "0.3.0-rc.4";
 manifest.dsh.profile.bundles.push("@deepseek-ai/dsh-session-stats", "some-third-party-bundle");
 fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
 ' "$manifest"
@@ -203,6 +204,9 @@ write_vmanifest() { # write_vmanifest <dependencies JSON 片段>
 const fs = require("fs");
 const [file, extra] = process.argv.slice(1);
 const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+// 版本检查子用例互相隔离：先清掉上一例留下的树外 @deepseek-ai/dsh-* 依赖
+for (const name of Object.keys(manifest.dependencies))
+  if (name.startsWith("@deepseek-ai/dsh-")) delete manifest.dependencies[name];
 for (const [name, spec] of Object.entries(JSON.parse(extra))) manifest.dependencies[name] = spec;
 fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
 ' "$vmanifest" "$1"
@@ -224,9 +228,9 @@ assert_log_contains "cd $vdir && pnpm install" "给出精确修复提示"
 assert_eq "$(count_glob "$vdir" '*.bak.*')" 0 "不一致告警不落盘"
 
 # 8c）一致（~ 前缀兼容）
-write_vmanifest '{"@deepseek-ai/dsh-session-stats":"~0.2.2-rc.5"}'
+write_vmanifest '{"@deepseek-ai/dsh-session-stats":"~0.3.0-rc.4"}'
 install_v
-assert_log_contains "与宿主 dsh 一致（0.2.2-rc.5）" "~ 前缀下判定一致"
+assert_log_contains "与宿主 dsh 一致（0.3.0-rc.4）" "~ 前缀下判定一致"
 assert_log_not_contains "与宿主不一致" "一致时不告警"
 
 # 8d）非精确版本：单列「无法自动判定」，不给改 pin 的强建议
@@ -246,6 +250,8 @@ install_v
 assert_log_contains "无法解析" "解析失败时告警跳过"
 
 # 8g）dsh 存在但版本输出为空：告警跳过（「PATH 无 dsh」态受本机真实 dsh 限制，无法安全模拟）
+# 上一例故意写坏 manifest；先恢复为合法 JSON 再继续后续只读检查
+printf '{"name":"dsh-profile-vercheck","private":true,"dependencies":{},"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base"]}}}\n' > "$vmanifest"
 write_vmanifest '{"@deepseek-ai/dsh-session-stats":"0.1.7-rc.2"}'
 printf '#!/bin/sh\nexit 0\n' > "$fakebin/dsh"
 install_v
@@ -254,7 +260,7 @@ assert_log_not_contains "与宿主不一致" "版本取不到时不判不一致"
 fake_dsh_ok
 
 # 9）收尾自检（--dump-config）：通过 / stderr 告警 / rc≠0 / --skip-verify / --dry-run / 截断
-write_vmanifest '{"@deepseek-ai/dsh-session-stats":"0.2.2-rc.5"}'
+write_vmanifest '{"@deepseek-ai/dsh-session-stats":"0.3.0-rc.4"}'
 
 # 9a）通过：rc=0 且 stderr 为空
 install_v
@@ -309,7 +315,7 @@ node -e '
 const fs = require("fs");
 const file = process.argv[1];
 const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
-manifest.dependencies["@deepseek-ai/dsh-session-stats"] = "0.2.2-rc.5";
+manifest.dependencies["@deepseek-ai/dsh-session-stats"] = "0.3.0-rc.4";
 manifest.dsh.profile.bundles.push("@deepseek-ai/dsh-session-stats", "some-third-party-bundle");
 fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
 ' "$manifest"
@@ -323,6 +329,7 @@ assert_log_contains "已按当前选择集移除本仓库条目：bundle [@dsh-t
 sh "$repo_root/scripts/install.sh" --help > "$work/help.txt" 2>&1
 assert_contains "$work/help.txt" "BUILD_JOBS" "--help 说明 BUILD_JOBS"
 assert_contains "$work/help.txt" "BUILD_RUNNER" "--help 说明 BUILD_RUNNER"
+assert_contains "$work/help.txt" "--dsh-version <版本>  安装的 dsh 版本（默认 0.3.0-rc.4）" "--help 默认版本为 0.3.0-rc.4"
 if PATH="$fakebin:$PATH" DSH_HOME="$home" BUILD_JOBS=abc sh "$repo_root/scripts/install.sh" \
     --skip-dsh --skip-verify --profile buildjobs --plugins c-path > "$lastlog" 2>&1; then
     cat "$lastlog" >> "$log"
@@ -477,6 +484,39 @@ wave_of() { # wave_of <包名>：返回它所在波次序号（1 基）
 assert_eq "$(wave_of c-parse)" "1" "c-parse 在第一波"
 assert_eq "$(wave_of c-memory)" "2" "c-memory 在第二波（依赖 c-path 已建）"
 assert_eq "$(wave_of c-command)" "2" "c-command 在第二波（依赖 c-parse 已建）"
-assert_eq "$(wave_of c-channel)" "3" "c-channel 在第三波（依赖 c-sync + c-memory 已建）"
+assert_eq "$(wave_of c-channel)" "2" "c-channel 在第二波（依赖 c-sync 已建）"
+
+# 15）Node 版本门槛：只接受 ^24.22.3 或 >=26.13.1（其余命令委托真 node）
+real_node="$(command -v node)"
+gatebin="$work/gatebin"
+mkdir -p "$gatebin"
+fake_node() { # fake_node <版本>：gate 读版本号，其余 node 调用委托真 node
+    printf '#!/bin/sh\nif [ "$1" = "-p" ] && [ "$2" = "process.versions.node" ]; then echo %s; exit 0; fi\nexec "%s" "$@"\n' "$1" "$real_node" > "$gatebin/node"
+    chmod +x "$gatebin/node"
+}
+assert_node_rejected() { # assert_node_rejected <版本>
+    fake_node "$1"
+    if PATH="$gatebin:$fakebin:$PATH" DSH_HOME="$home" sh "$repo_root/scripts/install.sh" \
+        --skip-dsh --skip-build --profile "gate-$1" --plugins "$sample" --no-test-profile > "$lastlog" 2>&1; then
+        cat "$lastlog" >> "$log"
+        fail "Node $1 应被拒绝但退出 0"
+    fi
+    cat "$lastlog" >> "$log"
+    assert_log_contains "node 版本不满足宿主 0.3.0-rc.4 要求" "Node $1 被拒绝"
+    assert_eq "$( [ -e "$home/profiles/gate-$1" ] && echo yes || echo no )" "no" "Node $1 被拒时不建 profile"
+}
+assert_node_rejected "24.16.0"
+assert_node_rejected "25.0.0"
+assert_node_rejected "26.13.0"
+for okver in 24.22.3 26.13.1; do
+    fake_node "$okver"
+    if ! PATH="$gatebin:$fakebin:$PATH" DSH_HOME="$home" sh "$repo_root/scripts/install.sh" \
+        --skip-dsh --skip-build --profile "gate-$okver" --plugins "$sample" --no-test-profile > "$lastlog" 2>&1; then
+        cat "$lastlog" >> "$log"
+        fail "Node $okver 应放行但退出非 0"
+    fi
+    cat "$lastlog" >> "$log"
+    assert_log_not_contains "node 版本不满足宿主" "Node $okver 放行"
+done
 
 printf '[test-install] 全部 %s 项通过\n' "$checks"

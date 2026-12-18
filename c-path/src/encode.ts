@@ -7,11 +7,11 @@
  * 「约定自足小函数复制 + 注释标注出处」口径复制一份。
  *
  * 出处（只读参考；宿主升级后按函数名复核编码是否有漂移，属另一次任务）：
- * `@deepseek-ai/dsh-session-persistence-jsonl/src/format.ts`（本仓安装版 0.2.2-rc.5）
- *   - `encodeSegment` :199-214
- *   - `projectKey`    :225-245
- *   - `projectDir`    :254-257
- *   - `sessionDir`    :267-269
+ * `@deepseek-ai/dsh-session-persistence-jsonl/src/format.ts`（本仓根 devDep `0.3.0-rc.4`；函数行号按 rc.4 复核）
+ *   - `encodeSegment` :202-217
+ *   - `projectKey`    :228-248
+ *   - `projectDir`    :257-260
+ *   - `sessionDir`    :270-272
  *
  * 复刻口径：逐字符等价，含三处宿主有意保留的有损行为 ——
  * 1. `projectKey` 把 `/` `\` `:` 归一为 `-`，且连续分隔符只留一个；

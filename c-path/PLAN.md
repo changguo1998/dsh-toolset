@@ -64,7 +64,7 @@
 2. 真宿主对照的建会话路径：宿主 `sessionPersistence.stat().location.path` 只在写句柄物化后给出，`sessions.create` 不触发落盘（`stat` 回 pending 快照、无 `location`）。用例改用宿主真实创建路径 `ctx.agents.create({ sessionId, meta: { cwd } })`（agent 工厂向 `sessionPersistence` 取写句柄），再 `sessions.flush` + `persistence.flush` + 轮询等 `location.path`。判据未改：仍断 `dirname(location.path)` 等于 `resolve(id)`。
 3. 空会话 id 的报错文案：改成本包自有文案 `cPath.<方法>: 会话 id 不能为空`，不复用宿主的 `cannot encode an empty path segment`。原因：本包错误面统一带方法名便于定位。判据（抛错且不建目录）不变。
 4. 真宿主对照用例依赖本包 `dist`：profile 按 `package.json` 的 `main` 加载 `dist/src/index.js`，故 `TASKS.md` 第 7 项的验证命令在实现期先跑 `npm run build` 再 `npm test`；`dist` 不在位时该用例判 skip 并打印原因（不记为通过）。
-5. 编码函数的出处行号：`src/encode.ts` 文件头按当前安装版 `@deepseek-ai/dsh-session-persistence-jsonl` 0.2.2-rc.5 的 `src/format.ts` 记（`encodeSegment` :199-214、`projectKey` :225-245、`projectDir` :254-257、`sessionDir` :267-269），旧代记的是压缩产物 `lib/index.js` 行号；函数名、语义与逐字符等价不变。
+5. 编码函数的出处行号：`src/encode.ts` 文件头按本仓根 devDep `@deepseek-ai/dsh-session-persistence-jsonl` 0.3.0-rc.4 的 `src/format.ts` 记（`encodeSegment` :202-217、`projectKey` :228-248、`projectDir` :257-260、`sessionDir` :270-272；rc.5 行号为 :199-214 / :225-245 / :254-257 / :267-269），旧代记的是压缩产物 `lib/index.js` 行号；函数名、语义与逐字符等价不变。
 
 接口增补：无（服务面仍只有 `resolve` / `ensure`；`decodeSegment`、`CPathService`、`SessionStoreLike` 是包内导出，不属服务方法，不需同步 `IMPLEMENTATION.md`）。
 

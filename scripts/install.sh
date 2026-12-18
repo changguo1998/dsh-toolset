@@ -1,7 +1,8 @@
 #!/usr/bin/env sh
 # 新机器安装脚本：装 dsh → 构建本项目插件 → 配 profile（插件挂载）。
 #
-# 默认值：profile 名 fff、dsh 版本 0.2.2-rc.5、插件取 canonical_pkgs 全部包。
+# 默认值：profile 名 fff、dsh 版本 0.3.0-rc.4、插件取 canonical_pkgs 全部包。
+# Node 要求与宿主 0.3.0-rc.4 一致：^24.22.3 || >=26.13.1。
 # 本项目只用 TUI：agent 面由 profile 全局组合提供，脚本不配置 agent preset
 # （说明见 docs/host/AGENT-COMPOSITION.md）。
 #
@@ -21,7 +22,7 @@
 # 用法：scripts/install.sh [选项]（见 --help）
 set -eu
 
-dsh_version_default="0.2.2-rc.5"
+dsh_version_default="0.3.0-rc.4"
 profile_name="fff"
 plugins_sel="all"
 dep_mode="copy"
@@ -53,8 +54,8 @@ usage() {
                         其余内容按主 profile 最终产物复制，供新窗口实时开发
   --no-test-profile     不生成伴随 profile（只装主 profile）
   --plugins <列表|all>  要装的插件目录名，逗号或空格分隔（默认 all = canonical_pkgs 全部包）
-  --dsh-version <版本>  安装的 dsh 版本（默认 0.2.2-rc.5）
-  --skip-dsh            不安装 / 不校验 dsh（假设 PATH 上已有）
+  --dsh-version <版本>  安装的 dsh 版本（默认 0.3.0-rc.4）
+  --skip-dsh            不安装 / 不校验 dsh（假设 PATH 上已有；需为 dsh 0.3.0-rc.4）
   --skip-build          跳过插件的依赖安装与 build（复用已有 dist/）
   --force               覆盖已存在的 profile 配置文件（内容有变化时才写入并备份）
   --sync                更新已存在的 profile：本仓库插件按**当前选择集**刷新（选择集变小则
@@ -258,9 +259,32 @@ log "1/5 前置检查"
 # 这样从 scripts/ 目录直接 `./install.sh` 运行也可用。
 cd "$repo_root" || die "无法进入仓库根：$repo_root"
 have node || die "需要 node（脚本用它读 package.json / 生成 manifest）"
-node_major="$(node -p 'process.versions.node.split(".")[0]')"
-[ "$node_major" -ge 20 ] || die "node 版本过低（$node_major），本项目要求 20+，建议 22+"
-[ "$node_major" -ge 22 ] || warn "node $node_major 低于 22，部分包的类型剥离测试不可用（运行不受影响）"
+node_version="$(node -p 'process.versions.node' 2>/dev/null | tr -d '\r' || true)"
+case "$node_version" in
+    [0-9]*.[0-9]*.[0-9]*) ;;
+    *) die "无法识别 node 版本：${node_version:-未知}（宿主 0.3.0-rc.4 要求 ^24.22.3 或 >=26.13.1）" ;;
+esac
+node_major="${node_version%%.*}"
+node_rest="${node_version#*.}"
+node_minor="${node_rest%%.*}"
+node_patch="${node_rest#*.}"
+node_patch="${node_patch%%[!0-9]*}"
+case "$node_major.$node_minor.$node_patch" in
+    *[!0-9.]*|.*|*..*|*.) die "无法识别 node 版本：$node_version（宿主 0.3.0-rc.4 要求 ^24.22.3 或 >=26.13.1）" ;;
+esac
+node_ok=0
+if [ "$node_major" -eq 24 ]; then
+    if [ "$node_minor" -gt 22 ] || { [ "$node_minor" -eq 22 ] && [ "$node_patch" -ge 3 ]; }; then
+        node_ok=1
+    fi
+elif [ "$node_major" -eq 26 ]; then
+    if [ "$node_minor" -gt 13 ] || { [ "$node_minor" -eq 13 ] && [ "$node_patch" -ge 1 ]; }; then
+        node_ok=1
+    fi
+elif [ "$node_major" -gt 26 ]; then
+    node_ok=1
+fi
+[ "$node_ok" = 1 ] || die "node 版本不满足宿主 0.3.0-rc.4 要求：当前 ${node_version}（需要 ^24.22.3 或 >=26.13.1）"
 have npm || die "需要 npm（安装全局 dsh）"
 have pnpm || die "需要 pnpm（profile 的依赖管理走 pnpm）：corepack enable pnpm 或 npm i -g pnpm"
 run mkdir -p "$dsh_home" "$dsh_home/profiles"

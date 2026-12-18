@@ -8,7 +8,7 @@ The current version is the **new generation**: the previous 41 packages were rem
 
 Progress: batches 0–8 are complete, all 21 packages exist today (seven layers below), and full acceptance and documentation write-back have passed. Passed batches are listed in `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`.
 
-For agent-facing collaboration rules, see `AGENTS.md` in the repository root. For DSH contract notes shared across plugins, see `docs/host/DSH-CTX-API.md` (read-only reference; the latest comparison is `docs/host/HOST-UPGRADE-0.2.2-rc.5.md`).
+For agent-facing collaboration rules, see `AGENTS.md` in the repository root. For DSH contract notes shared across plugins, see `docs/host/DSH-CTX-API.md` (read-only reference; the latest comparison is `docs/host/HOST-UPGRADE-0.3.0-rc.4.md`).
 
 ## Composition
 
@@ -81,6 +81,8 @@ scripts/install.sh                 # profile name defaults to fff; also creates 
 scripts/install.sh --help          # --profile/--profile-test/--no-test-profile/--mode/--plugins/--dsh-version/--skip-dsh/--skip-build/--force/--sync/--dry-run/--skip-verify
 ```
 
+Requires Node `^24.22.3 || >=26.13.1` (same as the bundled dsh `0.3.0-rc.4`); `scripts/install.sh` defaults to `--dsh-version 0.3.0-rc.4` and exits early on older Node versions.
+
 All 21 packages are in place, so the default (`--plugins all`) is usable; `--plugins <列表>` still selects a subset for partial installs.
 
 One run produces **two** profiles that differ only in how plugins are linked:
@@ -122,7 +124,7 @@ The home for official interface study notes and upgrade documents.
 
 - `docs/host/DSH-CTX-API.md` — host ctx interface study notes (cross-plugin contract, read-only reference).
 - `docs/host/HOST-PACKAGES.md` — dictionary of official host packages and services (generated; regenerate after a host upgrade).
-- `docs/host/HOST-UPGRADE-0.2.2-rc.5.md` — current upgrade comparison and implementation status.
+- `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` — current upgrade comparison and implementation status.
 - `docs/host/AGENT-COMPOSITION.md` — current agent-side composition and its official basis.
 
 **Module-level (package root and `TUI/docs/`)**
