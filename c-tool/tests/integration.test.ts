@@ -296,3 +296,31 @@ test("登记面结构约定: 同名重复登记后者替换; 可用条件不成�
   assert.equal(before.ok, false, "可用条件不成立时未进 catalog");
   assert.equal(ctx.host.namesOf("root").includes("c_memory_retain"), false);
 });
+
+test("c_tool_query 查宿主初始工具: 回「是初始工具」, 静态移出与未登记名仍回 catalog 缺失", async () => {
+  const { ctx } = setup();
+  const query = executorOf(ctx, QUERY_TOOL_NAME);
+
+  const applyPatch = (await query({ name: "apply_patch" }, exec)) as {
+    ok: boolean;
+    error?: string;
+    text?: string;
+  };
+  assert.equal(applyPatch.ok, false);
+  assert.match(applyPatch.error ?? "", /apply_patch 是初始工具/);
+  assert.match(applyPatch.text ?? "", /无需揭示/);
+
+  const read = (await query({ name: "read" }, exec)) as { error?: string };
+  assert.match(read.error ?? "", /read 是初始工具/);
+
+  // 被静态移出的条件工具不在初始集内，不能被误判为初始工具。
+  const denied = (await query({ name: "exit_plan_mode" }, exec)) as {
+    error?: string;
+  };
+  assert.match(denied.error ?? "", /catalog 里没有工具 exit_plan_mode/);
+
+  const missing = (await query({ name: "no_such_tool" }, exec)) as {
+    error?: string;
+  };
+  assert.match(missing.error ?? "", /catalog 里没有工具 no_such_tool/);
+});

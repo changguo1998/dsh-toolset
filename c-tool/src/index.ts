@@ -525,16 +525,12 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
   const catalog = new Catalog();
   const grants = new RevealGrants();
   const freeze = new FreezeState();
-  // 初始工具集: 注册期写入（声明 `initial: true` 的工具不进 catalog）, 查询失败时据此提示。
+  // 初始工具集: 仓内声明 `initial: true` 的工具在注册期写入（不进 catalog）；宿主初始工具由
+  // HostSurfaces.initial 提供（含 config.initialTools 精确名与通配展开，已扣除静态移出项）。
   const declaredInitial = new Set<string>();
-  const revealDeps: RevealDeps = {
-    grants,
-    catalog,
-    memory: () => readService<MemoryFaceLike>(ctx, "cMemory"),
-    warnOnce: diagnostics.warnOnce,
-    isInitial: (name) => declaredInitial.has(name),
-  };
-
+  const configInitialExact = new Set(
+    resolved.initialTools.filter((pattern) => !/[*?]/u.test(pattern)),
+  );
   const tools = resolveHostTools(ctx);
   const boundary = readService<BoundaryFaceLike>(ctx, "cBoundary");
   const state: ServiceState = {
@@ -545,6 +541,24 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
     declaredInitial,
     disposers: new Map<string, () => void>(),
     disposed: false,
+  };
+  // 初始工具判据（只影响 c_tool_query 失败提示的措辞）：仓内声明初始、宿主面初始集；
+  // 接管前/尚无作用域时回退到 config.initialTools 精确名，并排除已静态移出的条件工具。
+  const isInitialTool = (name: string): boolean => {
+    if (declaredInitial.has(name)) return true;
+    const surfaces = state.surfaces;
+    if (surfaces === undefined) return configInitialExact.has(name);
+    return (
+      surfaces.initial.has(name) ||
+      (configInitialExact.has(name) && !surfaces.denied.has(name))
+    );
+  };
+  const revealDeps: RevealDeps = {
+    grants,
+    catalog,
+    memory: () => readService<MemoryFaceLike>(ctx, "cMemory"),
+    warnOnce: diagnostics.warnOnce,
+    isInitial: isInitialTool,
   };
   const service = new CToolService({
     catalog,
