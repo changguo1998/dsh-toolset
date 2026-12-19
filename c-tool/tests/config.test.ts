@@ -8,7 +8,7 @@ import {
   expandInitialTools,
 } from "../src/config.ts";
 
-test("缺省名单: 13 个宿主初始工具全名 + 6 个条件豁免", () => {
+test("缺省名单: 14 个宿主初始工具全名 + 6 个条件豁免", () => {
   const config = resolveConfig();
   assert.deepEqual(
     [...config.initialTools],
@@ -20,6 +20,7 @@ test("缺省名单: 13 个宿主初始工具全名 + 6 个条件豁免", () => {
       "skill",
       "write",
       "edit",
+      "apply_patch",
       "read_image",
       "job_output",
       "job_list",
@@ -41,6 +42,7 @@ test("缺省名单: 13 个宿主初始工具全名 + 6 个条件豁免", () => {
   assert.equal(config.initialTools.includes("ask_user_question"), true);
   assert.equal(config.initialTools.includes("web_search"), true);
   assert.equal(config.initialTools.includes("web_fetch"), true);
+  assert.equal(config.initialTools.includes("apply_patch"), true);
   assert.deepEqual(
     [...config.plainWhenTools],
     [
@@ -53,7 +55,7 @@ test("缺省名单: 13 个宿主初始工具全名 + 6 个条件豁免", () => {
     ],
   );
   assert.deepEqual([...config.allowedWhenTools], []);
-  assert.equal(DEFAULT_INITIAL_TOOLS.length, 13);
+  assert.equal(DEFAULT_INITIAL_TOOLS.length, 14);
   assert.equal(DEFAULT_PLAIN_WHEN_TOOLS.includes("web_search"), true);
 });
 
@@ -71,7 +73,7 @@ test("缺省初始名单按当前工具面展开: 未挂载的名字只告警不
     "glob",
   ]);
   assert.deepEqual([...expanded.names], ["glob", "read"]);
-  assert.equal(expanded.unknown.length, 11);
+  assert.equal(expanded.unknown.length, 12);
 });
 
 test("条件工具显式名单: 缺省覆盖 rc.4 已知条件工具, 显式给名单整体替换", () => {

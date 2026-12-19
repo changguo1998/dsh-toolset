@@ -173,6 +173,9 @@
 # 行缺 `config` 时宿主按该包 `Config` schema 校验 `undefined`：**含 `.required()` 字段**的行会
 # 「entry did not activate」激活失败（`--dump-config` 查不出来，它不实例化插件）——如
 # `message-feedback.maxNoteBytes`（必填；取值对齐上游 dsh-web-app 同款行）。
+# `message-feedback` 与 `workspace-changes`（2026-12-19 D6 裁定）：前者只随活会话提供反馈，本仓未挂
+# `session-controller`，冷会话反馈会报 `session/not-found`；TUI 不使用反馈 Remote，维持 TUI-only。
+# 后者 `timeoutMs` 取 rc.4 默认 3000（原 30000），TUI 不展示改动卡片，不显式覆盖。
 - insert:
     - id: session-stats
       name: '@deepseek-ai/dsh-session-stats'

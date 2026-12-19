@@ -5,7 +5,7 @@
 # → 命令行 `--patch <文件>` 覆盖层。后层按 id 命中前层条目。
 #
 # 本文件复刻在用 profile（`~/.dsh/profiles/fff`）里**与个人无关的宿主侧配置**，让冒烟行
-# 与真机一致：Agent Teams 默认开、子代理容量、任务引擎超时、标题条主题与版式、hmr 监听面。
+# 与真机一致：Agent Teams 默认开、子代理容量、标题条主题与版式、hmr 监听面。
 # 刻意不含 provider / 模型 / 凭据 / 端点 / 规则表 / 授权白名单（那些属个人配置）。
 #
 # LSP 会把本文件误按 JSON Patch schema 校验；`insert` 是 dsh 官方 patch DSL，
@@ -43,12 +43,6 @@
   disabled: true
 - id: tool-todo
   disabled: true
-
-# 任务引擎：验收命令超时与打回重试上限，与在用 profile 一致。
-- id: task-engine
-  config:
-    commandTimeoutMs: 300000
-    maxRetries: 10
 
 # 配置热重载：只监听 profile 配置（root 空数组不监听仓库），与在用 profile 一致。
 - id: hmr

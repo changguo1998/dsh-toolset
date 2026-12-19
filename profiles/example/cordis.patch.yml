@@ -172,6 +172,9 @@
 # 行缺 `config` 时宿主按该包 `Config` schema 校验 `undefined`：**含 `.required()` 字段**的行会
 # 「entry did not activate」激活失败（`--dump-config` 查不出来，它不实例化插件）——如
 # `message-feedback.maxNoteBytes`（必填；取值对齐上游 dsh-web-app 同款行）。
+# `message-feedback` 与 `workspace-changes`（2026-12-19 D6 裁定）：前者只随活会话提供反馈，本仓未挂
+# `session-controller`，冷会话反馈会报 `session/not-found`；TUI 不使用反馈 Remote，维持 TUI-only。
+# 后者 `timeoutMs` 取 rc.4 默认 3000（原 30000），TUI 不展示改动卡片，不显式覆盖。
 - insert:
     - id: session-stats
       name: '@deepseek-ai/dsh-session-stats'
@@ -229,9 +232,9 @@
     modelSelection: true
 
 # 子代理模型白名单（宿主侧授权）：本组合缺省不挂这一行，故用 insert 新增。名单是精确
-# provider/model 对（不含强度，强度随调用一起给）；授权在新建顶层会话时记入会话策略，
-# 子会话继承、恢复后保留，改完要新开会话才生效。下面用占位，复制后按 llm-pi-ai 里声明的
-# 模型替换（可多条）。
+# provider/model 对（不含强度，强度随调用一起给）；rc.4 起每次委派实时采样当前设置，
+# 改动对下一次委派立即生效，无需新开会话。下面用占位，复制后按 llm-pi-ai 里声明的模型
+# 替换（可多条）；不写 defaultModel 即缺省继承父路由。
 - insert:
     - id: subagent-model-selection-settings
       name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'

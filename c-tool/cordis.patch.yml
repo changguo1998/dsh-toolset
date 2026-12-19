@@ -1,8 +1,9 @@
 # c-tool 插件的 dsh bundle 声明。
 # dsh 宿主按 package.json 的 dsh.bundle.patch 加载本文件，把服务面挂进进程内。
-# 缺省名单（初始/豁免沿用 2026-12-15 用户裁定；条件工具显式名单为 2026-12-18 D2 选 c）：
-# 13 个宿主工具全名保留完整定义（旧代 12 个去 bash, 保留 ask_user_question 并加
-# web_search / web_fetch）；rc.4 无 `when` 标记，条件工具由 conditionalTools 显式列出：
+# 缺省名单（初始/豁免沿用 2026-12-15 用户裁定，2026-12-19 D4 加入 apply_patch；
+# 条件工具显式名单为 2026-12-18 D2 选 c）：14 个宿主工具全名保留完整定义（旧代 12 个去
+# bash, 保留 ask_user_question 并加 web_search / web_fetch；rc.4 起 apply_patch 默认开启，
+# D4 裁定加入初始集）；rc.4 无 `when` 标记，条件工具由 conditionalTools 显式列出：
 # web_* 与 team_task_* 在 plainWhenTools 中按普通工具对待（web_* 因属初始保留完整定义、
 # team_task_* 走短说明 + 揭示）；exit_plan_mode 与 document_* 默认静态移出（本仓停挂
 # plan-mode，完全不使用其工具）。仓内登记工具的初始身份由各包登记声明 initial: true
@@ -20,6 +21,7 @@
           - skill
           - write
           - edit
+          - apply_patch
           - read_image
           - job_output
           - job_list

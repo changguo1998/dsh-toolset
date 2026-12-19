@@ -32,8 +32,9 @@ export interface ResolvedConfig {
 }
 
 /**
- * 缺省初始集：13 个宿主工具全名（2026-12-15 用户裁定：旧代 12 个去 `bash`，保留
- * `ask_user_question` 并加入 `web_search` / `web_fetch`），保留完整定义。
+ * 缺省初始集：14 个宿主工具全名（2026-12-15 用户裁定：旧代 12 个去 `bash`，保留
+ * `ask_user_question` 并加入 `web_search` / `web_fetch`；2026-12-19 D4 裁定：`apply_patch`
+ * 默认开启并加入初始集），保留完整定义。
  *
  * 经 `cTool.register` 登记的仓内工具不走本名单：初始身份由各自登记声明 `initial: true`
  * 决定（当前 `c_tool_query` / `c_run` / `c_flow_*` / `c_file_*`）；精确名暂未可见也保留
@@ -47,6 +48,7 @@ export const DEFAULT_INITIAL_TOOLS: readonly string[] = [
   "skill",
   "write",
   "edit",
+  "apply_patch",
   "read_image",
   "job_output",
   "job_list",
