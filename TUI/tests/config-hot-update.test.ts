@@ -1,7 +1,7 @@
 // TUI/tests/config-hot-update.test.ts — profile 配置热更新（`internal/update` 钩子分类与落地）
 //
 // 背景：宿主 profile 的 cordis.patch.yml 被改写时，cordis 默认重启本行 fiber = 卸载插件 →
-// dispose → renderer.close → 进程退出。钩子对**任何**配置变更都否决重启（不调 nextStep）；
+// dispose → renderer.close → 进程退出。钩子对**任何**配置变更都否决重启（不调 next）；
 // `theme` 就地生效，其余键提示需重启、会话保留；比较基准 accepted 自持（连续切回也生效）。
 
 import { test } from "node:test";
@@ -25,8 +25,8 @@ function harness(current: Config | undefined) {
     notice: (text) => notices.push(text),
   });
   return {
-    run: (next: Config | undefined): unknown =>
-      handler(next, true, () => {
+    run: (resolvedConfig: Config | undefined): unknown =>
+      handler(resolvedConfig, () => {
         nextCalls++;
         return "restarted";
       }),
@@ -116,4 +116,24 @@ test("stableJson 键序无关；planConfigUpdate 值类型差异判为重启键"
     patch: { theme: "light" },
     restartKeys: [],
   });
+});
+
+test("守成：任何分支都不调第二参 next（不调即否决重启）", () => {
+  const h = harness({ theme: "dark", messageGutter: 4, cwd: "/a" });
+  // 覆盖无变更、可热应用、需重启、混合、配置清空各分支
+  assert.equal(
+    h.run({ theme: "dark", messageGutter: 4, cwd: "/a" }),
+    undefined,
+  );
+  assert.equal(
+    h.run({ theme: "light", messageGutter: 4, cwd: "/a" }),
+    undefined,
+  );
+  assert.equal(
+    h.run({ theme: "light", messageGutter: 8, cwd: "/a" }),
+    undefined,
+  );
+  assert.equal(h.run({ theme: "light", cwd: "/b" }), undefined);
+  assert.equal(h.run(undefined), undefined);
+  assert.equal(h.nextCalls(), 0, "next 回调零调用 = 否决重启");
 });

@@ -2,7 +2,8 @@
 //
 // 旧代 main.ts:335-471 的纯函数移植：`planConfigUpdate` 逐键比较（键序无关），
 // `theme` 可热应用（就地切主题），其余键只提示需重启、绝不重建 fiber（重建会连带退出会话）。
-// 比较基准在 handler 内自持 accepted，支持连续切换回启动值。
+// 比较基准在 handler 内自持 accepted，支持连续切换回启动值；钩子按宿主 rc.4 两参 waterfall
+// `(resolvedConfig, next)` 监听，不调 `next` 即否决重启。
 
 import { normalizeThemeId, type ThemeId } from "../renderer/theme.ts";
 
@@ -76,27 +77,33 @@ export interface LiveConfigSink {
 /**
  * cordis 每条 fiber 专属的 `internal/update` 钩子（构造纯函数，便于单测）。
  *
- * 语义：**一律不调 `nextStep`**（否决重启）——正在跑的 UI 没有理由为「下次启动才需要的
- * 配置值」重建；重建的代价是整个会话。可热应用的键（`theme`）就地生效；其余键保留会话
- * 并提示需重启。
+ * rc.4 契约为两参 waterfall `(resolvedConfig, next)`：`resolvedConfig` 是校验后的候选配置，
+ * `next()` 重启本 fiber 并等待其生命周期工作。语义：**一律不调 `next`**（否决重启）——
+ * 正在跑的 UI 没有理由为「下次启动才需要的配置值」重建；重建的代价是整个会话。可热应用的
+ * 键（`theme`）就地生效；其余键保留会话并提示需重启。
  *
- * 比较基准自持 `accepted`：钩子否决了重启，cordis 不会把 `next` 回写进 fiber config，
- * 若始终拿启动值比较，第二次切回启动值时会被误判为「无变化」而漏应用。
+ * 比较基准自持 `accepted`：钩子否决了重启，cordis 不会把 `resolvedConfig` 回写进 fiber
+ * config，若始终拿启动值比较，第二次切回启动值时会被误判为「无变化」而漏应用。
  */
+export type ConfigUpdateHandler = (
+  resolvedConfig: unknown,
+  next: () => unknown,
+) => undefined;
+
 export function makeConfigHotUpdateHandler(
   current: unknown,
   sink: LiveConfigSink,
-): (next: unknown, noSave: unknown, nextStep: () => unknown) => unknown {
+): ConfigUpdateHandler {
   let accepted = current;
-  return (next, _noSave, _nextStep) => {
-    const { patch, restartKeys } = planConfigUpdate(accepted, next);
+  return (resolvedConfig, _next) => {
+    const { patch, restartKeys } = planConfigUpdate(accepted, resolvedConfig);
     if (patch.theme !== undefined) sink.apply?.(patch);
     if (restartKeys.length > 0) {
       sink.notice?.(
         `profile 配置变更需重启 dsh 才生效: ${restartKeys.join(", ")}（会话保留）`,
       );
     }
-    accepted = next;
+    accepted = resolvedConfig;
     return undefined;
   };
 }

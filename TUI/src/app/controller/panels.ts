@@ -38,6 +38,12 @@ import {
   selectAgentModel,
 } from "../adapter/host-model.ts";
 import {
+  asAgentsFace,
+  createAgentFromData,
+  newSessionId,
+  type AgentSessionHandle,
+} from "../adapter/host-agents.ts";
+import {
   asSessionQuery,
   asSessionStore,
   deleteHistorySession,
@@ -81,6 +87,10 @@ import type {
   SessionInfo,
 } from "../adapter/types.ts";
 import type { QuestionAnswer } from "../adapter/types/session-events.ts";
+import type {
+  ForkSessionDataLike,
+  ReadonlySessionDataLike,
+} from "../adapter/types/session.ts";
 import type { ThemeId } from "../../renderer/theme.ts";
 import type {
   AppState,
@@ -96,6 +106,8 @@ const MEMORY_LEVELS = ["G", "P", "S"] as const;
 export interface PanelServices {
   /** 当前 agent（值不是惰读；切换会话后由控制器换新）。 */
   readonly agent: () => unknown;
+  /** `agents` 服务惰读（`/fork` 的 `createFromData` 子 Agent 创建面）。 */
+  readonly agents?: (() => unknown) | undefined;
   readonly approval?: (() => unknown) | undefined;
   readonly llm?: (() => unknown) | undefined;
   readonly agentDefaultModel?: (() => unknown) | undefined;
@@ -119,6 +131,10 @@ export interface PanelServices {
 /** 控制器交给面板层的结构面（只暴露面板实际用到的成员）。 */
 export interface PanelDeps {
   readonly services: PanelServices;
+  /** 建 `/fork` 子 Agent 的模型路由（与 `/new`、`/session` 切换同源；缺省不传）。 */
+  readonly agentOptions?: Record<string, unknown> | undefined;
+  /** 登记 `/fork` 产出的 live 子 Agent 句柄（控制器在切换 / 退出 / 卸载时统一释放）。 */
+  registerForkHandle(handle: AgentSessionHandle, sessionId: string): void;
   getState(): AppState;
   dispatch(action: StateAction): void;
   notice(text: string, tone?: NoticeTone): void;
@@ -214,37 +230,8 @@ export function localCommandHost(deps: PanelDeps): LocalCommandHost {
       void deps.renameSession(title);
     },
     forkSession: () => {
-      // 旧代 /fork 口径：sessions.fork(当前会话 id)；错误码映射中文后只告警不抛穿
-      const sessionId = deps.getState().activeSessionId;
-      if (sessionId === null || sessionId === "") {
-        deps.notice("当前无活跃会话，无法分叉", "warn");
-        return;
-      }
-      const store = asSessionStore(deps.services.sessions?.());
-      if (store === undefined || typeof store.fork !== "function") {
-        deps.notice("sessions 服务不可用", "warn");
-        return;
-      }
-      let child: { id: string; title?: string } | undefined;
-      try {
-        child = store.fork(sessionId);
-      } catch (err) {
-        deps.notice(`分叉失败：${forkErrorMessage(err)}`, "warn");
-        return;
-      }
-      if (
-        child === undefined ||
-        typeof child.id !== "string" ||
-        child.id === ""
-      ) {
-        deps.notice(
-          `分叉失败：${forkErrorMessage({ code: "SESSION_NOT_FOUND" })}`,
-          "warn",
-        );
-        return;
-      }
-      const tip = child.id !== sessionId ? "，可用 /session 查看或切换" : "";
-      deps.notice(`已分叉新会话 ${child.id}${tip}`, "success");
+      // rc.4 路线 A：live 会话只读数据 → sessionData.fork → agents.createFromData；不切活跃
+      void forkCurrentSession(deps);
     },
     openListPanel: (command: ListPanelCommand, query: string) => {
       deps.stopPanelKeepalive();
@@ -289,6 +276,141 @@ export function localCommandHost(deps: PanelDeps): LocalCommandHost {
       deps.quitRestart();
     },
   };
+}
+
+/**
+ * `/fork`（宿主 rc.4 路线 A）：读取当前活跃会话的只读数据 → `data.fork(childId, { at })` →
+ * `agents.createFromData(child, { mode: 'create', agentOptions })`。
+ *
+ * 旧语义：只创建并登记 live 子会话，不切换活跃；子 Agent 句柄交控制器在切换会话 /
+ * 退出 / 卸载时释放。`at` 必填，取源最后事件 seq（`seq - 1`）；空会话没有合法 `at`，
+ * 明确提示并失败。所有错误映射为中文提示，不抛穿宿主错误对象。
+ */
+export async function forkCurrentSession(deps: PanelDeps): Promise<void> {
+  const sessionId = deps.getState().activeSessionId;
+  if (sessionId === null || sessionId === "") {
+    deps.notice("当前无活跃会话，无法分叉", "warn");
+    return;
+  }
+  // 源数据：live 会话 readonlyView()（rc.4 Session 无 events；不读 events）
+  const store = asSessionStore(deps.services.sessions?.());
+  if (store === undefined) {
+    deps.notice("sessions 服务不可用", "warn");
+    return;
+  }
+  const live = store.get(sessionId);
+  if (live === undefined) {
+    deps.notice(
+      `分叉失败：${forkErrorMessage({ code: "SESSION_NOT_FOUND" })}`,
+      "warn",
+    );
+    return;
+  }
+  const source = readForkSourceData(live);
+  if (source === undefined) {
+    deps.notice(
+      "分叉失败：当前会话未提供只读数据（宿主缺少 sessionData）",
+      "warn",
+    );
+    return;
+  }
+  // 先确认子 Agent 创建面可用，避免子数据已在存储建好却无人收编
+  const agents = asAgentsFace(deps.services.agents?.());
+  if (agents === undefined || typeof agents.createFromData !== "function") {
+    deps.notice("agents 服务不可用（宿主未暴露 createFromData）", "warn");
+    return;
+  }
+  const at = forkBoundaryOf(source);
+  if (at === null) {
+    deps.notice("分叉失败：当前会话为空，无法分叉", "warn");
+    return;
+  }
+  if (at === undefined) {
+    deps.notice(
+      `分叉失败：${forkErrorMessage({ code: "INVALID_BOUNDARY" })}`,
+      "warn",
+    );
+    return;
+  }
+  const childId = newSessionId();
+  let child: ForkSessionDataLike;
+  try {
+    child = await source.fork(childId, { at });
+  } catch (err) {
+    deps.notice(`分叉失败：${forkErrorMessage(err)}`, "warn");
+    return;
+  }
+  let handle: AgentSessionHandle;
+  try {
+    handle = await createAgentFromData({
+      agents,
+      data: child,
+      ...(deps.agentOptions === undefined
+        ? {}
+        : { agentOptions: deps.agentOptions }),
+    });
+  } catch (err) {
+    await closeForkData(child);
+    deps.notice(`分叉失败：${forkErrorMessage(err)}`, "warn");
+    return;
+  }
+  const newId = agentSessionIdOf(handle.agent) ?? childId;
+  deps.registerForkHandle(handle, newId);
+  deps.notice(
+    `已分叉新会话 ${newId}（切换其它会话后可在 /session 中切回）`,
+    "success",
+  );
+}
+
+/** 从 live 会话句柄读只读分叉源数据（rc.4 `Session.readonlyView()`；不读 `events`）。 */
+function readForkSourceData(
+  session: unknown,
+): ReadonlySessionDataLike | undefined {
+  if (session === null || typeof session !== "object") return undefined;
+  const view = (session as { readonlyView?: unknown }).readonlyView;
+  if (typeof view !== "function") return undefined;
+  let data: unknown;
+  try {
+    data = (view as () => unknown).call(session);
+  } catch {
+    return undefined;
+  }
+  if (data === null || typeof data !== "object") return undefined;
+  if (typeof (data as { fork?: unknown }).fork !== "function") return undefined;
+  return data as ReadonlySessionDataLike;
+}
+
+/**
+ * `at` 取值：源最后事件 seq = `seq - 1`。
+ * @returns `null` = 空会话（rc.4 无合法边界）；`undefined` = `seq` 非法。
+ */
+function forkBoundaryOf(
+  source: ReadonlySessionDataLike,
+): number | null | undefined {
+  const seq = source.seq;
+  if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0) {
+    return undefined;
+  }
+  return seq === 0 ? null : seq - 1;
+}
+
+/** 子会话 id（优先取 `createFromData` 回执的 agent.session.id，读不到回退生成 id）。 */
+function agentSessionIdOf(agent: unknown): string | undefined {
+  const id = (agent as { session?: { id?: unknown } } | null | undefined)
+    ?.session?.id;
+  return typeof id === "string" && id !== "" ? id : undefined;
+}
+
+/** 子数据失败兜底关闭（宿主契约已负责 close；`SessionData.close()` 幂等）。 */
+async function closeForkData(child: unknown): Promise<void> {
+  if (child === null || typeof child !== "object") return;
+  const close = (child as { close?: unknown }).close;
+  if (typeof close !== "function") return;
+  try {
+    await Promise.resolve((close as () => unknown).call(child));
+  } catch {
+    // 关闭失败不覆盖主错误提示
+  }
 }
 
 /** 问答面板宿主出口：描述窗滚动上界与整页行数按当前几何算（面板高 = 回合区高）。 */
@@ -429,7 +551,9 @@ export function enterListRow(
     const detail =
       command === "skills"
         ? readSkillDetail(asSkills(services.skills?.()), name)
-        : Promise.resolve(readToolDetail(asTools(services.tools?.()), name));
+        : Promise.resolve().then(() =>
+            readToolDetail(asTools(services.tools?.()), name, services.agent()),
+          );
     void detail.then(
       (text) => {
         deps.notice(text ?? `${name}（无详情）`, "info");
@@ -573,7 +697,7 @@ export async function loadPanelRows(
     case "skills":
       return readSkillRows(asSkills(services.skills?.()), query);
     case "tools":
-      return readToolRows(asTools(services.tools?.()), query);
+      return readToolRows(asTools(services.tools?.()), query, services.agent());
     case "search":
       return readSearchRows(asWeb(services.web?.()), query);
   }

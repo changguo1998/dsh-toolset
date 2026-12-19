@@ -28,10 +28,10 @@ interface SkillEntryLike {
   whenToUse?: unknown;
 }
 
-/** 宿主工具服务（`tools.schemas/get`）。 */
+/** 宿主工具服务（rc.4：`tools.getAll(scope?)` / `tools.get(name, scope?)`；`schemas` 已移除）。 */
 export interface ToolsLike {
-  schemas?(): readonly Record<string, unknown>[];
-  get?(name: string): Record<string, unknown> | undefined;
+  getAll?(scope?: unknown): readonly unknown[];
+  get?(name: string, scope?: unknown): Record<string, unknown> | undefined;
 }
 
 /** 宿主搜索 seam（`web.search`）。 */
@@ -59,7 +59,7 @@ export function asSkills(value: unknown): SkillsLike | undefined {
 }
 
 export function asTools(value: unknown): ToolsLike | undefined {
-  return hasFunction(value, "schemas") ? (value as ToolsLike) : undefined;
+  return hasFunction(value, "getAll") ? (value as ToolsLike) : undefined;
 }
 
 export function asWeb(value: unknown): WebLike | undefined {
@@ -116,25 +116,49 @@ export function normalizeSkillRows(
   return rows;
 }
 
+/** `/tools` 行与详情用到的工具三字段投影（rc.4 `ToolDefinition` 只取模型面三项）。 */
+export interface ToolRowView {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters?: unknown;
+}
+
+/**
+ * 把一条 rc.4 `ToolDefinition` 投影为 `/tools` 所需三字段（`name` / `description` /
+ * `parameters`）；非对象或取不到名字（且无 `fallbackName`）→ undefined。
+ */
+function projectToolView(
+  definition: unknown,
+  fallbackName?: string,
+): ToolRowView | undefined {
+  if (definition === null || typeof definition !== "object") return undefined;
+  const record = definition as Record<string, unknown>;
+  const rawName = record["name"];
+  const name =
+    typeof rawName === "string" && rawName !== "" ? rawName : fallbackName;
+  if (name === undefined || name === "") return undefined;
+  const rawDescription = record["description"];
+  const parameters = record["parameters"];
+  return {
+    name,
+    description: typeof rawDescription === "string" ? rawDescription : "",
+    ...(parameters === undefined ? {} : { parameters }),
+  };
+}
+
 /** `/tools` 行：只按工具名匹配过滤词（描述不参与，避免误命中） */
 export function normalizeToolRows(
-  schemas: readonly Record<string, unknown>[],
+  views: readonly ToolRowView[],
   filter = "",
 ): CommandPanelRow[] {
   const needle = filter.toLowerCase();
   const rows: CommandPanelRow[] = [];
-  for (const schema of schemas) {
-    const name = schema["name"];
-    if (typeof name !== "string" || name === "") continue;
-    if (needle !== "" && !name.toLowerCase().includes(needle)) continue;
-    const description = schema["description"];
+  for (const view of views) {
+    if (needle !== "" && !view.name.toLowerCase().includes(needle)) continue;
     rows.push({
-      title: name,
-      detail:
-        typeof description === "string"
-          ? (description.split("\n")[0] ?? "")
-          : "",
-      payload: name,
+      title: view.name,
+      detail: view.description.split("\n")[0] ?? "",
+      payload: view.name,
     });
   }
   return rows;
@@ -217,26 +241,36 @@ export async function readSkillDetail(
 export function readToolRows(
   tools: ToolsLike | undefined,
   filter: string,
+  scope?: unknown,
 ): CommandPanelRow[] {
-  if (tools === undefined || typeof tools.schemas !== "function") {
+  if (tools === undefined || typeof tools.getAll !== "function") {
     throw new Error("宿主工具服务不可用");
   }
-  return normalizeToolRows(tools.schemas(), filter);
+  const definitions =
+    scope === undefined ? tools.getAll() : tools.getAll(scope);
+  if (!Array.isArray(definitions)) {
+    throw new Error("宿主工具服务 getAll() 回执不是数组");
+  }
+  const views = definitions
+    .map((definition) => projectToolView(definition))
+    .filter((view): view is ToolRowView => view !== undefined);
+  return normalizeToolRows(views, filter);
 }
 
 export function readToolDetail(
   tools: ToolsLike | undefined,
   name: string,
+  scope?: unknown,
 ): string | undefined {
   if (tools === undefined || typeof tools.get !== "function") return undefined;
-  const def = tools.get(name);
-  if (def === undefined) return undefined;
-  const lines = [name];
-  if (typeof def["description"] === "string" && def["description"] !== "") {
-    lines.push("", def["description"]);
-  }
-  if (def["parameters"] !== undefined) {
-    lines.push("", "参数：", JSON.stringify(def["parameters"], null, 2) ?? "");
+  const definition =
+    scope === undefined ? tools.get(name) : tools.get(name, scope);
+  const view = projectToolView(definition, name);
+  if (view === undefined) return undefined;
+  const lines = [view.name];
+  if (view.description !== "") lines.push("", view.description);
+  if (view.parameters !== undefined) {
+    lines.push("", "参数：", JSON.stringify(view.parameters, null, 2) ?? "");
   }
   return lines.join("\n");
 }

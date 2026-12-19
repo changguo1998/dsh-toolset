@@ -1,22 +1,21 @@
 // TUI/src/app/adapter/types/tools.ts — 工具 / 设置 / 配置编辑面
 
-/** 宿主工具 schema 结构面（dsh-llm ToolSchema 子集） */
+/** 宿主工具定义结构面（dsh-tools ToolDefinition 子集） */
 export interface ToolSchemaLike {
   name: string;
   description?: string;
+  parameters?: unknown;
 }
 
 /** 宿主 ScopeKey 的 TUI 侧形态：对 TUI 不透明（不读任何字段），默认省略即全局视图。 */
 export type ScopeKeyLike = Record<string, unknown>;
 
-/** 宿主 tools 服务结构面（ctx.get('tools')，@deepseek-ai/dsh-tools）；
- *  `schemas()` 省略 scope = 全局视图（已核实：peek/chainLayers 对 undefined 返回空叠加）。
- *  `register()` 在调用方作用域注册工具（返回注销器）——TUI 用它注册模型侧工具
- *  `tui_local_log`（见 app/adapter/local-log-tool.ts）。 */
+/** 宿主 tools 服务结构面（ctx.get('tools')，@deepseek-ai/dsh-tools，rc.4）；
+ *  `getAll(scope?)` / `get(name, scope?)` 读工具定义（scope 为查看 Agent，省略 = 全局视图）。
+ *  TUI 只读该服务；模型侧 `c_log` 经 `cTool.register` 登记。 */
 export interface ToolsLike {
-  schemas?(scope?: ScopeKeyLike): readonly ToolSchemaLike[];
-  get?(name: string, scope?: ScopeKeyLike): Record<string, unknown> | undefined;
-  register?(definition: unknown): () => void;
+  getAll?(scope?: ScopeKeyLike): readonly ToolSchemaLike[];
+  get?(name: string, scope?: ScopeKeyLike): ToolSchemaLike | undefined;
 }
 
 /** 宿主设置描述符结构面（dsh-settings SettingsDescriptor 子集：:50-73，含 ns/value/revision） */

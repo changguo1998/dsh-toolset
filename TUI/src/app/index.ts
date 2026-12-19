@@ -308,7 +308,7 @@ export interface AppDependencies {
   approval?: (() => unknown) | undefined;
   /** `permissionPresets` 服务惰读（/permission 预设目录） */
   permissionPresets?: (() => unknown) | undefined;
-  /** `agents` 服务惰读（/session 切换与 /new 新建的宿主入口） */
+  /** `agents` 服务惰读（/session 切换、`/new` 新建与 `/fork` 子 Agent 创建的宿主入口） */
   agents?: (() => unknown) | undefined;
   /** 建/恢复会话时透传的 `agentOptions`（模型路由 provider/model/effort；缺省不传） */
   agentOptions?: Record<string, unknown> | undefined;
@@ -403,6 +403,8 @@ export class App {
   /** 当前宿主 agent 句柄（初始句柄随装配移交；切换会话后换新） */
   #agent: unknown;
   #handle: AgentSessionHandle | undefined;
+  /** `/fork` 产出的 live 子 Agent 句柄（按子会话 id 登记；切换 / 退出 / 卸载时释放） */
+  readonly #forkHandles = new Map<string, AgentSessionHandle>();
   /** 会话/命令工作目录（`config.cwd ?? process.cwd()`；`/new` 与 `/init` 使用） */
   readonly #cwd: string;
   /** 退出空会话清理超时上限（ms） */
@@ -1648,6 +1650,7 @@ export class App {
       setHandle: (handle) => {
         this.#handle = handle;
       },
+      releaseForkHandles: () => this.#releaseForkHandles(),
       adopt: (handle) => {
         this.#handle = handle;
         this.#agent = handle.agent;
@@ -1673,6 +1676,7 @@ export class App {
     return {
       services: {
         agent: () => this.#agent,
+        agents: this.#agents,
         approval: this.#approvalService,
         llm: this.#llm,
         agentDefaultModel: this.#agentDefaultModel,
@@ -1690,6 +1694,10 @@ export class App {
         fileReferences: this.#fileReferences,
         sessionQuery: this.#sessionQuery,
         symbolNormalizer: this.#symbolNormalizer,
+      },
+      agentOptions: this.#agentOptions,
+      registerForkHandle: (handle, sessionId) => {
+        this.#forkHandles.set(sessionId, handle);
       },
       getState: () => this.#state,
       dispatch: (action) => this.dispatch(action),
@@ -1856,6 +1864,14 @@ export class App {
     return created;
   }
 
+  /** 释放全部在册的 `/fork` 子 Agent 句柄（切换 / 新建成功后调用；幂等）。 */
+  async #releaseForkHandles(): Promise<void> {
+    if (this.#forkHandles.size === 0) return;
+    const handles = [...this.#forkHandles.values()];
+    this.#forkHandles.clear();
+    await Promise.all(handles.map((handle) => disposeHandle(handle)));
+  }
+
   /**
    * 切换完成后清一次空会话（等旧句柄释放完再清：此前旧会话仍算 live 会被跳过）。
    *
@@ -1963,6 +1979,9 @@ export class App {
     // 释放当前句柄（含装配入口移交的初始句柄；切换/新建后由 session-switch 释放旧句柄）
     void disposeHandle(this.#handle);
     this.#handle = undefined;
+    // 在册的 `/fork` 子 Agent 句柄（退出 / 卸载路径；释放失败不阻断收尾）
+    for (const child of this.#forkHandles.values()) void disposeHandle(child);
+    this.#forkHandles.clear();
   }
 
   /** 宿主命令目录 → `state.registryCommands`（`controller/lifecycle.ts`）。 */

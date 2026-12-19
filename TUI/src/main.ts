@@ -520,8 +520,9 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
       warn: (message: string): void => warnOnce("title-provider", message),
     }),
   );
-  // 配置热更新（旧代 main.ts:1302-1309 同口径）：`internal/update` 钩子一律否决重建，
-  // `theme` 就地应用、其余键提示需重启；比较基准由 handler 自持。钩子注册到本 fiber。
+  // 配置热更新（旧代 main.ts:1302-1309 同口径）：按宿主 rc.4 两参 waterfall
+  // `(resolvedConfig, next)` 监听 `internal/update`，不调 `next` 即否决重建；`theme` 就地
+  // 应用、其余键提示需重启，比较基准由 handler 自持。钩子注册到本 fiber。
   const configSink: LiveConfigSink = {
     apply: (patch) => {
       if (patch.theme !== undefined) app.applyLiveTheme(patch.theme);

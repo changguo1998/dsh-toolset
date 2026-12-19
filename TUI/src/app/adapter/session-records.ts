@@ -281,9 +281,22 @@ export function formatSettingValue(v: unknown): string {
   return String(v);
 }
 
-/** SessionForkErrorCode（dsh-session lib/types/index.d.ts:296-305）→ 中文提示，不抛穿宿主错误对象 */
+/**
+ * 分叉错误 → 中文提示，不抛穿宿主错误对象。
+ *
+ * 覆盖 rc.4 新路径三类错误：
+ * 1. `SessionForkError` 的 code（`dsh-session/src/fork-error.ts`）：`SESSION_NOT_FOUND` /
+ *    `SESSION_NOT_LIVE` / `SESSION_ALREADY_EXISTS` / `INVALID_BOUNDARY`（旧 `OPEN_TURN` 已删除）；
+ * 2. `sessionData` / 持久化 `HarnessError` 的 code：`SESSION_DATA_SERVICE_UNAVAILABLE`；
+ * 3. 持久化错误类（无 code、按 `name` 识别）：`SessionAlreadyExistsError` 等。
+ * 其余错误透传 `message`，无可用消息时回「未知错误」。
+ */
 export function forkErrorMessage(err: unknown): string {
-  const code = (err as { code?: string } | null)?.code;
+  const record =
+    err !== null && typeof err === "object"
+      ? (err as { code?: unknown; name?: unknown; message?: unknown })
+      : undefined;
+  const code = typeof record?.code === "string" ? record.code : undefined;
   switch (code) {
     case "SESSION_NOT_FOUND":
       return "源会话不存在";
@@ -293,11 +306,29 @@ export function forkErrorMessage(err: unknown): string {
       return "目标会话已存在";
     case "INVALID_BOUNDARY":
       return "分叉边界无效";
-    case "OPEN_TURN":
-      return "上一回合未闭合，无法分叉";
+    case "SESSION_DATA_SERVICE_UNAVAILABLE":
+      return "宿主会话数据服务不可用（无法写入新会话）";
     default:
-      return err instanceof Error && err.message !== ""
-        ? err.message
-        : "未知错误";
+      break;
   }
+  const name = typeof record?.name === "string" ? record.name : undefined;
+  switch (name) {
+    case "SessionAlreadyExistsError":
+      return "目标会话已存在";
+    case "SessionAlreadyOwnedError":
+      return "目标会话已被占用";
+    case "SessionPersistenceNotFoundError":
+      return "宿主会话持久化记录不存在";
+    case "SessionFormatUnsupportedError":
+      return "源会话日志格式不受当前宿主支持";
+    case "SessionPersistenceCorruptionError":
+      return "源会话日志损坏，无法读取";
+    default:
+      break;
+  }
+  if (err instanceof Error && err.message !== "") return err.message;
+  if (typeof record?.message === "string" && record.message !== "") {
+    return record.message;
+  }
+  return "未知错误";
 }

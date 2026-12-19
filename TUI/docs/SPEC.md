@@ -134,7 +134,7 @@
 
 - 面板是框内窗口，有自己的按键焦点（`layout/focus-frame.ts`）；面板态按键整键被面板接管，不落入输入区。
 - 共享列表面板：`/task` `/guard` `/agents` `/memory` `/files` `/jobs` `/skills` `/tools` `/search`；`↑/↓` 移行、`PgUp/PgDn` 整页、`Enter` 主操作（`/jobs` 取消、`/skills` `/tools` 取详情、`/search` 展示链接、其余详情；带 `blockedReason` 的行先关面板再提示）、`/task` 空格展开/折叠、`r` 手动重拉（支持刷新的列表）、`Esc` 关闭；打开期间 2 秒保鲜重拉（`/task` 保留用户折叠选择），关闭即退场。
-- 宿主 0.3.0-rc.4 已知不可用：共享列表中的 `/tools`（`ctx.tools.schemas` 已移除）暂不可用、待适配，其余面板不受影响。
+- `/tools` 经 rc.4 `tools.getAll(agent)` / `tools.get(name, agent)` 读取当前 Agent 可见工具面；PTC 根下只列 `run_code` 程序入口，其余面板不受影响。
 - 面板与输入区同高（不随面板开合变化），面板关闭后输入区内容仍在。
 
 ## 6. 排版输出契约
@@ -172,16 +172,16 @@
 
 ## 9. 与旧代的口径差异
 
-| 编号 | 项         | 旧代                                | 新代                                                                                                             |
-| ---- | ---------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| 1    | 本地命令   | 21 条                               | 40 条（含 6 个别名），且不登记进 `cCommand`                                                                      |
-| 2    | 标题栏     | 含详略符号                          | 无详略符号；定时符号改指 c-push，flow 符号接 pipeline8；靶子始终显示                                             |
-| 3    | 状态列     | 九块                                | 六块（含 Memory 块；Pin / Daemon / Group 无服务面，整块省略；Todo 与 Task 改取 c-flow 任务树）                   |
-| 4    | 模型面工具 | `tui_local_log` / `notice_history`  | 单工具 `c_log`（来源 shell / notice）                                                                            |
-| 5    | 宽度实测   | 单一开关                            | `TUI_WIDTH_PROBE` 管实测与落盘、`TUI_WIDTH_DUMP` 管诊断落盘                                                      |
-| 6    | 列表 Enter | 详情 / 策略 / 中断三动作按面板      | 主操作按命令分派（`/jobs` 取消任务、`/skills` `/tools` 取详情（`/tools` 在 rc.4 暂不可用）、`/search` 展示链接） |
-| 7    | 配置       | `localLog`、`provider`/`model` 回落 | 移除 `localLog` 与旧模型回落；新增顶层 `theme`、`messageGutter`、`/settings` `/config` 与热更新                  |
-| 8    | 符号统一   | 接 symbol-normalizer                | 规则包未承接：开关 / 图标 / 快照保留，开启时提示「输出原文透传」                                                 |
+| 编号 | 项         | 旧代                                | 新代                                                                                            |
+| ---- | ---------- | ----------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 1    | 本地命令   | 21 条                               | 40 条（含 6 个别名），且不登记进 `cCommand`                                                     |
+| 2    | 标题栏     | 含详略符号                          | 无详略符号；定时符号改指 c-push，flow 符号接 pipeline8；靶子始终显示                            |
+| 3    | 状态列     | 九块                                | 六块（含 Memory 块；Pin / Daemon / Group 无服务面，整块省略；Todo 与 Task 改取 c-flow 任务树）  |
+| 4    | 模型面工具 | `tui_local_log` / `notice_history`  | 单工具 `c_log`（来源 shell / notice）                                                           |
+| 5    | 宽度实测   | 单一开关                            | `TUI_WIDTH_PROBE` 管实测与落盘、`TUI_WIDTH_DUMP` 管诊断落盘                                     |
+| 6    | 列表 Enter | 详情 / 策略 / 中断三动作按面板      | 主操作按命令分派（`/jobs` 取消任务、`/skills` `/tools` 取详情、`/search` 展示链接）             |
+| 7    | 配置       | `localLog`、`provider`/`model` 回落 | 移除 `localLog` 与旧模型回落；新增顶层 `theme`、`messageGutter`、`/settings` `/config` 与热更新 |
+| 8    | 符号统一   | 接 symbol-normalizer                | 规则包未承接：开关 / 图标 / 快照保留，开启时提示「输出原文透传」                                |
 
 ## 10. 已知边界与已评估未采用
 

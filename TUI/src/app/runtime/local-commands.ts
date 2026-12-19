@@ -59,7 +59,7 @@ export interface LocalCommandHost {
   continueLatestSession(): void;
   /** 重命名当前会话标题（/rename；写宿主 sessionTitle，成功由事件刷新标题栏） */
   renameSession(title: string): void;
-  /** 分叉当前会话为新会话（/fork；sessions.fork，成功/失败由 App 写提示） */
+  /** 分叉当前会话为新会话（/fork；rc.4 路线 A：live 只读数据 → sessionData.fork → agents.createFromData，成功/失败由 App 写提示） */
   forkSession(): void;
   /** 只读展示全部宿主设置（/settings；secret 脱敏） */
   runSettings(): void;

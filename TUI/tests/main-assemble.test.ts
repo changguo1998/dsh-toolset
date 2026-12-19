@@ -322,10 +322,11 @@ test("配置热更新钩子：theme 就地生效、其余键提示需重启、�
   const listeners = recorded.listeners.get("internal/update") ?? [];
   assert.equal(listeners.length, 1, "注册 internal/update 钩子");
   let nextCalls = 0;
-  listeners[0]!({ theme: "light", messageGutter: 8 }, true, () => {
+  const result = listeners[0]!({ theme: "light", messageGutter: 8 }, () => {
     nextCalls += 1;
     return "restarted";
   });
+  assert.equal(result, undefined, "不调 next 且返回 undefined 即否决重启");
   assert.equal(nextCalls, 0, "否决重启");
   assert.equal(assembly.app.state.themeId, "light", "theme 就地切换");
   assert.ok(renderer.themeIds.includes("light"), "渲染器切到 light");

@@ -476,7 +476,7 @@ export const LOCAL_COMMANDS: readonly {
   {
     name: "fork",
     route: "fork",
-    desc: "分叉当前会话为新会话（sessions.fork）",
+    desc: "分叉当前会话为新会话（sessionData.fork + agents.createFromData；不切换活跃）",
   },
   {
     name: "detect-char-width",

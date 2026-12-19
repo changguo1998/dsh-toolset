@@ -128,8 +128,10 @@ export interface TestAppOptions {
   approval?: () => unknown;
   /** `permissionPresets` 服务惰读（/permission 预设目录） */
   permissionPresets?: () => unknown;
-  /** `agents` 服务惰读（/session 切换与 /new 新建） */
+  /** `agents` 服务惰读（/session 切换、/new 新建与 /fork 子 Agent 创建） */
   agents?: () => unknown;
+  /** 建/恢复/分叉会话时透传的模型路由（`agents.*` 的 `agentOptions`；缺省不传） */
+  agentOptions?: Record<string, unknown>;
   /** `sessionQuery` 服务惰读（历史会话列表 / 内容 / 标题） */
   sessionQuery?: () => unknown;
   /** `sessions` 服务惰读（live 判定与删除守卫） */
@@ -263,6 +265,9 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
       ? {}
       : { permissionPresets: options.permissionPresets }),
     ...(options.agents === undefined ? {} : { agents: options.agents }),
+    ...(options.agentOptions === undefined
+      ? {}
+      : { agentOptions: options.agentOptions }),
     ...(options.sessionQuery === undefined
       ? {}
       : { sessionQuery: options.sessionQuery }),

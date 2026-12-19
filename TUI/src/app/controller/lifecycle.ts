@@ -227,6 +227,24 @@ export interface CleanEmptyOutcome {
 }
 
 /**
+ * 从 `sessions.list()` 的会话条目取 id：rc.4 `Session` 暴露 `id` / `header.id`，
+ * 旧替身的 `sessionId` 作兜底（新字段优先）；形状不符 → undefined。
+ */
+function liveSessionId(entry: unknown): string | undefined {
+  if (entry === null || typeof entry !== "object") return undefined;
+  const record = entry as Record<string, unknown>;
+  const id = record["id"];
+  if (typeof id === "string" && id !== "") return id;
+  const header = record["header"];
+  if (header !== null && typeof header === "object") {
+    const headerId = (header as Record<string, unknown>)["id"];
+    if (typeof headerId === "string" && headerId !== "") return headerId;
+  }
+  const legacy = record["sessionId"];
+  return typeof legacy === "string" && legacy !== "" ? legacy : undefined;
+}
+
+/**
  * 空会话清理（旧代同口径）：判据 `startupCleanableIds`（已持久化 + 非 live + 非当前 +
  * 无用户消息），删除用 `deleteSessionDir`（单段 id + realpath 包含性校验）。
  * 三个时机都用同一套判据：启动、会话切换、优雅退出。启动与切换结果走 notice；
@@ -258,9 +276,10 @@ export async function cleanEmptySessions(
   }
   const live = new Set<string>();
   const sessions = deps.sessions?.() as
-    { list?: () => readonly { sessionId?: string }[] } | undefined;
+    { list?: () => readonly unknown[] } | undefined;
   for (const entry of sessions?.list?.() ?? []) {
-    if (typeof entry.sessionId === "string") live.add(entry.sessionId);
+    const id = liveSessionId(entry);
+    if (id !== undefined) live.add(id);
   }
   const activeSessionId = deps.getState().activeSessionId;
   const ids = startupCleanableIds(

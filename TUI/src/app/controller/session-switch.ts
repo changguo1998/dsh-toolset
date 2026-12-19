@@ -4,7 +4,8 @@
 //   `agents.create` 新建会话; 并在会话忙时拒绝切换/新建（`SessionSwitchBusyError`）。
 // 边界: 只经 `SessionSwitchDeps` 结构面读写句柄与提交通道; 会话装配（`#start` / `#stop`）仍在控制器。
 // 句柄口径: 切换/新建一律「先取新句柄、成功后释放旧句柄」, 失败时释放已取到的新句柄并保留旧句柄,
-//   任何时刻本 TUI 至多持有一个活句柄（用户 2026-12-12 裁定 2a）。
+//   任何时刻本 TUI 至多持有一个活跃句柄（用户 2026-12-12 裁定 2a）；`/fork` 产出的子句柄是
+//   额外在册的 live 子会话，切换/新建成功后一并释放（`releaseForkHandles`）。
 
 import {
   asAgentsFace,
@@ -43,6 +44,8 @@ export interface SessionSwitchDeps {
   /** 当前 agent 句柄（释放用；`undefined` = 无）。 */
   handle(): AgentSessionHandle | undefined;
   setHandle(handle: AgentSessionHandle | undefined): void;
+  /** 释放本控制器在册的 `/fork` 子 Agent 句柄（切换/新建成功后调用；缺省不做事）。 */
+  releaseForkHandles?: (() => Promise<void> | void) | undefined;
   /** 采纳句柄：换 agent、换提交通道、丢事件作用域（控制器实现）。 */
   adopt(handle: AgentSessionHandle): string | undefined;
   setSubmitter(submitter: Submitter): void;
@@ -97,6 +100,7 @@ export async function resumeHostSession(
   if (previous !== undefined && previous !== handle) {
     await disposeHandle(previous);
   }
+  await deps.releaseForkHandles?.();
 }
 
 /** 新建会话：先 `agents.create` 取新句柄, 采纳后再释放旧句柄（失败释放新句柄）。 */
@@ -126,5 +130,6 @@ export async function createHostSession(
   if (previous !== undefined && previous !== handle) {
     await disposeHandle(previous);
   }
+  await deps.releaseForkHandles?.();
   return { id: adopted ?? sessionId };
 }

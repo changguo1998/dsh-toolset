@@ -155,9 +155,9 @@ export interface DshAdapter {
   /** 中断一个子代理（`interrupt(id, {kind:'user', parentSessionId: activeSessionId})`）；
    *  服务缺失或调用失败 → reject */
   interruptAgent?: ((childSessionId: string) => Promise<void>) | undefined;
-  /** 拉取工具 schema（`schemas()` 全局视图）按 `filter` 过滤后经 command-panel-data 推送 */
+  /** 拉取工具定义（`getAll(agent)` 当前 Agent 视图）按 `filter` 过滤后经 command-panel-data 推送 */
   refreshTools?: ((filter?: string) => Promise<void>) | undefined;
-  /** 读取单个工具的详情文本（Enter 详情）；服务缺失或读取失败 → undefined */
+  /** 读取单个工具的详情文本（`get(name, agent)`；Enter 详情）；服务缺失或读取失败 → undefined */
   toolDetail?: ((name: string) => Promise<string | undefined>) | undefined;
   /** 读取全部设置（`settings.describe()` → `ns：value` 多行，secret 脱敏）；
    *  服务缺失或读取失败 → undefined（调用方 notice「settings 服务不可用」或空态） */
@@ -177,8 +177,8 @@ export interface DshAdapter {
         ) => Record<string, unknown>,
       ) => Promise<void>)
     | undefined;
-  /** 分叉当前会话为新会话（`sessions.fork(activeSessionId)`，后两参省略）；
-   *  错误码 5 个映射为中文文案后 reject；服务缺失 → reject（提示 sessions 未挂载） */
+  /** 分叉当前会话为新会话（rc.4 路线 A：live 会话只读数据 → `sessionData.fork` →
+   *  `agents.createFromData`；不切换活跃）；错误码映射为中文文案后 reject；服务缺失 → reject */
   forkCurrentSession?:
     (() => Promise<{ id: string; title?: string | undefined }>) | undefined;
   /** 请求刷新任务面板（经 task-engine `query()` 只读面归一化为行后推送）；

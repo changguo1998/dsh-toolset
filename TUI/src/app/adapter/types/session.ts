@@ -137,23 +137,37 @@ export interface SessionTitleLike {
   register?(provider: unknown): unknown;
 }
 
-/** 宿主会话存储服务结构面（ctx.get('sessions')，dsh-session SessionStore；读 live 会话原始事件用） */
+/** 宿主会话只读数据（rc.4 `ReadonlySessionData` 的结构面；只取 `/fork` 用到的字段）。
+ *  `seq` 为下一个事件序号（= 事件数；空日志 0），故最后事件 seq = `seq - 1`；
+ *  `fork` 的 `at` 必填且含端点 `[0..at]`，返回可写子数据交 `agents.createFromData`。 */
+export interface ReadonlySessionDataLike {
+  readonly seq: number;
+  fork(
+    childId: string,
+    options: { readonly at: number; readonly meta?: Record<string, unknown> },
+  ): Promise<ForkSessionDataLike>;
+}
+
+/** `/fork` 产出的可写子会话数据（rc.4 `SessionData` 的最小子集；失败兜底关闭用）。 */
+export interface ForkSessionDataLike {
+  close?(): Promise<void> | void;
+}
+
+/** live 会话句柄（`sessions.get` 的返回值）：rc.4 `Session` 没有 `events` 属性，
+ *  分叉源数据经 `readonlyView()` 取得；`events` 仅作旧历史读取面的可选字段保留。 */
+export interface LiveSessionLike {
+  id: string;
+  /** rc.5 旧读面；rc.4 live Session 不提供（历史读取已知回落 readSurface/readSession） */
+  events?: readonly Record<string, unknown>[] | undefined;
+  /** rc.4 只读数据视图（`ReadonlySessionData`） */
+  readonlyView?(): ReadonlySessionDataLike;
+}
+
+/** 宿主会话存储服务结构面（ctx.get('sessions')，dsh-session-store SessionStore）。
+ *  rc.4 已删除 `SessionStore.fork`；分叉改为读取 live 会话 `readonlyView()` 后经
+ *  `ReadonlySessionData.fork` + `agents.createFromData` 完成（见 `panels.ts`）。 */
 export interface SessionStoreLike {
-  get(sessionId: string):
-    | {
-        id: string;
-        events: readonly Record<string, unknown>[];
-      }
-    | undefined;
-  /** 分叉源会话为新会话（dsh-session SessionStore.fork；后两参可省：省略 boundary =
-   *  源会话当前最后事件、省略 childSessionId = store 的 id 策略）。返回 live Session；
-   *  错误码 5 个（SESSION_NOT_FOUND/SESSION_NOT_LIVE/SESSION_ALREADY_EXISTS/
-   *  INVALID_BOUNDARY/OPEN_TURN）以宿主错误（code 字段）抛出。 */
-  fork?(
-    source: string,
-    boundary?: unknown,
-    childSessionId?: string,
-  ): { id: string; title?: string } | undefined;
+  get(sessionId: string): LiveSessionLike | undefined;
 }
 
 /** 宿主会话查询服务结构面（ctx.get('sessionQuery')，@deepseek-ai/dsh-session-query；契约见 docs/host/DSH-CTX-API.md） */
