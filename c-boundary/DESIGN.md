@@ -94,11 +94,11 @@
 | 7    | 审批时 | `deny`                  | 短路，原因取首个拦者              | 裁定词 `rejected`                                                     |
 | 8    | 审批时 | 全部无拦或无判别者      | 交下一应答者                      | `next()`（面板不被绕过）                                              |
 | 9    | 执行后 | `allow`                 | 不短路，继续下一位                | 不走本包通道                                                          |
-| 10   | 执行后 | `deny`                  | 短路，原因取该拦者                | `{ kind: "deny", reason }`（rc.4 下不生效，见下方注记）               |
-| 11   | 执行后 | `review`                | 短路，按拦下处理并告警一次        | `{ kind: "deny", reason }`（rc.4 下不生效，见下方注记）               |
+| 10   | 执行后 | `deny`                  | 短路，原因取该拦者                | `{ kind: "block", feedback: [{ type: "text", text: reason }] }`       |
+| 11   | 执行后 | `review`                | 短路，按拦下处理并告警一次        | `{ kind: "block", feedback: [{ type: "text", text: reason }] }`       |
 | 12   | 执行后 | 全部 `allow` 或无判别者 | 接受                              | `next()`                                                              |
 
-> 宿主口径注记（2026-12-18，dsh `0.3.0-rc.4`）：`tools/post-execute` 的 `PostToolDecision` 只有 `accept` 与 `block`（后者须带 `feedback: ContentBlock[]`）。上表第 10、11 行当前返回 `{ kind: "deny", reason }`，宿主不识别该返回词、按接受处理，**执行后「拦下」当前不生效**，待后续改为 `{ kind: "block", feedback: [...] }` 并补真宿主集成测试；对照 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §3.3 第 1 条。
+> 宿主口径注记（2026-12-19，dsh `0.3.0-rc.4` 与 `0.2.2-rc.5`）：`tools/post-execute` 的 `PostToolDecision` 只有 `accept` 与 `block`（后者带 `feedback: ContentBlock[]`）。上表第 10、11 行映射为 `{ kind: "block", feedback: [{ type: "text", text: reason }] }`，宿主据此把结果改判为 `isError`，`content` 即 feedback、`error.message` 取自 feedback 文本（空反馈回退 `tool result blocked by post-execute policy`）。2026-12-18 曾因返回 `{ kind: "deny", reason }` 被宿主按接受处理；2026-12-19 已修正并补真宿主集成测试（`c-boundary/tests/host-integration.test.ts`），对照 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §3.3 第 1 条。
 
 ### 3.3 取消检查点
 
@@ -136,4 +136,4 @@
 1. `tool/call` 先于执行前钩子到达（宿主在同一工具调用里先落会话事件再执行），所以正常路径下记录已存在，执行前钩子只做补全（参数、agent、回合 / step）。
 2. `approval/request` 是本包唯一会主动发起审批的通道：只在执行前送审时调用 `ctx.approval.request`，调用发生在 open turn 内（执行前钩子本就在回合内）。
 3. 执行后钩子先落 `result` 再跑判定链，所以执行后判别者能看到执行结果。
-4. 审批监听与两个工具钩子一律置前注册（`{ prepend: true }`），保证观察者先于界面应答者拿到上下文；返回词原样交回，不改写宿主判定对象。
+4. 审批监听与两个工具钩子一律置前注册（`{ prepend: true }`），保证观察者先于界面应答者拿到上下文；放行与审批交下一应答者的返回值原样交回，执行后拦下按宿主 `block` 契约构造 `feedback`，不篡改宿主传入的 `exec` / `result` 对象。

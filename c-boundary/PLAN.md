@@ -21,7 +21,7 @@
 2. `src/context.ts`: 上下文聚合。进程内两层表 —— 会话 id → (callId → 调用记录)。记录字段为工具名、原始参数、摘要、收到 `tool/call` 的时刻、agent 与会话 id、回合与 step、状态(未完成 / 已完成)、审批请求、执行结果与最后访问时刻。摘要取工具名与原始参数首行, 截断到 120 字符; 时间取 `tool/call` 时刻, 不用审批或执行的时刻。交给回调的上下文取该记录加会话历史上下文(引用宿主会话, 不复制整段历史), 审批时附审批请求, 执行后附执行结果。
 3. `src/registry.ts`: 注册表与注销。判别者与观察者各一份有序表, 记注册序与注销函数; `list` 由其投影, 顺序按预留位次表加注册序。
 4. `src/chain.ts`: 三个时机的判定链, 观察者前置调用、取消检查、异常隔离与原因取首个都在此。
-5. `src/host.ts`: 宿主观测面 —— 订阅四个面并做载荷收敛与返回词映射: `tool/call` 会话事件取 `{ callId, name, arguments }` 与所在回合 / step; `tools/pre-execute` 收 `(exec, next)`, 回 `{ kind: "deny", reason }` 或 `next()`; `tools/post-execute` 收 `(exec, result, next)`, 回 `{ kind: "accept" }` 与 `{ kind: "deny", reason }`; `approval/request` 收 `(req, next)`, 回宿主裁定词。`src/index.ts` 的 `apply` 只做装配与卸载。
+5. `src/host.ts`: 宿主观测面 —— 订阅四个面并做载荷收敛与返回词映射: `tool/call` 会话事件取 `{ callId, name, arguments }` 与所在回合 / step; `tools/pre-execute` 收 `(exec, next)`, 回 `{ kind: "deny", reason }` 或 `next()`; `tools/post-execute` 收 `(exec, result, next)`, 回 `{ kind: "block", feedback: [{ type: "text", text: reason }] }` 或 `next()`; `approval/request` 收 `(req, next)`, 回宿主裁定词。`src/index.ts` 的 `apply` 只做装配与卸载。
 6. 存续: 全部进程内, 不落盘; 宿主 ctx 释放时注销全部订阅与注册, 表随服务实例丢弃。
 7. 旧代参考(只借写法, 不照抄): `rule-engine` 的消费者注册与 waterfall 接线、`behavior-correction` 的执行前判别回执、`escalation-hint` 的 `tools/post-execute` 改写与 `signal` 中断即返回取消的写法。
 
@@ -31,7 +31,7 @@
 2. `src/registry.ts`: 注册、注销、注册序、预留位次表(`c-tool` → `c-constrain` → `c-run` → `c-flow`)与 `list` 投影。
 3. `src/context.ts`: `tool/call` 吸收与合并、摘要与时间、TTL 与 LRU(会话内上限 256 条、闲置 10 分钟淘汰且自最后访问起算)、待审批条目固定不清理、`callId` 缺失的唯一匹配回退。
 4. `src/chain.ts`: 三时机链。执行前拦与送审短路、审批时任一拦即拒且全放后交 `next()`、执行后放不短路而拦与送审即拦下; 原因取首个; 判别者异常按弃权处理。
-5. `src/host.ts` 与 `apply`: 审批监听置前注册(prepend)再注册 `tools/pre-execute` 与 `tools/post-execute`, 保证观察者先于界面应答者拿到上下文; 返回词映射到 `next()`、`{ kind: "deny", reason }`、`ctx.approval.request` 与裁定词表; 记录全部卸载函数。
+5. `src/host.ts` 与 `apply`: 审批监听置前注册(prepend)再注册 `tools/pre-execute` 与 `tools/post-execute`, 保证观察者先于界面应答者拿到上下文; 返回词映射到 `next()`、执行前 `{ kind: "deny", reason }`、执行后 `{ kind: "block", feedback: [...] }`、`ctx.approval.request` 与裁定词表; 记录全部卸载函数。
 6. `tests/`: 按第 6 节逐条建用例, 覆盖上下文、三时机链、观察者前置、取消、`list` 与回退规则。
 7. 偏差回写本节与第 5 节, 并在 `TASKS.md` 记验证结论。
 
@@ -56,7 +56,7 @@
 
 1. 同一时机多个判别者按位次表加注册序执行; 同时命中时原因取先注册者, 审批时拒绝原因取首个拦者。
 2. 观察者在同一时机先于判别链收到同一份上下文, 回调完成后才继续; 观察者异常不影响判定。
-3. 执行前拦与送审短路、放不否决、全部放才放; 审批时放与送审不否决、任一拦即拒、全部无拦交下一应答者; 执行后放不短路、拦与送审按拦下处理且送审告警一次。
+3. 执行前拦与送审短路、放不否决、全部放才放; 审批时放与送审不否决、任一拦即拒、全部无拦交下一应答者; 执行后放不短路、拦与送审按宿主 block 回执拦下且送审告警一次。
 4. 审批请求的 `signal` 已中断时按取消返回, 不调用观察者、判别者与 `next()`, 调用前后各检查一次。
 5. 审批时能取到原始工具参数; `callId` 缺失且该 agent 与工具名只有一个未完成调用时按回退取, 多候选不猜、只带审批请求字段并告警一次。
 6. 摘要不超过 120 字符且时间为 `tool/call` 时刻; 上下文按 TTL 与上限清理, 待审批条目不清理; 执行后步骤能看到执行结果。
@@ -78,7 +78,8 @@
 10. 待审批条目占满上限时不再让位并告警一次（宁可超上限, 也不丢待审批调用）; 契约只写"固定不清理", 未规定溢出姿态, 取"不丢优先"。
 11. 第 5 节两项已定裁定的落地结论: 执行前非末位判别者返回送审时按拦处理并告警一次（第 5 节第 5 条）, 执行前钩子订阅失败维持 fail-open 并由 `list()` 报告判别面不可用（第 5 节第 6 条）——两条都按裁定原样实现, 无偏差; 对应用例见 `c-boundary/tests/chain.test.ts` 与 `c-boundary/tests/host.test.ts`。
 
-## 8. 后续变更追记（2026-12-18）
+## 8. 后续变更追记（2026-12-18 起）
 
-1. 宿主 0.3.0-rc.4 起 `tools/post-execute` 的 `PostToolDecision` 只有 `accept` / `block`；本包执行后返回 `{ kind: "deny", reason }` 不被宿主识别、按接受处理，**执行后「拦下」当前不生效**，待改为 `{ kind: "block", feedback: [...] }` 并补真宿主集成测试（见 `c-boundary/DESIGN.md` §3.2 注记、`docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §3.3 第 1 条与 `docs/BACKLOG.md` §1）。
+1. （2026-12-18 记录，2026-12-19 已修正）宿主 0.3.0-rc.4 与 0.2.2-rc.5 的 `tools/post-execute` 的 `PostToolDecision` 只有 `accept` / `block`；本包原返回 `{ kind: "deny", reason }` 不被宿主识别、按接受处理，执行后「拦下」不生效。2026-12-19 已改为 `{ kind: "block", feedback: [{ type: "text", text: reason }] }`，并补真宿主集成测试 `c-boundary/tests/host-integration.test.ts`（经 `runProfile` 起真宿主，实测结果被改判 `isError`；执行前 `deny` 保持原契约并作负向对照）；详见 `c-boundary/DESIGN.md` §3.2 注记、`docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §3.3 第 1 条与追踪文档 `docs/archived/2026-12-19-c-boundary-post-execute-block.md`。
 2. 2026-12-14 真机复核为「部分确认」：执行前拦与 `/guard` 面板已见，送审、审批否决、执行后拦与审批 `signal` 取消未触发，仍以 63 例作代理证据（见 `TASKS.md` §真机验证）。
+3. 2026-12-19 真宿主集成用例实测覆盖执行前 `deny` 与执行后 `block`（放行路径同用例对照通过）；执行后送审告警、审批时否决与审批 `signal` 取消仍以假 ctx 用例作代理证据（见 `TASKS.md` 任务 8 与「真机验证」）。

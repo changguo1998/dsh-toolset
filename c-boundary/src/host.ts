@@ -3,7 +3,8 @@
  *
  * 职责: 订阅 `session/event`（`tool/call` 与会话步事件）、`approval/request`、
  *   `tools/pre-execute`、`tools/post-execute`; 把宿主载荷收敛成判定链输入, 再把判定词映射成
- *   宿主对应通道（`next()` / `{kind:"deny"}` / `ctx.approval.request` / 裁定词）;
+ *   宿主对应通道（`next()` / 执行前 `{kind:"deny",reason}` / 执行后
+ *   `{kind:"block",feedback:[...]}` / `ctx.approval.request` / 裁定词）;
  *   审批监听置前注册, 保证观察者先于界面应答者拿到上下文; 订阅失败按 fail-open 处理并记录
  *   判别面不可用。
  * 边界: 不改写宿主载荷与工具结果, 不做规则判定; 异常一律隔离, 不向宿主抛。
@@ -94,6 +95,17 @@ function resultOf(result: unknown): BoundaryExecutionResult | undefined {
   const payload = asRecord(result);
   if (payload === undefined) return undefined;
   return { value: payload["value"], error: payload["error"] };
+}
+
+/**
+ * 执行后拦下回执（宿主 `PostToolDecision` 的 block 形态）:
+ * `feedback` 是 `ContentBlock[]`, 此处把原因文本作为单个 text 块交回宿主。
+ */
+function postExecuteBlock(reason: string): {
+  kind: "block";
+  feedback: Array<{ type: "text"; text: string }>;
+} {
+  return { kind: "block", feedback: [{ type: "text", text: reason }] };
 }
 
 /** 审批服务读取: 先走 `ctx.get`（cordis 严格模式禁直读未注入服务）, 再退回属性。 */
@@ -389,7 +401,7 @@ export class HostBinding {
     }
   }
 
-  /** 执行后面: 拦与送审按拦下处理, 放与无判别者交 `next()`。 */
+  /** 执行后面: 拦与送审按宿主 block 回执拦下（feedback 带原因）, 放与无判别者交 `next()`。 */
   async #handlePostExecute(
     exec: unknown,
     result: unknown,
@@ -413,10 +425,9 @@ export class HostBinding {
       });
       const outcome = await runPostExecuteChain(this.#deps, context);
       if (outcome.verdict === "deny") {
-        return {
-          kind: "deny",
-          reason: outcome.reason ?? `c-boundary: 拦下工具 ${toolName} 的结果`,
-        };
+        return postExecuteBlock(
+          outcome.reason ?? `c-boundary: 拦下工具 ${toolName} 的结果`,
+        );
       }
       return await callNext(next);
     } catch (error) {

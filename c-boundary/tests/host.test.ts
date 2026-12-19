@@ -379,11 +379,59 @@ test("执行后: 判定者能看到执行结果, 拦即拦下", async () => {
     { name: "bash", callId: "c1", agent: agentOf() },
     { value: { exitCode: 0 } },
   );
-  assert.deepEqual(decision, { kind: "deny", reason: "结果不合阶段要求" });
+  assert.deepEqual(decision, {
+    kind: "block",
+    feedback: [{ type: "text", text: "结果不合阶段要求" }],
+  });
   assert.ok(seen);
   assert.equal(seen.stage, "post-execute");
   assert.deepEqual(seen.result, { value: { exitCode: 0 }, error: undefined });
   assert.equal(answers.calls.length, 0);
+});
+
+test("执行后: 送审按拦下处理, 返回宿主 block 回执并告警一次", async () => {
+  const { ctx, service } = setup();
+  service.register({
+    id: "c-flow:gate",
+    stage: "post-execute",
+    callback: () => ({ verdict: "review", reason: "结果需确认" }),
+  });
+  const answers = terminal(ctx, "tools/post-execute", { kind: "accept" });
+  const decision = await ctx.waterfall(
+    "tools/post-execute",
+    { name: "bash", callId: "c1", agent: agentOf() },
+    { value: { exitCode: 0 } },
+  );
+  assert.deepEqual(decision, {
+    kind: "block",
+    feedback: [{ type: "text", text: "结果需确认" }],
+  });
+  assert.equal(answers.calls.length, 0);
+  assert.equal(
+    ctx.logs.filter((line) => line.includes("执行后返回送审")).length,
+    1,
+  );
+});
+
+test("执行后: 判别者未给原因时用链兜底文案作为 feedback", async () => {
+  const { ctx, service } = setup();
+  service.register({
+    id: "c-constrain:list",
+    stage: "post-execute",
+    callback: () => ({ verdict: "deny" }),
+  });
+  terminal(ctx, "tools/post-execute", { kind: "accept" });
+  const decision = await ctx.waterfall(
+    "tools/post-execute",
+    { name: "bash", callId: "c1", agent: agentOf() },
+    { value: { exitCode: 0 } },
+  );
+  assert.deepEqual(decision, {
+    kind: "block",
+    feedback: [
+      { type: "text", text: "c-boundary: c-constrain:list 拦下该工具结果" },
+    ],
+  });
 });
 
 test("执行后: 全放才接受, 交 next()", async () => {

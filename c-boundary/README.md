@@ -8,7 +8,7 @@ DSH（DeepSeek Harness）进程内插件：边界。订阅宿主 `tool/call` 会
 
 ## 能力
 
-1. 三时机判别链：执行前拦截与送审、审批时裁定、执行后拦下（执行后拦下在 rc.4 下暂不生效，见「时机与返回词」注记）。
+1. 三时机判别链：执行前拦截与送审、审批时裁定、执行后拦下。
 2. 观察者：同一时机先于判别链拿到同一份上下文，只观察、不参与判定。
 3. 上下文聚合：工具名、原始参数、摘要、收到 `tool/call` 的时刻、回合 / step、agent 与会话 id；审批时附审批请求，执行后附执行结果；审批请求不带参数时从这份上下文回查。
 4. 顺序：判别者按预留位次表（c-tool → c-constrain → c-run → c-flow）加注册序执行，表外排末位；观察者不计入判别顺序。
@@ -37,7 +37,7 @@ DSH（DeepSeek Harness）进程内插件：边界。订阅宿主 `tool/call` 会
 | 审批时 | 任一拦即拒绝 | 不否决                     | 不否决，全无拦交下一应答者 |
 | 执行后 | 拦下结果     | 按拦下处理并告警一次       | 不短路，全放才接受         |
 
-> 宿主 0.3.0-rc.4 口径：`tools/post-execute` 的 `PostToolDecision` 仅 `accept` / `block`；本包当前返回 `{ kind: "deny", reason }` 被宿主按接受处理，执行后「拦下」暂不生效，待修（对照 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §3.3 第 1 条）。
+> 宿主口径（dsh `0.3.0-rc.4` 与 `0.2.2-rc.5` 一致）：执行前拦下映射为 `{ kind: "deny", reason }`（`PreToolDecision`）；执行后拦下映射为 `{ kind: "block", feedback: [{ type: "text", text: reason }] }`（`PostToolDecision`），宿主据此把结果改判为 `isError`，`content` 为 feedback 文本块、`error.message` 取该文本。
 
 ## 审批取消
 
@@ -51,9 +51,11 @@ DSH（DeepSeek Harness）进程内插件：边界。订阅宿主 `tool/call` 会
 
 ```sh
 cd c-boundary && npm run check   # 类型检查
-cd c-boundary && npm test        # 用例（假 ctx 与假注册者驱动宿主钩子, 不起宿主进程）
 cd c-boundary && npm run build   # 编译到 dist/
+cd c-boundary && npm test        # 用例（假 ctx 单测 + 真宿主集成用例）
 ```
+
+`tests/host-integration.test.ts` 经仓库根 devDep `@deepseek-ai/dsh` 的 `profile-boot` 起临时 `DSH_HOME` 真宿主（只挂 `dsh-base` 与本包），真实执行探针工具并断言 post-execute block 生效；须先 `npm run build` 使 `dist` 就位，缺 `dist` 或宿主起不来时该用例判 skip 并打印原因。
 
 ## 边界
 
