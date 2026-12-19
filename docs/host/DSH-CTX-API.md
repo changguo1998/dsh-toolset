@@ -133,7 +133,7 @@ usage{usage} / finish{reason, replayState?}
 - **FileBlock**：消息渲染按块类型分发时需覆盖 `type:'file'` 块。
 - **模型切换 notice**：0.1.5 起切模型注入 user-role notice 消息块，消息列表/流式区需容忍展示；rc.4 文案见 §4；当前模型经 `session.requestHeader()?.config` 读取（返回 `EpochHeader`，含 `config` / `adapterDefaults?` / `tools?`）。
 - **format v4**：resume 历史经 v0→…→v4 迁移后方可读（读内存转换、写发布 successor）；TUI 只展示不重建。
-- **rc.4 适配现状（2026-12-18）**：`/tools` 依赖的 `tools.schemas` 已移除，需改读 `getAll(scope?)`；`/fork` 依赖的 `sessions.fork` 已移除，需改走 `sessionData.fork` + `agents.createFromData`（或 `sessionController`）；两者当前仍失效，详见 `HOST-UPGRADE-0.3.0-rc.4.md` §3.1。
+- **rc.4 适配现状（2026-12-19）**：`/tools` 已改读 `tools.getAll(agent)` / `tools.get(name, agent)`；`/fork` 已走 `sessionData.fork` + `agents.createFromData`（路线 A，不切活跃）；详见 `HOST-UPGRADE-0.3.0-rc.4.md` §3.1 与 §5.3 第 12–13 行。
 
 ## 7. 验证口径
 

@@ -34,3 +34,7 @@
 
 1. 服务面新增 `ensureDir` 与 `listSessions`（见 `PLAN.md` 第 9 节）；新增 `tests/list-sessions.test.ts` 4 例，`service.test.ts` 后续增至 21 例，全包用例 50 例。
 2. 任务表内 `service` 16 例与 `PLAN.md` 第 8 节 45 项保留为当时实录。
+
+## 后续变更追记（2026-12-19）
+
+1. 真宿主对照用例（`tests/host-parity.test.ts`）在并行全量测试时可能触发宿主 watcher 上限告警：inotify `ENOSPC`（本机 `fs.inotify.max_user_watches=65536`），用例仍 50/50 通过；2026-12-19 单包复测 50/50 通过且无告警。仓库内无 watcher 配置入口，定性为环境限制，不改代码；开发查用口径见 `docs/DEVELOPMENT.md`。

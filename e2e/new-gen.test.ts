@@ -2,7 +2,9 @@
  * e2e（子进程形态）：真宿主 + 真模型的端到端用例。
  *
  * 判据来源：屏幕捕获文本里的短子串（`Type a message` / 模型段 / 回合标记 / 工具回执 /
- * 审批面板）。需要 `TOLLGATE_API_KEY`（模型网关）与 `redis-server` / `herdr`；缺省时整组跳过。
+ * 审批面板）。需要 `dsh`（宿主 0.3.0-rc.4）、`script`（util-linux）、可写的
+ * `XDG_RUNTIME_DIR`（pnpm 装依赖；沙箱内只读时改指临时目录）与 `TOLLGATE_API_KEY`（模型网关）；
+ * 当前四条用例不需要 `redis-server` / `herdr`；缺 `TOLLGATE_API_KEY` 时整组跳过。
  *
  * 运行：`pnpm run test:e2e`（约 5 分钟，含一次 profile 安装与四次真宿主起停）。
  * 每次运行都把去 ANSI 的屏幕文本落到 `tmp/e2e/<名字>.log`（失败复盘的唯一现场证据）。
@@ -67,10 +69,13 @@ test(
     assert.match(text, /c_tool_query/, "应看到揭示工具的调用行");
     assert.match(text, /c_log/, "应看到 c_log 的调用行");
     // 揭示后调用成功的证据：c_log 的 shell 来源回执文本（无记录也是一条回执）
+    // 工具结果最多 5 行：长 JSON 中间行以 `…` 折叠，故按首尾可见片段断言结构化回执
+    assert.match(text, /"ok":true/, "c_log 应回成功回执");
+    assert.match(text, /"source":"shell"/, "c_log 应回 shell 来源回执");
     assert.match(
       text,
-      /条 \$ 命令记录|无 \$ 命令记录/,
-      "c_log 应回 shell 来源的回执文本",
+      /命令记录|shell\.log/,
+      "c_log 回执文本应含 $ 命令记录说明",
     );
     assert.doesNotMatch(
       text,
