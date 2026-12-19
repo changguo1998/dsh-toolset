@@ -39,4 +39,4 @@
 
 本包的真机断言（herdr 开 tab / 就绪差集 / kill）在批次实现期未在真实宿主内确认：部署步骤需写 `~/.dsh`，会话内不可写、提权被拒，用户裁定「真机部署测试延后」；代理证据为 `npm test` 全过（98 例）。
 
-后续复核（2026-12-14，见 `docs/archived/2026-12-14-audit-gap-fixes.md` §5 第 4 行）：△ 部分确认 —— `coagent spawn` 回 tab 与 pid、`coagent list` 列出记录（`starting`）、`coagent kill` 后记录摘除；当时 4 分钟内子会话未上报就绪、未建会话目录，就绪差集与实际入组仍待复核。2026-12-18 rc.4 复核：本机缺 `~/herdr/herdr.sock`，`tests/live.test.ts:90` 依赖该 socket 的用例 1 例失败（97/98；Node 24 下同样失败，属环境限制，见 `docs/BACKLOG.md` §1）。
+后续复核（2026-12-14，见 `docs/archived/2026-12-14-audit-gap-fixes.md` §5 第 4 行）：△ 部分确认 —— `coagent spawn` 回 tab 与 pid、`coagent list` 列出记录（`starting`）、`coagent kill` 后记录摘除；当时 4 分钟内子会话未上报就绪、未建会话目录，就绪差集与实际入组仍待复核。2026-12-18 rc.4 复核：本机缺 `~/herdr/herdr.sock`，`tests/live.test.ts:90` 依赖该 socket 的用例 1 例失败（97/98；Node 24 下同样失败，非 Node 26 退化，见 `docs/BACKLOG.md` §1）。2026-12-19 修正：根因是 `resolveConfig` 的 socket 缺省漏了 `.config`（文档、跳过判定与本机 herdr socket 均为 `~/.config/herdr/herdr.sock`）；已把缺省改为 `$XDG_CONFIG_HOME` → `$HOME/.config` → 用户目录 `.config` 并更新用例，详见 `docs/archived/2026-12-19-c-spawn-socket-default.md`。

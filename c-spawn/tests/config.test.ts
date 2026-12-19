@@ -94,7 +94,7 @@ test("环境变量回落: 两个路径字段各取自己的环境变量, 其余�
   assert.deepEqual(warnings, []);
 });
 
-test("socket 配置目录三级: XDG 先于 HOME, 都缺省落进程用户目录", () => {
+test("socket 配置目录三级: XDG 先于 HOME/.config, 都缺省落进程用户目录的 .config", () => {
   const withXdg = makeDeps({ ...BASE_ENV, XDG_CONFIG_HOME: "/xdg" });
   assert.equal(
     resolveConfig({}, withXdg.deps).herdrSocketPath,
@@ -104,13 +104,13 @@ test("socket 配置目录三级: XDG 先于 HOME, 都缺省落进程用户目录
   const withHome = makeDeps({ PATH: "/usr/bin", HOME: "/home/tester" });
   assert.equal(
     resolveConfig({}, withHome.deps).herdrSocketPath,
-    join("/home/tester", "herdr", "herdr.sock"),
+    join("/home/tester", ".config", "herdr", "herdr.sock"),
   );
 
   const withoutHome = makeDeps({ PATH: "/usr/bin" });
   assert.equal(
     resolveConfig({}, withoutHome.deps).herdrSocketPath,
-    join(homedir(), "herdr", "herdr.sock"),
+    join(homedir(), ".config", "herdr", "herdr.sock"),
   );
 });
 
@@ -133,7 +133,7 @@ test("固定缺省: 空配置空环境时九项缺省值同规划", () => {
   assert.equal(resolved.herdrBinPath, undefined);
   assert.equal(
     resolved.herdrSocketPath,
-    join(homedir(), "herdr", "herdr.sock"),
+    join(homedir(), ".config", "herdr", "herdr.sock"),
   );
   assert.equal(resolved.launchCommand, "dsh");
   assert.equal(resolved.createTimeoutMs, 5_000);
@@ -211,7 +211,7 @@ test("非法值回退缺省并告警一次: 同一字段配置级与环境级都
   const resolved = resolveConfig(config, deps);
   assert.equal(
     resolved.herdrSocketPath,
-    join("/home/tester", "herdr", "herdr.sock"),
+    join("/home/tester", ".config", "herdr", "herdr.sock"),
   );
   const hits = warnings.filter((message) =>
     message.includes("herdrSocketPath"),

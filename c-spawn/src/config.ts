@@ -225,19 +225,22 @@ export function resolveConfig(
       warnOnce,
     ) ?? findInPath("herdr", env, isExecutable);
 
-  // 配置目录: $XDG_CONFIG_HOME → $HOME → 进程用户目录
+  // 配置目录: $XDG_CONFIG_HOME → $HOME/.config → 进程用户目录的 .config
+  const xdgConfigHome = pickString(
+    "herdrSocketPath",
+    [level(`环境变量 ${ENV_XDG_CONFIG_HOME}`, env[ENV_XDG_CONFIG_HOME])],
+    warnOnce,
+  );
   const configDir =
-    pickString(
-      "herdrSocketPath",
-      [level(`环境变量 ${ENV_XDG_CONFIG_HOME}`, env[ENV_XDG_CONFIG_HOME])],
-      warnOnce,
-    ) ??
-    pickString(
-      "herdrSocketPath",
-      [level(`环境变量 ${ENV_HOME}`, env[ENV_HOME])],
-      warnOnce,
-    ) ??
-    homedir();
+    xdgConfigHome ??
+    join(
+      pickString(
+        "herdrSocketPath",
+        [level(`环境变量 ${ENV_HOME}`, env[ENV_HOME])],
+        warnOnce,
+      ) ?? homedir(),
+      ".config",
+    );
 
   // herdr socket: 配置 → HERDR_SOCKET_PATH → 配置目录下的固定相对路径
   const herdrSocketPath =
