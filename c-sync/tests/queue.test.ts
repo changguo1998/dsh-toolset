@@ -186,13 +186,13 @@ test("等待中被释放：回 closed", async (t) => {
     owner: "waiter",
   });
   assert.deepEqual(await service.allocate(holder, 1, 1_000), [1]);
-  const pending = service.allocate(waiter, 1, 5_000);
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  await service.unregister(waiter);
-  await assert.rejects(
-    () => pending,
+  const pending = assert.rejects(
+    () => service.allocate(waiter, 1, 5_000),
     (error: unknown) => error instanceof CSyncError && error.code === "closed",
   );
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  await service.unregister(waiter);
+  await pending;
   await service.unregister(holder);
 });
 

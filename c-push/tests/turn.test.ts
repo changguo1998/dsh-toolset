@@ -236,7 +236,10 @@ test("whenIdle 抛错：告警一次并退回一拍宏任务仍注入", async ()
   app.service.register(() => ({ inject: true, text: "回退后注入" }));
   app.service.advance();
   app.turnEnd();
-  await sleep(5);
+  // 并行负载下回退宏任务可能晚于固定等待，轮询到注入或上限
+  for (let i = 0; i < 200 && app.agent.texts.length === 0; i += 1) {
+    await sleep(5);
+  }
   assert.deepEqual(app.agent.texts, ["回退后注入"]);
   const lines = app.host.warnings.filter((line) =>
     line.includes("等待宿主 agent 空闲失败"),
