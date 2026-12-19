@@ -6,7 +6,7 @@ DSH（DeepSeek Harness）进程内插件：工具注册与咨询 —— 统一�
 
 ## 状态
 
-批次 2 实现完成，并已按 `dsh 0.3.0-rc.4` 工具根注册表适配（2026-12-18；仅适配 `0.3.0-rc.4`，不兼容 `0.2.2-rc.5`）：登记入口、catalog、`c_tool_query`、未揭示门禁、宿主工具面影子注册与冻结全部落地；机制与时序见 `DESIGN.md`。
+批次 2 实现完成，并已按 `dsh 0.3.0-rc.4` 工具根注册表适配（2026-12-18；仅适配 `0.3.0-rc.4`，不兼容 `0.2.2-rc.5`）：登记入口、catalog、`c_tool_query`、未揭示门禁、宿主工具面影子注册与冻结全部落地；机制与时序见 `DESIGN.md`。2026-12-19 D4 裁定 `apply_patch` 默认开启并加入初始工具集：宿主初始 14 个 + 仓内登记初始 8 个 = 22 个初始完整工具，短说明 / 占位 17 个，请求头总数仍为 39。
 
 宿主工具的收编与影子注册按**根 Agent 作用域**重读 `getAll(agent)`：`c-tool` 装配期通常还没有 Agent，工具面要到 `agent/created` 才可见；rc.4 实测部分条件工具提供方（如 `tool-agent-team`）的 `agent/created` 监听器晚于 `c-tool` 运行，故新 Agent 的接管延后到当前宏任务末尾，并会在首条 `agent/inbox/inserted` / `agent/inbox/claimed` 前兜底补做。条件工具按显式 `conditionalTools` 名单（缺省覆盖 rc.4 已知条件工具）+ `plainWhenTools` / `allowedWhenTools` 分类；白名单外的条件工具在 Agent 作用域用 `restrict({ deny })` 预先移出（`deny` 接受尚未提供的名字）。本包不接管 PTC 工具面：检测到 PTC 根（仅 `run_code`）时只告警一次并保持宿主原样。宿主工具根未就绪（`TOOL_REGISTRY_UNAVAILABLE`）时暂不接管，监听 `tools/change` 重试，期间 `cTool.register` 的工具先按完整定义登记、接管成功后重呈现为短定义。
 
@@ -29,14 +29,14 @@ profile 的 `cordis.patch.yml` 在本条目 `c-tool` 下追加 `config`：
 | ---- | ------------------ | --------- | -------------------------------------------------------------------------------------------------------- |
 | 1    | `enabled`          | `true`    | 总开关                                                                                                   |
 | 2    | `scope`            | `"root"`  | 管理范围：`root` 只管根代理、子代理会话跳过；`all` 把子代理作用域一并接管（初始作用域与 `admit` 都放宽） |
-| 3    | `initialTools`     | 13 个全名 | 初始工具名单（fnmatch 支持 `*` / `?`；精确名一律视为初始，通配模式按已知工具名展开、未命中告警一次）     |
+| 3    | `initialTools`     | 14 个全名 | 初始工具名单（fnmatch 支持 `*` / `?`；精确名一律视为初始，通配模式按已知工具名展开、未命中告警一次）     |
 | 4    | `conditionalTools` | 10 个全名 | 条件工具显式名单（精确名或通配；缺省覆盖 rc.4 已知条件工具），未列入名单的可见工具按普通工具收短         |
 | 5    | `allowedWhenTools` | `[]`      | 条件工具白名单：命中者保留宿主原样（不静态移出、不注册影子）                                             |
 | 6    | `plainWhenTools`   | 6 个      | 条件豁免名单：命中者按普通工具处理（初始保留完整定义，非初始收短并揭示）；缺省见下文                     |
 
-缺省名单（初始与豁免名单沿用 2026-12-15 用户裁定；条件工具名单为 2026-12-18 D2 选 c 的显式口径）在代码 `config.ts` 与 bundle 的 `cordis.patch.yml` 各写一遍并保持一致：
+缺省名单（初始与豁免名单沿用 2026-12-15 用户裁定，初始名单另含 2026-12-19 D4 加入的 `apply_patch`；条件工具名单为 2026-12-18 D2 选 c 的显式口径）在代码 `config.ts` 与 bundle 的 `cordis.patch.yml` 各写一遍并保持一致：
 
-1. `initialTools`（13 个宿主工具全名）：`read` / `glob` / `grep` / `ask_user_question` / `skill` / `write` / `edit` / `read_image` / `job_output` / `job_list` / `job_kill` / `web_search` / `web_fetch`。精确名即使暂未出现在可见面也保留初始身份（如异步到达的 `web_*`）；通配模式未命中时告警一次。
+1. `initialTools`（14 个宿主工具全名）：`read` / `glob` / `grep` / `ask_user_question` / `skill` / `write` / `edit` / `apply_patch` / `read_image` / `job_output` / `job_list` / `job_kill` / `web_search` / `web_fetch`。精确名即使暂未出现在可见面也保留初始身份（如异步到达的 `web_*`）；通配模式未命中时告警一次。
 2. `conditionalTools`（10 个 rc.4 已知条件工具）：`web_search` / `web_fetch` / `team_task_create` / `team_task_list` / `team_task_get` / `team_task_update` / `exit_plan_mode` / `document_render` / `document_convert` / `document_recalculate`。其中 `web_*` 与 `team_task_*` 同时在 `plainWhenTools`，按普通工具处理；`exit_plan_mode` 与 `document_*` 默认被静态移出。本仓 profile 停挂官方 plan-mode，即使挂载也不会使用其工具（`exit_plan_mode` 已在缺省条件名单中预先 deny）。
 3. `plainWhenTools`（6）：`web_search` / `web_fetch` / `team_task_create` / `team_task_list` / `team_task_get` / `team_task_update`。其中 `web_*` 同时在初始名单，留在本名单只为不被当作白名单外条件工具静态移出；`team_task_*` 非初始，走短说明 + 揭示。
 4. 经 `cTool.register` 登记的仓内工具不走 `initialTools`：初始身份由各自登记声明 `initial: true` 决定（当前 `c_tool_query` / `c_run` / `c_flow_*` / `c_file_*`）；`c_channel` / `c_group` / `coagent` 不声明初始。

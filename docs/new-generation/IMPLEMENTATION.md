@@ -31,7 +31,7 @@
 5. 清单与构建序: 21 包名平铺根目录, 目录名与规划一致(界面用 `TUI`); `default_pkgs` 与 `canonical_pkgs` 按第 3 节层序同序; 包目录随批次出现; 构建序不再写死包名, 批次 0 把 `test-parallel.sh` 与 `install.sh` 里 `code-map` / `md-map` 的旧特例删掉, 改为读各包 `package.json` 的 `@dsh-toolset/*` 依赖做拓扑排序: 无依赖的包并行, 有依赖的包等前置 `dist` 完成; 批次 0 在 `scripts/` 下加一个拓扑排序小脚本, 两个入口共用, 不各自复制逻辑; 登记类引用只用本地结构类型, 不 import 对方包, 不产生构建边; 清单顺序同时是服务激活序。
 6. 服务挂载: 一律挂 `ctx.cXxx`(如 `ctx.cSync`), 方法名与 5.0 的接口清单对齐; 不额外造别名。装配顺序由 cordis 的 `inject` 决定, 清单顺序只保证底层先可用。
 7. 登记类依赖: 命令与工具在装配期交给 c-command / c-tool, 按 `inject` 等对方服务就绪, 不改依赖方向; 同批互引的包先按 `PLAN.md` 冻结接口, 唯一例外是 c-tool 对 c-memory 用调用期 `ctx.get` 读, 理由见 5.4。
-8. 模型面: 14 个仓内工具在装配期一次注册完成, 清单与所属包见第 6 节（rc.4 接管后请求头工具面共 39 个：21 初始完整 + 18 短说明/占位，见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md`）。
+8. 模型面: 14 个仓内工具在装配期一次注册完成, 清单与所属包见第 6 节（rc.4 接管后请求头工具面共 39 个：22 初始完整 + 17 短说明/占位，见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md`）。
 9. 计划、任务与包文档: 每批开工时, 先在包目录写 `<包名>/PLAN.md` 与 `<包名>/TASKS.md`(要求见 4.1 与 4.3), 再写代码; 本分支不预写这两份文件; 包内 `README.md` 面向使用者; 出现跨组件协议 / 状态机 / 时序契约的包另写 `DESIGN.md`(口径沿用现状 `docs/PACKAGES.md` 的轻重包判定); 根 `docs/PACKAGES.md`、`README.md`、`README.zh.md`、`AGENTS.md` 的包数、清单、`DESIGN.md` 轻重包清单与命令面在批次 0 一并改到 21; `STATUS.md` 由用户择时更新。
 10. 环境前置: 开发机备好 Redis、tree-sitter 预编译包与 herdr; 批次 1 的跨进程判据要求 Redis 可用, 缺环境只跑单测与降级路径, 不算批次通过; 临时 profile 用独立名字, 不写在用 profile。
 11. 校验: 每批只跑该批包的 check / build / test; 批次 0 只跑 `sh -n scripts/*.sh`、旧包名检索、`install.sh --help` 冒烟与 `check:docs`, 不跑根 `check` / `build` / `test`; 根 `test-install.sh` 的全量 21 包目录断言留到批次 8; 文档改动跑 `check:docs`; `files` 里的 `dist` 需先 build 才存在, `check:docs` 放在 build 之后跑。

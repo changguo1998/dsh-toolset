@@ -6,7 +6,7 @@ DSH（DeepSeek Harness）进程内集成插件集: 一组以 cordis bundle 形�
 
 当前版本是**新代**: 旧代 41 个包已删除, 21 个包已从空树按批次重建完成。方案来源是 `docs/new-generation/`(`PACKAGES.md` 定需求, `IMPLEMENTATION.md` 定接口与批次); 本文件按新代已建成的形态描述。
 
-进度: 批次 0 至 8 均已完成, 21 个包目录全部落地(即下文七个层), 批次验收与文档回写已通过。已通过批次见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`。rc.4 后续项(TUI `/tools` 与 `/fork`、`apply_patch` 策略、profile 配置核对)见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §5.3 与 `docs/BACKLOG.md` §1。
+进度: 批次 0 至 8 均已完成, 21 个包目录全部落地(即下文七个层), 批次验收与文档回写已通过。已通过批次见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`。rc.4 后续项(TUI `/tools` 与 `/fork`)见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §5.3 与 `docs/BACKLOG.md` §1。
 
 面向 agent 的协作规范见根 `AGENTS.md`; DSH 契约对照见 `docs/host/DSH-CTX-API.md`(只读参考, 最新一次对照是 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md`)。
 

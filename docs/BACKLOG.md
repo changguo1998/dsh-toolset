@@ -6,7 +6,7 @@
 
 > 本清单只列**未完成**项；已完成项不在此重复——新代完成登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`，旧代快照见 `docs/archived/`。
 > 参考：旧代架构讨论见 `docs/archived/2026-12-15-agent-architecture-analogy-old-gen-snapshot.md` 与 `archive/PI-DSH-FEATURE-COMPARISON.md`（均只作历史参考）。实现时以根目录 `docs/host/DSH-CTX-API.md` 对齐宿主接口。
-> 基线：dsh `0.3.0-rc.4`（2026-12-18 抬版：Node 26.15.1 + `dsh 0.3.0-rc.4`；`install.sh` 默认版本、Node 门槛、根 devDep/锁与 21 包 engines 已抬到 rc.4；真实 `fff` / `fff-test` 已同步并在 15:54 重启验收（工具面 39 工具、21 初始完整 + 18 短说明/占位，`revealed-tools` 读回与 bash 门禁通过）；临时 `tmp/rc4-home` 与 `tmp/run-rc4.sh` 已清理；对照见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md`；上一步 `0.2.2-rc.5` 见 `docs/host/HOST-UPGRADE-0.2.2-rc.5.md`；Node 26 全仓测试基础设施已适配，见完成索引第 84 条）。
+> 基线：dsh `0.3.0-rc.4`（2026-12-18 抬版：Node 26.15.1 + `dsh 0.3.0-rc.4`；`install.sh` 默认版本、Node 门槛、根 devDep/锁与 21 包 engines 已抬到 rc.4；真实 `fff` / `fff-test` 已同步并在 15:54 重启验收（当时工具面 39 工具、21 初始完整 + 18 短说明/占位，`revealed-tools` 读回与 bash 门禁通过；2026-12-19 D4 后为 22 初始完整 + 17 短说明/占位，真实 profile 未同步）；临时 `tmp/rc4-home` 与 `tmp/run-rc4.sh` 已清理；对照见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md`；上一步 `0.2.2-rc.5` 见 `docs/host/HOST-UPGRADE-0.2.2-rc.5.md`；Node 26 全仓测试基础设施已适配，见完成索引第 84 条；D4/D6 已完成，见完成索引第 85 条）。
 > 编号口径：`#N` **仅供阅读**——不用于追踪文档的命名与引用；**每次整理时按当前顺序从 1 起重新编号**（不保证稳定，勿作跨引用）；与其它层 BACKLOG 的编号互不关联，跨层引用须写明文件路径。
 > 优先级：**P0** 架构主线；**P1** 核心体验补齐；**P2** 长尾；**P3** 可选 / 以后再评估。状态标记：`[x]` 已实现（仅归档的完成索引使用）、`[~]` 部分实现（注明未含部分）、无标记 = 未实现。
 
@@ -20,11 +20,10 @@
   2. TUI 退出链 2 例对 `DSH_RESTART_FILE` / `DSH_TUI_RESTART_FILE` 敏感：当前 DSH 会话环境带该变量时失败（4 选项 / 退出 75），`env -u` 后全过；测试可考虑隔离或补充说明。
   3. `c-path` 宿主用例在本机触发 inotify `ENOSPC` 告警（hmr watcher 上限），用例仍 50/50 通过。
 - **P2 并行负载下的两处测试时序竞态**（2026-12-18 Node 26 全量测试途中登记）：① `c-sync/tests/queue.test.ts:189-195` 在 `allocate` 挂起 80ms 后先调 `unregister(waiter)`（内部先置 `closed = true` 再 await Redis），挂起的 `allocate` 轮询可能先以 `closed` 拒绝，而 `assert.rejects` 尚未挂接，高负载下触发 `PromiseRejectionHandledWarning` 并使该包失败（首轮全量 1 次；单跑 5 次与后续全量均通过）；② `c-push/tests/turn.test.ts:232-240` 在 `whenIdle` 拒绝后只 `await sleep(5)`，高负载下回退宏任务尚未执行即断言（Node 26 隔离环境全量 1 次；单跑 5 次、Node 24 全量与后续 Node 26 全量均通过）。
-- **P2 `apply_patch` 等 D4 裁定与 profile 配置核对**：`apply_patch` 在 rc.4 默认开启，旧裁定已失效，待定是否在 profile 保留；同时核对 `message-feedback` 冷会话、`workspace-changes.timeoutMs`、`subagent-model-selection-settings` 注释与 `profiles/new-gen-batch7/cordis.patch.yml` 的 `task-engine` 陈旧行（详见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §3.2、§5.3）。
 - **P2 e2e 在 rc.4 重跑与状态更新**：`e2e/README.md` 的通过状态为 2026-12-11（rc.5 时期）实测，升 rc.4 后未重跑；需按当前 c-tool 工具面与审批流程复跑并回填（`e2e/new-gen.test.ts:7` 的依赖说明也需与 README 前置核对）。
 - **P2 既有缺陷（宿主升级调研登记，非 rc.4 引入）**：① TUI 空会话清理的 live 集合读 `entry.sessionId`（`sessions.list()` 为 `id` / `header.id`），live 集合恒空；② `c-boundary` post-execute 返回 `{kind:"deny"}` 被宿主按接受处理（`PostToolDecision` 仅 `accept` / `block`）；③ `TUI/src/app/config-hot-update.ts` 的 `internal/update` 签名与注释过时；详见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §3.3。
 
-2026-12-14 的三条 TUI 条目、16 条审计缺口条目、c-sync 的 `lived-sessions` 列对齐条目、c-tool 揭示授权落盘条目、c-flow / TUI 的多树条目、TUI 的 `-c` 恢复条目、2026-12-15 的 TUI 状态行性能采集条目、文档过时内容清理条目、TUI CLI 启动模型参数条目、初始工具集调整条目、c-push `/heartbeat on|off` 心跳命令条目、回合末唤醒竞态修复条目、2026-12-16/17 的 TUI 旧代漏迁修复（审计条目 1-65）条目、c-flow 节点推进顺序约束条目、c-run 取消语言自动识别条目、c-flow 语义验收证据命令 / 判词误判修复条目、c-tool 揭示授权异步拒绝修复条目、TUI 致命异常文本绕过 stderr 桥条目、c-push / c-flow 停住或完成回合零收尾回合条目与测试 / 检查 / 构建按包哈希跳过未变包条目均已完成；2026-12-18 的 c-tool 适配宿主 0.3.0-rc.4 工具根注册表条目、宿主抬版（安装默认、Node 门槛、engines、锁与文档）条目与 Node 26 全仓测试基础设施适配条目亦已完成，登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md` 第 61–103 行。
+2026-12-14 的三条 TUI 条目、16 条审计缺口条目、c-sync 的 `lived-sessions` 列对齐条目、c-tool 揭示授权落盘条目、c-flow / TUI 的多树条目、TUI 的 `-c` 恢复条目、2026-12-15 的 TUI 状态行性能采集条目、文档过时内容清理条目、TUI CLI 启动模型参数条目、初始工具集调整条目、c-push `/heartbeat on|off` 心跳命令条目、回合末唤醒竞态修复条目、2026-12-16/17 的 TUI 旧代漏迁修复（审计条目 1-65）条目、c-flow 节点推进顺序约束条目、c-run 取消语言自动识别条目、c-flow 语义验收证据命令 / 判词误判修复条目、c-tool 揭示授权异步拒绝修复条目、TUI 致命异常文本绕过 stderr 桥条目、c-push / c-flow 停住或完成回合零收尾回合条目与测试 / 检查 / 构建按包哈希跳过未变包条目均已完成；2026-12-18 的 c-tool 适配宿主 0.3.0-rc.4 工具根注册表条目、宿主抬版（安装默认、Node 门槛、engines、锁与文档）条目与 Node 26 全仓测试基础设施适配条目、2026-12-19 的 `apply_patch` D4 裁定与 profile 配置核对条目亦已完成，登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md` 第 61–104 行。
 
 ## 2. 里程碑
 

@@ -72,7 +72,7 @@ apply
 5. 影子注册失败仍纳管（未揭示先拒绝，宁多拦不绕过门禁）；撤销影子与静态移出即恢复原状：`getAll(agent)` 与接管前逐名一致，catalog 收编条目移除。
 6. 根未就绪重试（D4 选 a）：`TOOL_REGISTRY_UNAVAILABLE` 时只告警 `root-pending` 一次，`tools/change` 监听器不抛错（避免根选择回滚）；等待期 `cTool.register` 的工具按完整定义登记，接管成功后重呈现为短定义（冻结后不再改工具面）。
 7. PTC（D5 保持现状）：不接管 PTC 根，不新增 PTC 配置/验收；TUI 手动 overlay 开 PTC 不属于本仓支持形态。
-8. 缺省名单：`initialTools` 13 个（`read` / `glob` / `grep` / `ask_user_question` / `skill` / `write` / `edit` / `read_image` / `job_output` / `job_list` / `job_kill` / `web_search` / `web_fetch`）；`conditionalTools` 10 个（`web_search` / `web_fetch` / `team_task_*` 四件 / `exit_plan_mode` / `document_*` 三件）；`plainWhenTools` 6 个（`web_*` 与 `team_task_*` 四件）；`allowedWhenTools` 空。仓内登记工具的初始身份由各包登记声明 `initial: true` 决定；显式配置整体替换缺省；精确初始名暂未可见也保留初始，通配未命中告警一次。
+8. 缺省名单：`initialTools` 14 个（`read` / `glob` / `grep` / `ask_user_question` / `skill` / `write` / `edit` / `apply_patch` / `read_image` / `job_output` / `job_list` / `job_kill` / `web_search` / `web_fetch`；`apply_patch` 为 2026-12-19 D4 加入）；`conditionalTools` 10 个（`web_search` / `web_fetch` / `team_task_*` 四件 / `exit_plan_mode` / `document_*` 三件）；`plainWhenTools` 6 个（`web_*` 与 `team_task_*` 四件）；`allowedWhenTools` 空。仓内登记工具的初始身份由各包登记声明 `initial: true` 决定；显式配置整体替换缺省；精确初始名暂未可见也保留初始，通配未命中告警一次。
 
 ## 5. 冻结与被拒登记
 

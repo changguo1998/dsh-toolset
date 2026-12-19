@@ -37,3 +37,5 @@
 本包的真机断言（影子短说明与条件工具移出）在批次实现期未在真实宿主内确认：部署步骤需写 `~/.dsh`，会话内不可写、提权被拒，用户裁定「真机部署测试延后」；代理证据为 `npm test` 全过（89 例）。
 
 后续复核（2026-12-14，见 `docs/archived/2026-12-14-audit-gap-fixes.md` §5 第 9 行）：延后 —— 当时以 89 例与 `scope=all` 新增用例作代理证据。2026-12-18 rc.4 实装后真机确认：✓ 请求头 39 工具（21 初始完整 + 18 短说明 / 占位）、S 级 `revealed-tools` 读回与 bash 门禁通过，见 `docs/archived/2026-12-18-c-tool-rc4-takeover.md`。
+
+后续变更（2026-12-19）：按 D4 裁定 `apply_patch` 默认开启并加入初始工具集——`DEFAULT_INITIAL_TOOLS` 与 bundle `cordis.patch.yml` 的 `initialTools` 增 `apply_patch`（宿主初始 14 个 + 仓内登记初始 8 个 = 22 初始完整，17 短说明 / 占位，总 39）；单测 101 例保持全过，配置用例改为断言 14 个缺省初始名。真机未重装，真实 profile 未同步。

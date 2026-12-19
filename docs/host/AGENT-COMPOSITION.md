@@ -24,7 +24,7 @@
 - 系统提示为宿主默认 persona（composed tree 里 `personaPrefix: ''`），不是 preset 内 persona 行的前缀/后缀。
 - 因此目录式 preset 配置（`$DSH_HOME/.agent-presets/<id>/` 与 `settings.yaml` 的 `agent-presets.default`）在本 profile 下是空配置：该 settings 命名空间没有 provider。TUI 的 `/preset` 提示「agent 预设服务不可用」是 fail-safe 正常路径（装配证据见 `../../TUI/docs/DESIGN.md`）。
 
-**2026-12-18 rc.4 复核（实测）**：`dsh --profile fff --dump-config` 中 `agent-preset-registry` 行为 `disabled: true`，无活跃 `agent-preset` 声明行；新代 TUI 请求头工具面 **39** 个（21 初始完整 + 18 短说明 / 占位，c-tool 接管口径，见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §5.3）；新代 TUI 本地命令表无 `/preset`，只被动消费 `agent-preset/selected`；`agent-team` / `tool-agent-team` 行随 base 挂载但 Team 模式默认关闭。系统提示 persona 基线本轮未重测。
+**2026-12-18 rc.4 复核（实测）**：`dsh --profile fff --dump-config` 中 `agent-preset-registry` 行为 `disabled: true`，无活跃 `agent-preset` 声明行；新代 TUI 请求头工具面 **39** 个（22 初始完整 + 17 短说明 / 占位，c-tool 接管口径，D4 后；见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §5.3）；新代 TUI 本地命令表无 `/preset`，只被动消费 `agent-preset/selected`；`agent-team` / `tool-agent-team` 行随 base 挂载但 Team 模式默认关闭。系统提示 persona 基线本轮未重测。
 
 ## 3. 落点：要改 agent 面就改 profile
 
