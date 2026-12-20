@@ -13,6 +13,7 @@ import {
   extractTextBlocks,
   noticeSummaryOf,
   summarizeToolArguments,
+  timeContextNoticeOf,
 } from "./normalize.ts";
 import {
   stepHeaderLine,
@@ -164,6 +165,16 @@ export function normalizeHistoryMessages(
           turnStatus.set(at, status);
       }
     } else if (e.type === "user/message") {
+      // 时间上下文注入：与实时路径统一折叠为一行提示（不占用户块、不露外框）
+      const timeNotice = timeContextNoticeOf(data);
+      if (timeNotice !== undefined) {
+        out.push({
+          role: "notice",
+          text: timeNotice,
+          ...(curTurn === undefined ? {} : { turn: curTurn }),
+        });
+        continue;
+      }
       // TUI#17：插件注入的 notice 形态（source.form:'notice' + summary）→ 单行摘要行
       const summary = noticeSummaryOf(data);
       if (summary !== undefined)
@@ -224,6 +235,18 @@ export function normalizeHistoryMessages(
       const inserted = data.inserted;
       if (!Array.isArray(inserted)) continue;
       for (const item of inserted as Array<Record<string, unknown>>) {
+        // 时间上下文注入：同 id 的 `user/message` 已出提示则丢弃副本；否则折叠为提示行
+        const timeNotice = timeContextNoticeOf(item);
+        if (timeNotice !== undefined) {
+          const id = item.id;
+          if (typeof id === "string" && userIds.has(id)) continue;
+          out.push({
+            role: "notice",
+            text: timeNotice,
+            ...(curTurn === undefined ? {} : { turn: curTurn }),
+          });
+          continue;
+        }
         // TUI#17：注入 notice 项折成一行摘要；其余项按 role 走正文（现状）
         const summary = noticeSummaryOf(item);
         if (summary !== undefined) {

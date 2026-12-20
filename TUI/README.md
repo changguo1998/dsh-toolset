@@ -254,7 +254,8 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
   等来源；全部交付携带宿主 `seq`；总线侧另接 `subagent/start` 与 `subagent/end`（即时刷新 Agents 块）、
   `agent/assistant-stream`（流式增量与状态行性能读数）、`agent/status`、`goal/activation-changed`、
   `approval/request` 与 `user-questions/request`（两条 waterfall 应答链）。`rule-injection` 落一条
-  notice，`inbox-claim` 更新排队块认领。交付入口丢弃跨来源的整段纯空白分片（保留同来源内部空白），
+  notice，`time-context` 注入（`source.kind === "time-context"`）实时与历史同口径折叠为一行 notice
+  「时间上下文已更新」（不露 `<system-reminder>` 外框、不占用户块），`inbox-claim` 更新排队块认领。交付入口丢弃跨来源的整段纯空白分片（保留同来源内部空白），
   turn 结束时对剔除的非打印控制字符告警一次并清零计数。
 - 服务面：标题栏 plan 段位、靶子与 flow-track、状态列 Todo / Task 经 `ctx.get("cFlow")` 的
   `status({ sessionId })` 惰读（未挂载按灰）；命令目录与补全经 `ctx.get("cCommand")`；slash 行派发经

@@ -21,7 +21,11 @@ import type {
 } from "./types/session-events.ts";
 import type { TurnEndReason } from "../state/types.ts";
 import { estimateOutputTokens } from "../layout/run-virt.ts";
-import { noticeSummaryOf, ruleInjectionTextOf } from "./normalize.ts";
+import {
+  noticeSummaryOf,
+  ruleInjectionTextOf,
+  timeContextNoticeOf,
+} from "./normalize.ts";
 import { turnEndNotice, workSummary } from "./history-normalize.ts";
 import { LIVE_PERF_MIN_MS, perfReadingOf, type StepPerf } from "./perf.ts";
 
@@ -977,6 +981,18 @@ export class HostEventNormalizer {
           const id = typeof rawId === "string" ? rawId : undefined;
           // 双通道（user/message 与 spliced）可能携带同一注入消息 → 按 id 去重
           if (id !== undefined && this.#renderedNoticeIds.has(id)) continue;
+          // 时间上下文注入：实时与历史统一折叠为一行提示（2026-12-20 口径）
+          const timeNotice = timeContextNoticeOf(item);
+          if (timeNotice !== undefined) {
+            if (id !== undefined) {
+              if (this.#renderedNoticeIds.size > 200) {
+                this.#renderedNoticeIds.clear();
+              }
+              this.#renderedNoticeIds.add(id);
+            }
+            events.push({ type: "notice", text: timeNotice, tone: "log" });
+            continue;
+          }
           // 插件注入（无 notice form）：走用户块/规则注入实时通道
           const ruleText = ruleInjectionTextOf(item);
           if (ruleText !== undefined) {

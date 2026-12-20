@@ -9,7 +9,11 @@ import assert from "node:assert/strict";
 import { buildFrame } from "../src/app/layout.ts";
 import { surfaceToBuffer } from "../src/app/commands.ts";
 import { initialState, reduceState } from "../src/app/state.ts";
-import { noticeSummaryOf } from "../src/app/adapter/normalize.ts";
+import {
+  noticeSummaryOf,
+  TIME_CONTEXT_NOTICE,
+  timeContextNoticeOf,
+} from "../src/app/adapter/normalize.ts";
 import { sectionsFromScript } from "./helpers/deliveriesFromScript.ts";
 import { rowText } from "./helpers/rowText.ts";
 
@@ -64,6 +68,36 @@ test("TUI#17 surfaceToBuffer：notice 行 → kind notice + log 灰；空白行�
     { text: "已提醒模型统一符号", kind: "notice", tone: "log" },
     { text: "问题", kind: "user", final: undefined },
   ]);
+});
+
+test("time-context 注入判定：只认 source.kind === 'time-context'，固定折叠文案", () => {
+  assert.equal(
+    timeContextNoticeOf({
+      content: [
+        {
+          type: "text",
+          text: "<system-reminder>\nTime sampled\n</system-reminder>",
+        },
+      ],
+      source: { kind: "time-context", form: "snapshot", sections: [] },
+    }),
+    TIME_CONTEXT_NOTICE,
+    "宿主 time-context 来源命中",
+  );
+  assert.equal(
+    timeContextNoticeOf({
+      content: [{ type: "text", text: "x" }],
+      source: { kind: "runtime-context", form: "snapshot" },
+    }),
+    undefined,
+    "其他 snapshot 来源不误命中",
+  );
+  assert.equal(
+    timeContextNoticeOf({ source: { form: "snapshot" } }),
+    undefined,
+    "缺 kind 不命中",
+  );
+  assert.equal(timeContextNoticeOf(null), undefined, "非对象 → undefined");
 });
 
 test("TUI#17 渲染：恢复后 notice 摘要行单行显示、不占用户块", () => {

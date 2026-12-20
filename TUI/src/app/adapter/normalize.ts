@@ -75,6 +75,21 @@ export function noticeSummaryOf(message: unknown): string | undefined {
     : line;
 }
 
+/** 时间上下文注入（宿主 `time-context` 插件）折叠后的单行提示文案（2026-12-20 口径）。 */
+export const TIME_CONTEXT_NOTICE = "时间上下文已更新";
+
+/**
+ * time-context 注入判定：`source.kind === "time-context"` 时返回固定提示文本，否则
+ * undefined。实时与历史两路共用，保证同源折叠为一行提示、不露 `<system-reminder>` 外框。
+ * 只认精确 kind，不扩大到 `form: "snapshot"` 的其他快照注入。
+ */
+export function timeContextNoticeOf(message: unknown): string | undefined {
+  if (typeof message !== "object" || message === null) return undefined;
+  const source = (message as Record<string, unknown>)["source"] as
+    Record<string, unknown> | undefined;
+  return source?.["kind"] === "time-context" ? TIME_CONTEXT_NOTICE : undefined;
+}
+
 /**
  * 按注入提示显示的来源：精确名，或以 `:` 结尾的前缀（c-guide 的 `source.kind` 是
  * `c-guide:<规则 id>`，两侧都要认）。

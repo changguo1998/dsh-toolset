@@ -32,7 +32,7 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 - `session/event` 按 `seq` 守卫：`seq <= lastSeq` 丢弃、非当前活跃会话丢弃、间隙接受不补缺；交付与压缩剪枝遮蔽（`compaction-prune.seqs`）都按 `seq` 关联。全部归一出站事件带 `seq` 元数据。
 - 审批面板以 `cBoundary` 观察者身份注册在 `approval` 时机，**只缓存历史上下文**；面板数据另从 `approval/request` 取，`tool/call` 参数按 `callId` 进 `approval-tool-calls` 缓存供明细回查（上限 64 条）；`cBoundary` 缺失时面板照常，只是少了历史上下文；`approval-closed` 带 id 只关对应面板，面板内任意操作即停超时并隐藏倒计时。
 - 正文块身份按 `(sessionId, turn, step, blockIndex)` 派生：流式块按块累计文本，`assistant/attempt` 到达时按块去重（同文不重复落）；同 step 内「正文 → 工具 → 正文」的第二段正文另起块。
-- 其他注入与事件：`notice` 形态 / `agent/inbox/spliced` 去重、`inbox-claim` 认领排队块、`feedback` / `schedule` / `tool-ptc-dispatch*` / `workflow` / `command` 配对 / `hook` 结果（含 exitCode）/ `code-dispatch` / `rule-injection`；`c-push` 与 `c-memory` 来源纳入注入白名单；`surfaceOp` 事件跳过；`jobs-changed` 另经 `jobs.events` 订阅即时刷新。
+- 其他注入与事件：`notice` 形态 / `agent/inbox/spliced` 去重、`inbox-claim` 认领排队块、`feedback` / `schedule` / `tool-ptc-dispatch*` / `workflow` / `command` 配对 / `hook` 结果（含 exitCode）/ `code-dispatch` / `rule-injection`；`time-context` 注入（`source.kind === "time-context"`）实时与历史统一折叠为一行 notice「时间上下文已更新」；`c-push` 与 `c-memory` 来源纳入注入白名单；`surfaceOp` 事件跳过；`jobs-changed` 另经 `jobs.events` 订阅即时刷新。
 - 状态行性能读数（TTFB / 解码速率）在 `adapter/host-events.ts` 采集：`step/start` 记起点、流帧首块与 `tool/call` / `tool/result` 内容累计估算 token、`assistant/message` 收尾归零，经 `performance` 归一事件送状态层；纯计算在 `adapter/perf.ts`，口径见 `TUI/README.md`。
 - 交付入口做两项文本保护：跨来源整段纯空白分片丢弃（同来源内部空白保留）；非打印控制字符剔除并计数，turn 结束告警一次后清零。启动重放期间到达的交付先挂起，重放落定后补发。
 

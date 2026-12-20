@@ -127,6 +127,60 @@ test("启动即恢复：无恢复标记时不读历史（新会话保持空会�
   app.dispose({ exit: false });
 });
 
+test("启动即恢复：time-context 注入折叠为一行提示（不露外框；同 id 副本去重）", async () => {
+  const reminderText =
+    "Time sampled while preparing turn 1, step 1: 2026-12-20 09:00:00";
+  const timeMsg = (id: string): Record<string, unknown> => ({
+    id,
+    role: "user",
+    content: [
+      {
+        type: "text",
+        text: `<system-reminder>\n${reminderText}\n</system-reminder>`,
+      },
+    ],
+    source: {
+      kind: "time-context",
+      form: "snapshot",
+      sections: [{ name: "time-context", text: reminderText }],
+    },
+  });
+  const first = timeMsg("tc1");
+  const second = timeMsg("tc2");
+  const events: Record<string, unknown>[] = [
+    { type: "turn/start", data: { turn: 1 } },
+    { type: "user/message", data: first },
+    // 同 id 副本 + 新 id 注入：前者丢弃，后者各出一行提示
+    {
+      type: "agent/inbox/spliced",
+      data: { inserted: [first, second] },
+    },
+    { type: "step/start", data: { turn: 1, step: 1 } },
+    {
+      type: "assistant/message",
+      data: { message: { content: [{ type: "text", text: "收到" }] } },
+    },
+    { type: "turn/end", data: { turn: 1, reason: "completed" } },
+  ];
+  const { app, flush, contentText } = createTestApp({
+    resumedAtLaunch: true,
+    sessionQuery: queryFace({
+      readSurface: async (id: string) => ({ session: { id }, events }),
+    }),
+  });
+  await flush();
+  await flush();
+  const text = contentText();
+  assert.equal(
+    (text.match(/时间上下文已更新/g) ?? []).length,
+    2,
+    "tc1 与 tc2 各出一行提示，同 id 副本不重复",
+  );
+  assert.doesNotMatch(text, /<system-reminder>|Time sampled/);
+  assert.match(text, /收到/, "后续正文照常重放");
+  app.dispose({ exit: false });
+});
+
 test("启动即恢复：readSurface 抛错回落 readSession（内容仍重放）", async () => {
   const events = sampleEvents();
   const { app, flush, contentText } = createTestApp({
