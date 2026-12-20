@@ -4,7 +4,7 @@
 //   1 MiB 轮转副本为 `.1`），`notice` 从宿主会话事件里抽 `source.form:'notice'` 消息
 //   （被 compaction 折叠出上下文、日志里仍在的一次性事件交代）。
 // 边界: 只读; 不写任何自有库; 不改 `shell.log` 的写入格式与轮转口径（那在 `shell-log.ts`）。
-//   notice 一律走宿主读取面（live `sessions.get` → `sessionQuery.readSession` →
+//   notice 一律走宿主读取面（live `Session.readEvents()` → `sessionQuery.readSession` →
 //   `readSurface`），不直读 zstd 日志、不新增依赖。
 // 口径: 参数只有来源 / 条数 / 起始时间三项（`IMPLEMENTATION.md` 5.21）；非法值在工具层
 //   归一化并回明确失败，本文件只做数据读取与解析。
@@ -257,10 +257,10 @@ export type EventLogRead =
   | { readonly ok: false; readonly error: string };
 
 /**
- * 读一个会话的原始事件日志（live 内存 → `readSession` 完整日志 → `readSurface` fold）。
+ * 读一个会话的原始事件日志（live `Session.readEvents()` → `readSession` 完整日志 → `readSurface` fold）。
  *
- * `readSession` 对混合日志会抛校验错，故失败后回落 `readSurface`；三者都不可用或都抛错
- * 才回失败（附各读取面的失败原因）。
+ * live 读取失败或为空时回落持久读取面；`readSession` 对混合日志会抛校验错，故失败后回落
+ * `readSurface`；三者都不可用或都抛错才回失败（附各读取面的失败原因）。
  */
 export async function readSessionEventLog(options: {
   sessionId: string;
@@ -272,12 +272,10 @@ export async function readSessionEventLog(options: {
   if (store !== undefined) {
     try {
       const live = store.get(sessionId);
-      if (
-        live !== undefined &&
-        Array.isArray(live.events) &&
-        live.events.length > 0
-      ) {
-        return { ok: true, events: live.events };
+      const readEvents = live?.readEvents;
+      if (live !== undefined && readEvents !== undefined) {
+        const events = await readEvents.call(live);
+        if (events.length > 0) return { ok: true, events };
       }
     } catch {
       /* live 读取失败 → 走持久读取面 */

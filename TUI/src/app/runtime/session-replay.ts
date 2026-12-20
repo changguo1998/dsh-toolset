@@ -1,7 +1,7 @@
 // TUI/src/app/runtime/session-replay.ts — 启动即恢复：既有消息与工具记录逐条重放到会话区
 //
 // 起点（`-c` / `--resume <id>`）时宿主不再重放历史事件，界面得自己把已有内容铺回来：
-//   1. 读归一化消息（adapter 的 `readHistoryMessages`：live 内存事件 → `readSurface` → `readSession`）；
+//   1. 读归一化消息（adapter 的 `readHistoryMessages`：live `Session.readEvents()` → `readSurface` → `readSession`）；
 //   2. `surfaceToBuffer` 折成历史行（回合分隔线 / step 头 / 工具行 / 正文；thinking 不还原，
 //      整条纯空白的消息丢弃）；
 //   3. `history-restore` 落状态（会话 id 与标题 + 视图复位），再经 App 把行重放成节缓存

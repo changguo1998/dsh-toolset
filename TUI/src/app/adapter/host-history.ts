@@ -3,7 +3,7 @@
 // 三件事分开：
 //   1. 服务面形状守卫（`sessionQuery` / `sessions`），一律结构类型，不 import 宿主包；
 //   2. 读取：列表走既有 `session-records.ts`（编辑时间倒序、标题兜底、空会话探针），
-//      内容走 `readSurface`（surface fold）→ `readSession`（完整日志）两级回落；
+//      内容走 live `Session.readEvents()` → `readSurface`（surface fold）→ `readSession`（完整日志）三级回落；
 //   3. 删除：守卫「当前活跃 / live」后交 `deleteSessionDir`（单段 id + realpath 包含性校验）。
 
 import { normalizeHistoryMessages } from "./history-normalize.ts";
@@ -58,7 +58,7 @@ export async function readHistoryRecords(options: {
 }
 
 /**
- * 回合边界补齐（旧代 `withTurnBoundaries` 同口径）：live 内存事件 / persisted surface 都可能
+ * 回合边界补齐（旧代 `withTurnBoundaries` 同口径）：live 事件快照 / persisted surface 都可能
  * 缺 `turn/start` 与 `turn/end`，缺任一用户块就拿不到终态（画面全是 `?`）。缺时从完整日志
  * 并回这两类事件：按 `seq` 去重（`base` 优先）后整体按 `seq` 归位（追加到末尾会让边界事件
  * 排在正文之后，多条用户块被判到同一回合）；`base` 无任何数字 `seq` 时退回追加；读取失败
@@ -121,9 +121,9 @@ export async function withTurnBoundaries(
 /**
  * 一个会话的归一化消息（只读浏览 / 恢复后的历史重放共用）。
  *
- * 读取顺序与宿主契约一致：live 内存事件（含最新未持久化内容，且带回合边界）→
- * `readSurface`（surface fold，persisted 会话可用）→ `readSession`（完整日志，最后兜底）。
- * 三者都可能缺回合边界，统一经 `withTurnBoundaries` 补；live 消息为空时回落 persisted，
+ * 读取顺序与宿主契约一致：live `Session.readEvents()`（含最新未持久化内容，且带回合边界）→
+ * `readSurface`（surface fold，live 与 persisted 均可读）→ `readSession`（完整日志，最后兜底）。
+ * 三者都可能缺回合边界，统一经 `withTurnBoundaries` 补；live 为空或读取失败时回落 persisted，
  * 避免刚 resume 的会话在内存 store 尚未入列时切过去空屏。
  * `readSurface` 抛错（日志损坏 / 读失败）也回落 `readSession`；两者都不可用或都抛错
  * 才抛错（调用方据错误给 warn，不阻塞启动）。
@@ -136,21 +136,26 @@ export async function readHistoryMessages(options: {
   warn?: ((text: string) => void) | undefined;
 }): Promise<HistoryMessage[]> {
   const query = options.sessionQuery;
-  // live 会话优先读内存事件（含最新未持久化内容）；缺失事件或消息为空时回落到 persisted
+  // live 会话优先读内存原始事件（含最新未持久化内容）；缺失、为空或读取失败时回落到 persisted
   const live = options.sessionStore?.get(options.sessionId);
-  if (
-    live !== undefined &&
-    Array.isArray(live.events) &&
-    live.events.length > 0
-  ) {
-    const events = await withTurnBoundaries(
-      query,
-      live.events,
-      options.warn,
-      options.sessionId,
-    );
-    const messages = normalizeHistoryMessages(events);
-    if (messages.length > 0) return messages;
+  const readEvents = live?.readEvents;
+  if (live !== undefined && readEvents !== undefined) {
+    let events: readonly Record<string, unknown>[] | undefined;
+    try {
+      events = await readEvents.call(live);
+    } catch {
+      /* live 读取失败 → 回落 readSurface / readSession */
+    }
+    if (events !== undefined && events.length > 0) {
+      const merged = await withTurnBoundaries(
+        query,
+        events,
+        options.warn,
+        options.sessionId,
+      );
+      const messages = normalizeHistoryMessages(merged);
+      if (messages.length > 0) return messages;
+    }
   }
   let surfaceError: unknown;
   if (typeof query.readSurface === "function") {

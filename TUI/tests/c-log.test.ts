@@ -238,16 +238,23 @@ test("renderNoticeLog：无记录与有记录两种文案", () => {
   assert.match(text, /原文/);
 });
 
-test("readSessionEventLog：live 优先，readSession 抛错回落 readSurface，全缺回失败", async () => {
+test("readSessionEventLog：live 走 readEvents，readSession 抛错回落 readSurface，全缺回失败", async () => {
   const liveEvents = [{ type: "user/message", seq: 1, data: {} }];
   const live = await readSessionEventLog({
     sessionId: SESSION_ID,
     sessionStore: {
-      get: () => ({ id: SESSION_ID, events: liveEvents }),
+      get: () => ({
+        id: SESSION_ID,
+        get events(): never {
+          throw new Error("不应读取旧 Session.events");
+        },
+        readEvents: async () => liveEvents,
+      }),
     },
   });
   assert.equal(live.ok, true);
   assert.equal(live.ok && live.events.length, 1);
+  assert.equal(live.ok && live.events, liveEvents);
 
   const surfaceOnly = await readSessionEventLog({
     sessionId: SESSION_ID,
@@ -267,6 +274,64 @@ test("readSessionEventLog：live 优先，readSession 抛错回落 readSurface�
   const missing = await readSessionEventLog({ sessionId: SESSION_ID });
   assert.equal(missing.ok, false);
   assert.match(missing.ok ? "" : missing.error, /sessionQuery/);
+});
+
+test("readSessionEventLog：live readEvents 为空/抛错/缺失时回落持久读取面", async () => {
+  const persistedEvents = [{ type: "user/message", seq: 5, data: {} }];
+  const fromReadSession = await readSessionEventLog({
+    sessionId: SESSION_ID,
+    sessionStore: {
+      get: () => ({ id: SESSION_ID, readEvents: async () => [] }),
+    },
+    sessionQuery: {
+      listSessions: async () => [],
+      readSession: async () => ({
+        session: { id: SESSION_ID },
+        events: persistedEvents,
+      }),
+    },
+  });
+  assert.equal(fromReadSession.ok, true);
+  assert.equal(fromReadSession.ok && fromReadSession.events[0]?.seq, 5);
+
+  const surfaceEvents = [{ type: "user/message", seq: 7, data: {} }];
+  const fromSurface = await readSessionEventLog({
+    sessionId: SESSION_ID,
+    sessionStore: {
+      get: () => ({
+        id: SESSION_ID,
+        readEvents: async () => {
+          throw new Error("live 坏");
+        },
+      }),
+    },
+    sessionQuery: {
+      listSessions: async () => [],
+      readSession: async () => {
+        throw new Error("mixed log");
+      },
+      readSurface: async () => ({
+        session: { id: SESSION_ID },
+        events: surfaceEvents,
+      }),
+    },
+  });
+  assert.equal(fromSurface.ok, true);
+  assert.equal(fromSurface.ok && fromSurface.events[0]?.seq, 7);
+
+  const noReadEvents = await readSessionEventLog({
+    sessionId: SESSION_ID,
+    sessionStore: { get: () => ({ id: SESSION_ID }) },
+    sessionQuery: {
+      listSessions: async () => [],
+      readSession: async () => ({
+        session: { id: SESSION_ID },
+        events: persistedEvents,
+      }),
+    },
+  });
+  assert.equal(noReadEvents.ok, true);
+  assert.equal(noReadEvents.ok && noReadEvents.events[0]?.seq, 5);
 });
 
 // ---------------------------------------------------------------------------

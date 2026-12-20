@@ -240,7 +240,7 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
   共用宿主 `fileReferences`；`/task` 保鲜重拉保留用户已有的折叠 / 展开选择，仅新出现的行采用默认折叠。
 - 历史会话：`/session` 面板（切换 / 删除 / 批量标记 / 清理空会话）、`/new` 新建、`/continue`
   切最新、`/fork` 分叉；前三条走宿主 `agents.create` / `agents.resume`，`/fork` 走 `sessionData.fork` + `agents.createFromData`（不切活跃；`/session` 可直接采纳在册子句柄切换；其余子句柄随切换 / 退出 / 卸载释放）；
-  切换后从会话记录回放历史行（`withTurnBoundaries` 补回合边界，live 内存事件为空时回落持久化读取）。
+  切换后从会话记录回放历史行（`withTurnBoundaries` 补回合边界，live 事件为空或读取失败时回落持久化读取）。
   启动即恢复（`-c` / `--resume`）同样在首帧后把既有消息与工具记录逐条重放到会话区
   （thinking 不还原、整条纯空白丢弃；读取失败只给 warn 提示，不阻塞启动）；恢复回填链为
   「日志 `model/selection` → 快照 model → 最近 `request/header` → 宿主实时默认」，模式与策略同理
@@ -327,7 +327,7 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
 | 2    | `notice` | 宿主会话事件         | `source.form='notice'` 的消息原文（subagent 收尾 / 后台任务 / 模型切换等一次性事件交代） |
 
 参数：`source` 必填（`shell` / `notice`），`limit` 缺省 20 上限 200，`since` 为 ISO 8601 或 epoch 毫秒（只取该时刻之后）。
-读取面：shell 走 `session-paths.ts` 定位会话目录后读文件；notice 走宿主读取链（live `sessions.get` → `sessionQuery.readSession` → `readSurface`），不直读 zstd 日志。
+读取面：shell 走 `session-paths.ts` 定位会话目录后读文件；notice 走宿主读取链（live `Session.readEvents()` → `sessionQuery.readSession` → `readSurface`），不直读 zstd 日志。
 只读、不写库；非法参数与读取失败一律回 `{ ok: false, error, text }`，不抛错。
 
 ## 目录

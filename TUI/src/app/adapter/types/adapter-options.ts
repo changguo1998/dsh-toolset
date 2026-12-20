@@ -84,7 +84,7 @@ export interface RealAdapterOptions {
   /** TUI 侧会话状态快照的查找根目录（tui-state.json 所在会话目录）；缺省 sessionRoots()
    *  （DSH_TUI_SESSION_ROOT → $DSH_HOME/sessions → ~/.dsh-tui/sessions），测试可注入临时根 */
   sessionStateRoots?: readonly string[] | undefined;
-  /** ctx.get('sessions') 会话存储服务（读 live 会话原始事件；缺失时仅 live 会话内容读取降级走 readSurface/readSession） */
+  /** ctx.get('sessions') 会话存储服务（经 live `Session.readEvents()` 读原始事件；缺失或读取不可用时 live 会话内容读取降级走 readSurface/readSession） */
   sessions?: SessionStoreLike | undefined;
   /** ctx.agents（resume 持久化会话用）；缺失时 resumeTo 提示不可用 */
   agents?: AgentRegistryLike | undefined;

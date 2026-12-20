@@ -62,7 +62,7 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 
 ## 5. 会话恢复与本地能力
 
-- 启动恢复：`--resume <id>` / `-c` 经 `agents.resume({ resumeSessionId })`；恢复后由 `runtime/session-replay.ts` 逐条重放历史（读口链：live 内存事件 → `readSurface` → `readSession`），`thinking` 不还原、纯空白丢弃、`withTurnBoundaries` 补回合边界（live 事件为空时回落持久化读取）。
+- 启动恢复：`--resume <id>` / `-c` 经 `agents.resume({ resumeSessionId })`；恢复后由 `runtime/session-replay.ts` 逐条重放历史（读口链：live `Session.readEvents()` → `readSurface` → `readSession`），`thinking` 不还原、纯空白丢弃、`withTurnBoundaries` 补回合边界（live 事件为空或读取失败时回落持久化读取）。
 - 恢复回填链（`controller/restore.ts`）：模型按「日志 `model/selection` → 快照 model → 最近 `request/header` → 宿主实时默认」；模式按「日志末条 → 快照 → 宿主 `permissionPresets` 默认」（plan 为布尔，缺省 off）；策略按「日志 → 快照 → 宿主默认」。快照由 `runtime/session-state.ts` 在状态变化时写 `model` / `modes` / `policy`。
 - 启动模型参数：`--provider` / `--model` / `--effort` 经 `runtime/lifecycle.ts` 的 `parseStartupArgs` 解析（两种写法、空值忽略、未知参数忽略）；`runtime/startup-model.ts` 的 `planStartupRoute` 并入初始路由（命令行 > 宿主 `agentDefaultModel`，`--model` 拆 provider / model / effort 三段），`main.ts` 在会话句柄就绪后同步 `planStartupSelection` + `Agent.model.select`（首请求即生效；恢复会话缺字段按记录选择补齐），`app.start()` 后由 `App.applyStartupModel`（`controller/command-actions.ts`）按模型目录校验、effort 未命中回退最低等级并回显状态行与 notice；组合不存在只告警并保留命令行路由。
 - 显示开关（主题、状态列显隐、下半区、符号统一）落 `<会话目录>/tui-state.json`，400ms 合并写，切换会话与 `dispose` 前 flush。

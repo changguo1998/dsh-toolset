@@ -154,11 +154,11 @@ export interface ForkSessionDataLike {
 }
 
 /** live 会话句柄（`sessions.get` 的返回值）：rc.4 `Session` 没有 `events` 属性，
- *  分叉源数据经 `readonlyView()` 取得；`events` 仅作旧历史读取面的可选字段保留。 */
+ *  历史 / notice 读取经 `readEvents()` 取异步不可变快照，分叉源数据经 `readonlyView()` 取得。 */
 export interface LiveSessionLike {
   id: string;
-  /** rc.5 旧读面；rc.4 live Session 不提供（历史读取已知回落 readSurface/readSession） */
-  events?: readonly Record<string, unknown>[] | undefined;
+  /** rc.4 事件读面：异步不可变快照（含内存中尚未落盘的事件）；缺失或读取失败时回落持久读取面 */
+  readEvents?(): Promise<readonly Record<string, unknown>[]>;
   /** rc.4 只读数据视图（`ReadonlySessionData`） */
   readonlyView?(): ReadonlySessionDataLike;
 }
@@ -184,7 +184,7 @@ export interface SessionQueryLike {
     session: { id: string };
     events: readonly Record<string, unknown>[];
   }>;
-  /** 当前模型表面事件（persisted 会话可用；live 会话内存事件缺 surfaceOp 标记 surface fold → 返回空） */
+  /** 当前模型表面事件（live 与 persisted 均可读：宿主取 live 快照后折当前模型面，会滤掉被 compaction 折叠的原文） */
   readSurface?(sessionId: string): Promise<{
     session: { id: string };
     events: readonly Record<string, unknown>[];
