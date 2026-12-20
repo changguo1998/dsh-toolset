@@ -9,7 +9,8 @@
  * - 会话释放（`session/disposed`）时再写一次，卸载时同样写一次；
  * - S 级写入异步拒绝（如会话释放后 cPath 解析目录失败）只告警一次，不产生未处理拒绝；
  * - 重新装配后首见该会话时从 S 级读回，授权集合恢复（重启不必重新揭示）；
- * - 读回授权后按当前 catalog 补投揭示全文（catalog 未就绪时挂起，admit 后重试）；
+ * - 读回授权后按当前 catalog 补投揭示全文（catalog 未就绪时按会话挂起，admit 后补投）；
+ * - 当前未提供的已授权工具聚合告警一次，并从进程内授权集与 S 级清单移除；
  * - cMemory 缺写口 / 读口时只告警一次，进程内授权照常。
  */
 
@@ -91,7 +92,16 @@ test("persistGrants / loadGrants：写 S 级后能读回", async () => {
   assert.equal(restarted.has("sess-1", "secret_tool"), true);
 });
 
-test("redeliverGrants：按当前 catalog 补投全文，缺 catalog / 初始工具回待补投", () => {
+test("RevealGrants.remove：命中返回 true，移空后会话不再列出", () => {
+  const grants = new RevealGrants();
+  grants.grant("sess-1", "a");
+  assert.equal(grants.remove("sess-1", "a"), true);
+  assert.equal(grants.remove("sess-1", "a"), false);
+  assert.equal(grants.remove("missing", "a"), false);
+  assert.deepEqual(grants.sessions(), []);
+});
+
+test("redeliverGrants：按当前 catalog 补投全文，未提供工具告警并移出清单", () => {
   const memory = new FakeMemory();
   const catalog = new Catalog();
   catalog.put({
@@ -106,17 +116,19 @@ test("redeliverGrants：按当前 catalog 补投全文，缺 catalog / 初始工
   const grants = new RevealGrants();
   grants.grant("sess-1", "secret_tool");
   grants.grant("sess-1", "gone_tool");
+  grants.grant("sess-1", "vanished_tool");
   grants.grant("sess-1", "read");
+  const warnings: string[] = [];
   const deps = {
     grants,
     catalog,
     memory: () => memory,
-    warnOnce: () => undefined,
+    warnOnce: (key: string, message: string) =>
+      warnings.push(`${key}:${message}`),
     isInitial: (name: string) => name === "read",
   };
 
-  const pending = redeliverGrants(deps, "sess-1");
-  assert.deepEqual(pending, ["gone_tool"]);
+  redeliverGrants(deps, "sess-1");
   const text = memory.textOf("c-tool:revealed:sess-1:secret_tool") ?? "";
   assert.match(text, /已揭示工具 secret_tool/);
   assert.match(text, /完整说明第二段/);
@@ -127,21 +139,55 @@ test("redeliverGrants：按当前 catalog 补投全文，缺 catalog / 初始工
     undefined,
     "初始工具不补投",
   );
+  assert.equal(
+    grants.has("sess-1", "gone_tool"),
+    false,
+    "未提供工具移出授权集",
+  );
+  assert.equal(grants.has("sess-1", "vanished_tool"), false);
+  assert.equal(grants.has("sess-1", "secret_tool"), true);
+  assert.equal(grants.has("sess-1", "read"), true, "初始工具保留授权");
+  assert.deepEqual(sTextOf(memory, "sess-1"), ["secret_tool", "read"]);
+  assert.equal(warnings.length, 1, "缺条目按会话聚合告警一次");
+  assert.match(warnings[0] ?? "", /gone_tool/);
+  assert.match(warnings[0] ?? "", /vanished_tool/);
+  assert.match(warnings[0] ?? "", /当前未提供/);
+  assert.match(warnings[0] ?? "", /授权清单移除/);
+});
 
-  // catalog 稍后就绪：只重试待补投名字即可补上
+test("redeliverGrants：投递失败只告警，不移出授权、不写 S 级", () => {
+  const memory = new FakeMemory();
+  memory.fail = true;
+  const catalog = new Catalog();
   catalog.put({
-    name: "gone_tool",
-    description: "后到的工具说明",
+    name: "secret_tool",
+    description: "敏感工具。完整说明第二段",
     parameters: { type: "object", properties: {} },
-    shortDescription: "后到的工具说明",
+    shortDescription: "敏感工具。完整说明第二段",
     initial: false,
     source: "host",
   });
-  assert.deepEqual(redeliverGrants(deps, "sess-1", pending), []);
+  const grants = new RevealGrants();
+  grants.grant("sess-1", "secret_tool");
+  const warnings: string[] = [];
+  const deps = {
+    grants,
+    catalog,
+    memory: () => memory,
+    warnOnce: (key: string, message: string) =>
+      warnings.push(`${key}:${message}`),
+  };
+
+  redeliverGrants(deps, "sess-1");
+  assert.equal(grants.has("sess-1", "secret_tool"), true, "投递失败不移出授权");
+  assert.equal(sTextOf(memory, "sess-1"), undefined, "投递失败不写 S 级");
+  assert.equal(memory.writes.length, 0);
+  assert.equal(warnings.length, 1, "投递失败只告警一次");
   assert.match(
-    memory.textOf("c-tool:revealed:sess-1:gone_tool") ?? "",
-    /后到的工具说明/,
+    warnings[0] ?? "",
+    /^no-c-memory:c-tool:revealed:sess-1:secret_tool:/,
   );
+  assert.match(warnings[0] ?? "", /投递失败/);
 });
 
 test("缺 S 级写口：只告警一次，进程内授权照常", () => {
@@ -384,7 +430,48 @@ test("重启：首见会话读回授权时补投全文，重复查询仍不重�
   disposeSecond();
 });
 
-test("重启：catalog 未就绪时挂起，agent admit 后重试补投全文", async () => {
+test("重启：缺失的已授权工具告警并移出 S 级清单，仍提供的照常补投", async () => {
+  const ctx = makeCtx();
+  ctx.memory?.entries.set(
+    FakeMemory.entryKey({
+      level: "S",
+      category: GRANT_CATEGORY,
+      key: GRANT_KEY,
+      sessionId: "sess-1",
+    }),
+    JSON.stringify(["secret_tool", "gone_tool"]),
+  );
+  const dispose = apply(ctx);
+  await ctx.emitSessionEvent(
+    { id: "sess-1", header: {} },
+    { type: "turn/start" },
+  );
+  await flush();
+  const hold = ctx.memory?.textOf("c-tool:revealed:sess-1:secret_tool") ?? "";
+  assert.match(hold, /已揭示工具 secret_tool/);
+  assert.match(hold, /完整说明第二段/);
+  assert.match(hold, /"input_schema"/);
+  assert.equal(
+    ctx.memory?.textOf("c-tool:revealed:sess-1:gone_tool"),
+    undefined,
+  );
+  assert.deepEqual(sTextOf(ctx.memory, "sess-1"), ["secret_tool"]);
+  const warned = ctx.logs.filter((line) => line.includes("gone_tool"));
+  assert.equal(warned.length, 1, "缺失工具告警一次");
+  assert.match(warned[0] ?? "", /当前未提供/);
+  assert.match(warned[0] ?? "", /授权清单移除/);
+  const query = ctx.host.global.get("c_tool_query") as {
+    execute: (input: unknown, exec: unknown) => Promise<unknown>;
+  };
+  const receipt = (await query.execute(
+    { name: "secret_tool" },
+    { agent: { session: { id: "sess-1" } } },
+  )) as { state?: string };
+  assert.equal(receipt.state, "already-revealed");
+  dispose();
+});
+
+test("重启：catalog 未就绪时按会话挂起，agent admit 后补投全文", async () => {
   const ctx = new FakeCtx({});
   ctx.host.addTool({
     name: "bash",
@@ -413,7 +500,7 @@ test("重启：catalog 未就绪时挂起，agent admit 后重试补投全文", 
     "catalog 尚未就绪时不投递",
   );
 
-  // 根代理建好后 admit 补做接管并把 bash 收进 catalog → 重试补投
+  // 根代理建好后 admit 补做接管并把 bash 收进 catalog → 判定就绪并补投
   const agent = ctx.host.createAgent({ id: "root" });
   await ctx.emit("agent/created", { agent });
   await new Promise<void>((resolve) => setTimeout(resolve, 0));

@@ -45,12 +45,12 @@ profile 的 `cordis.patch.yml` 在本条目 `c-tool` 下追加 `config`：
 ## 依赖与降级
 
 1. c-boundary 是硬依赖：缺面或门禁注册失败即整体不接管、回退宿主默认并告警一次。
-2. c-memory 只在揭示与重启补投时用 `ctx.get("cMemory")` 取，不进 `inject`、不列入 `package.json` 依赖；缺面时揭示仍写授权、只告警一次且不阻断；缺 S 级写口只告警一次并按「授权只存进程内」处理。S 级写入同步抛错或异步拒绝（如会话释放后 `cPath` 已无法解析目录）也只告警一次，不向上抛、不影响会话切换与工具使用；首次揭示时已落盘的授权不受后续释放失败影响。重启读回授权后按当前 catalog 补投揭示全文；catalog 暂无该工具时挂起等待重试、不告警。
+2. c-memory 只在揭示与重启补投时用 `ctx.get("cMemory")` 取，不进 `inject`、不列入 `package.json` 依赖；缺面时揭示仍写授权、只告警一次且不阻断；缺 S 级写口只告警一次并按「授权只存进程内」处理。S 级写入同步抛错或异步拒绝（如会话释放后 `cPath` 已无法解析目录）也只告警一次，不向上抛、不影响会话切换与工具使用；首次揭示时已落盘的授权不受后续释放失败影响。重启读回授权后按当前 catalog 补投揭示全文；catalog 里没有的已授权工具（非初始工具）按会话聚合告警一次，并从进程内授权集与 S 级清单移除、重写 S 级；catalog 尚未就绪（根代理尚未接入）时先按会话挂起，接管 / `admit` 就绪后补投并判定；投递失败只告警，不移除授权、不重试。
 3. 宿主工具面缺失、自检失败、静态移出失败或残留核对失败：整体不接管，宿主工具表保持默认。根未就绪（`TOOL_REGISTRY_UNAVAILABLE`）例外：等待 `tools/change` 重试（只告警 `root-pending` 一次）；PTC 根只告警 `ptc-unsupported` 一次并保持宿主原样，不做 PTC 适配。
 
 ## 测试
 
-`cd c-tool && npm run check` / `npm test` / `npm run build`。用例用假宿主 ctx 覆盖 catalog 隔离、短说明与严格校验、揭示投递、门禁判定、影子注册与撤销、冻结与被拒登记、失败回退、重启授权读回与全文补投 / 待补投重试，以及与 c-memory 两个工具（`c_memory` / `c_memory_retain`）真实签名的联调。
+`cd c-tool && npm run check` / `npm test` / `npm run build`。用例用假宿主 ctx 覆盖 catalog 隔离、短说明与严格校验、揭示投递、门禁判定、影子注册与撤销、冻结与被拒登记、失败回退、重启授权读回、全文补投与未提供工具清理（含未就绪挂起），以及与 c-memory 两个工具（`c_memory` / `c_memory_retain`）真实签名的联调。
 
 ## 文档
 

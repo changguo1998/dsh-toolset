@@ -562,25 +562,25 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
     isInitial: isInitialTool,
   };
   /**
-   * 待补投的揭示全文：会话 id → 重启读回后暂未能补投的工具名。
-   * catalog 尚未就绪或 cMemory 暂不可用时挂起, 在接管 / admit 与后续会话事件时重试。
+   * 待补投会话：catalog 尚未就绪（根代理尚未接入）时首见会话先挂起,
+   * 接管成功或 admit 收齐宿主工具后补投并判定一次。
    */
-  const pendingRedeliveries = new Map<string, readonly string[]>();
-  const queuePendingRedeliveries = (
-    sessionId: string,
-    pending: readonly string[],
-  ): void => {
-    if (pending.length === 0) pendingRedeliveries.delete(sessionId);
-    else pendingRedeliveries.set(sessionId, pending);
+  const pendingRedeliveries = new Set<string>();
+  const isCatalogReady = (): boolean =>
+    state.surfaces !== undefined && state.surfaces.targets.length > 0;
+  const redeliverOrQueue = (sessionId: string): void => {
+    if (!isCatalogReady()) {
+      pendingRedeliveries.add(sessionId);
+      return;
+    }
+    pendingRedeliveries.delete(sessionId);
+    redeliverGrants(revealDeps, sessionId);
   };
   const retryPendingRedeliveries = (): void => {
     if (state.disposed || pendingRedeliveries.size === 0) return;
-    for (const [sessionId, names] of [...pendingRedeliveries]) {
-      queuePendingRedeliveries(
-        sessionId,
-        redeliverGrants(revealDeps, sessionId, names),
-      );
-    }
+    if (!isCatalogReady()) return;
+    for (const sessionId of [...pendingRedeliveries])
+      redeliverOrQueue(sessionId);
   };
   const service = new CToolService({
     catalog,
@@ -716,21 +716,18 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
     ctx,
     "session/event",
     (session: unknown, event: unknown): void => {
-      // 首见会话：先从 S 级把上次退出时写入的授权读回（重启后不必重新揭示）
+      // 首见会话：先从 S 级读回上次退出时写入的授权（重启后不必重新揭示）,
+      // catalog 就绪后补投揭示全文并把本次未提供的工具移出授权清单。
       const eventSessionId = sessionIdOf(session);
       if (eventSessionId !== undefined && !loadedSessions.has(eventSessionId)) {
         loadedSessions.add(eventSessionId);
         void loadGrants(revealDeps, eventSessionId)
           .then(() => {
             if (state.disposed) return;
-            queuePendingRedeliveries(
-              eventSessionId,
-              redeliverGrants(revealDeps, eventSessionId),
-            );
+            redeliverOrQueue(eventSessionId);
           })
           .catch(() => undefined);
       }
-      retryPendingRedeliveries();
       if (freeze.frozen) return;
       if (!isFirstMessageEvent(event)) return;
       freeze.freeze(sessionIdOf(session));

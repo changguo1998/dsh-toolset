@@ -68,7 +68,7 @@ apply
 1. 作用域：根代理各自一份（`agents.list()` 过滤子代理；`scope: "all"` 含全部代理）。不再有插件级兜底影子；无代理时只做根探测，等 `agent/created` 或 inbox 兜底。
 2. 名单来源：收编与判定一律按目标 Agent 的 `getAll(agent)` 快照（D3 选 a：不追运行期动态新增/撤回）。收编名单不能复用装配期视图：rc.4 装配期无 Agent，宿主工具要到 `agent/created` 才可见。
 3. 条件工具分类（D2 选 c）：`conditionalTools` 显式名单（精确名一律列出，通配按可见名与 unscoped `getAll()` 展开）减去 `plainWhenTools`，再减去 `allowedWhenTools` 得移出集；精确名即使当前无人提供也预先 `deny`（rc.4 `restrict` 接受未知名）。`exit_plan_mode` 与 `document_*` 在缺省名单中默认移出；本仓 plan-mode 停挂，完全不使用宿主 plan-mode 工具。
-4. 新根代理接入：`agent/created` 延后到当前宏任务末，避开晚于本包运行的条件工具提供方（rc.4 实测 `tool-agent-team` 在 c-tool 监听器之后才 `set(agent, names)`）；首条 `agent/inbox/inserted` / `agent/inbox/claimed` 在 `ToolStep.capture` 前兜底；接入成功后重试待补投的揭示全文（见第 6 节第 5 条）。失败只告警一次、该代理不接管。
+4. 新根代理接入：`agent/created` 延后到当前宏任务末，避开晚于本包运行的条件工具提供方（rc.4 实测 `tool-agent-team` 在 c-tool 监听器之后才 `set(agent, names)`）；首条 `agent/inbox/inserted` / `agent/inbox/claimed` 在 `ToolStep.capture` 前兜底；接入成功后补投待判定的揭示全文并清理未提供授权（见第 6 节第 5 条）。失败只告警一次、该代理不接管。
 5. 影子注册失败仍纳管（未揭示先拒绝，宁多拦不绕过门禁）；撤销影子与静态移出即恢复原状：`getAll(agent)` 与接管前逐名一致，catalog 收编条目移除。
 6. 根未就绪重试（D4 选 a）：`TOOL_REGISTRY_UNAVAILABLE` 时只告警 `root-pending` 一次，`tools/change` 监听器不抛错（避免根选择回滚）；等待期 `cTool.register` 的工具按完整定义登记，接管成功后重呈现为短定义（冻结后不再改工具面）。
 7. PTC（D5 保持现状）：不接管 PTC 根，不新增 PTC 配置/验收；TUI 手动 overlay 开 PTC 不属于本仓支持形态。
@@ -107,7 +107,7 @@ apply
 2. 正文 = 一行「已揭示工具 X」提示 + `JSON.stringify({ description, input_schema })`；投递的是全文与完整 schema，不是模型面的短说明。
 3. 重复查询只回 `already-revealed`，不重复投递、也不再写 S 级；未命中 catalog 回 `{ ok: false, error }` 且不写授权；缺会话 id 回明确失败。
 4. cMemory 缺席或 `memorize` 抛错：授权照写、门禁放行，只告警一次（`delivered: false`）。
-5. 首见会话读回：`session/event` 里每个会话首次出现时调 `loadGrants`（每会话只读一次），从 S 级 `c-tool` / `revealed-tools` 解析工具名清单写回进程内授权集，重启后不必重新揭示；读面缺失按空处理，读取抛错只告警一次（`load-grants-failed`）并按无授权继续。读回后按当前 catalog 调 `redeliverGrants` 重新投递各工具的揭示全文（跳过当前已是初始工具的名字）；catalog 暂未就绪或投递失败的名字记进程内待补投表，在接管成功、`admit`（`agent/created` 定时与收件 / 认领兜底）及后续 `session/event` 重试；缺 catalog 不告警；会话释放与卸载清空待补投表。
+5. 首见会话读回：`session/event` 里每个会话首次出现时调 `loadGrants`（每会话只读一次），从 S 级 `c-tool` / `revealed-tools` 解析工具名清单写回进程内授权集，重启后不必重新揭示；读面缺失按空处理，读取抛错只告警一次（`load-grants-failed`）并按无授权继续。catalog 就绪（接管成功且已有根代理接入，`HostSurfaces.targets` 非空）后调 `redeliverGrants`：当前已是初始工具的跳过并保留授权；其余工具按当前 catalog 补投揭示全文；catalog 里没有的已授权工具视为本次未提供，按会话聚合告警一次并从进程内授权集移除、重写 S 级清单；投递失败只告警，不移除授权、不重试。catalog 尚未就绪时先按会话挂起，在接管成功、`admit`（`agent/created` 定时与收件 / 认领兜底）就绪后补投并判定一次；会话释放与卸载清空待判定会话集合。
 6. 会话释放（`session/disposed`）：先把该会话当前授权清单落 S 级（空数组也照写，撤销后重启读回不会被旧清单复活），再逐工具写空撤销保持位并清该会话授权；卸载时对所有已知会话各落一次 S 级，再全量撤销保持位并清空授权集与 catalog（`frozen` 标记保留）。
 7. S 级写口降级：cMemory 缺席或没有 `write` 面时只告警一次（`no-c-memory-write`），授权只存进程内、重启后需重新揭示；写入同步抛错或异步拒绝（如会话释放后 `cPath` 已无法解析会话目录）也只告警一次（`persist-failed`），不向上抛、不阻塞会话切换与工具使用；首次揭示已落盘的授权不受后续释放失败影响。
 
@@ -140,4 +140,4 @@ apply
 4. 宿主注册需要 `output { schema, render }`：登记声明不声明输出契约时，本包按 `schema: {}` 加文本呈现合成一份（值按字符串或 JSON 文本呈现）。
 5. 适配 `dsh 0.3.0-rc.4`（D1 选 b：仅 rc.4，不兼容 `dsh 0.2.2-rc.5`）：移除 `definitions` / `schemas` / `executable` 旧读面；条件工具改为 `conditionalTools` 显式名单（D2 选 c）；按 Agent 快照接管（D3 选 a）；根未就绪重试（D4 选 a）；PTC 不接管（D5 保持现状）。rc.4 实测条件提供方晚于本包运行，故新 Agent 接入延后到宏任务末并加 inbox 兜底（见第 4 节）。
 6. 揭示授权跨重启保留（后续增补）：`reveal.ts` 增 `persistGrants` / `loadGrants`，首次揭示、会话释放与卸载时把该会话已揭示工具名 JSON 数组写进 cMemory S 级（分类 `c-tool`、键 `revealed-tools`），`session/event` 首见会话时读回；无 `write` 面或写入同步抛错 / 异步拒绝只告警一次、不向上抛（见第 6 节第 7 条）。
-7. 重启后补投揭示全文（2026-12-20 后续增补）：`reveal.ts` 增 `redeliverGrants`，首见会话读回授权后按当前 catalog 重建 `revealText` 并 `memorize` 回 C 级保持位；catalog 未就绪 / 投递失败的名字由 `src/index.ts` 的进程内待补投表在接管成功、`admit` 与后续 `session/event` 重试；跳过当前初始工具，不写 S 级、缺 catalog 不告警（见第 6 节第 5 条）。
+7. 重启后补投揭示全文与清理未提供授权（2026-12-20 后续增补）：`reveal.ts` 增 `redeliverGrants`，首见会话读回授权后按当前 catalog 重建 `revealText` 并 `memorize` 回 C 级保持位；catalog 里没有且非初始的已授权工具按会话聚合告警一次，移出进程内授权集并重写 S 级清单；`src/index.ts` 以按会话待判定集合在 catalog 就绪（接管成功且已有根代理接入）后补投并判定一次，未就绪时挂起；移除按工具名重试与投递失败重试；投递失败只告警、不移除授权（见第 6 节第 5 条）。
