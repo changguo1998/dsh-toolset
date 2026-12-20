@@ -50,6 +50,7 @@ import {
   RevealGrants,
   loadGrants,
   persistGrants,
+  redeliverGrants,
   revokeAllRevealed,
   revokeRevealed,
   type MemoryFaceLike,
@@ -560,6 +561,27 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
     warnOnce: diagnostics.warnOnce,
     isInitial: isInitialTool,
   };
+  /**
+   * 待补投的揭示全文：会话 id → 重启读回后暂未能补投的工具名。
+   * catalog 尚未就绪或 cMemory 暂不可用时挂起, 在接管 / admit 与后续会话事件时重试。
+   */
+  const pendingRedeliveries = new Map<string, readonly string[]>();
+  const queuePendingRedeliveries = (
+    sessionId: string,
+    pending: readonly string[],
+  ): void => {
+    if (pending.length === 0) pendingRedeliveries.delete(sessionId);
+    else pendingRedeliveries.set(sessionId, pending);
+  };
+  const retryPendingRedeliveries = (): void => {
+    if (state.disposed || pendingRedeliveries.size === 0) return;
+    for (const [sessionId, names] of [...pendingRedeliveries]) {
+      queuePendingRedeliveries(
+        sessionId,
+        redeliverGrants(revealDeps, sessionId, names),
+      );
+    }
+  };
   const service = new CToolService({
     catalog,
     freeze,
@@ -633,6 +655,7 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
           `接管延迟成功后重呈现已登记工具失败（${describeError(error)}）`,
         );
       }
+      retryPendingRedeliveries();
     } catch (error) {
       surfaces?.dispose();
       state.takeover = false;
@@ -697,8 +720,17 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
       const eventSessionId = sessionIdOf(session);
       if (eventSessionId !== undefined && !loadedSessions.has(eventSessionId)) {
         loadedSessions.add(eventSessionId);
-        void loadGrants(revealDeps, eventSessionId).catch(() => undefined);
+        void loadGrants(revealDeps, eventSessionId)
+          .then(() => {
+            if (state.disposed) return;
+            queuePendingRedeliveries(
+              eventSessionId,
+              redeliverGrants(revealDeps, eventSessionId),
+            );
+          })
+          .catch(() => undefined);
       }
+      retryPendingRedeliveries();
       if (freeze.frozen) return;
       if (!isFirstMessageEvent(event)) return;
       freeze.freeze(sessionIdOf(session));
@@ -711,6 +743,7 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
     (session: unknown): void => {
       const sessionId = sessionIdOf(session);
       if (sessionId === undefined) return;
+      pendingRedeliveries.delete(sessionId);
       // 先把授权落 S 级（重启后可读回），再撤销保持位与进程内集合
       persistGrants(revealDeps, sessionId);
       for (const toolName of grants.names(sessionId))
@@ -734,7 +767,10 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
     if (id.length === 0 || pendingAdmits.has(id)) return;
     const timer = setTimeout(() => {
       pendingAdmits.delete(id);
-      if (!state.disposed) state.surfaces?.admit(agent);
+      if (!state.disposed) {
+        state.surfaces?.admit(agent);
+        retryPendingRedeliveries();
+      }
     }, 0);
     pendingAdmits.set(id, timer);
   };
@@ -748,6 +784,7 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
       pendingAdmits.delete(id);
     }
     state.surfaces?.admit(agent);
+    retryPendingRedeliveries();
   };
   const onAgentCreated = subscribe(
     ctx,
@@ -832,6 +869,7 @@ export function apply(ctx: unknown, config?: CToolConfig): () => void {
     state.disposed = true;
     for (const timer of pendingAdmits.values()) clearTimeout(timer);
     pendingAdmits.clear();
+    pendingRedeliveries.clear();
     for (const dispose of subscriptionDisposers.splice(0).reverse()) {
       try {
         dispose();

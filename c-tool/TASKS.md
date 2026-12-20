@@ -41,3 +41,5 @@
 后续变更（2026-12-19）：按 D4 裁定 `apply_patch` 默认开启并加入初始工具集——`DEFAULT_INITIAL_TOOLS` 与 bundle `cordis.patch.yml` 的 `initialTools` 增 `apply_patch`（宿主初始 14 个 + 仓内登记初始 8 个 = 22 初始完整，17 短说明 / 占位，总 39）；单测 101 例保持全过，配置用例改为断言 14 个缺省初始名。当时真机未重装、真实 profile 未同步；后续经用户批准同步并重启验收（见下条）。
 
 后续修复（2026-12-19）：`c_tool_query` 查宿主初始工具误报「catalog 里没有工具」——`src/index.ts` 的 `isInitial` 原只检查仓内 `declaredInitial`，现并入 `HostSurfaces.initial` 与 `config.initialTools` 精确名（排除静态移出条件工具）；新增装配面用例 1 条，单测 101 → 102 例全过；构建同步真实 `fff` / `fff-test` 后于 23:16 重启验收（PID 1713344，39 工具 = 22 初始完整 + 17 短说明 / 占位，`apply_patch` / `read` 回「是初始工具」）。
+
+后续修复（2026-12-20）：重启后已揭示工具缺完整 schema——`src/reveal.ts` 增 `redeliverGrants`，首见会话读回 S 级授权后按当前 catalog 补投揭示全文；`src/index.ts` 以进程内待补投表在接管成功、`admit` 与后续 `session/event` 重试，跳过初始工具，重复查询仍不重投；新增 3 例，单测 107 → 110 例全过；全仓 `check` / `build` 21 包 OK、`test`（c-tool 110 / c-file 43 / TUI 1383）全过。真机：同步真实 `fff` 后于 16:17:55 重启；16:18:03 首请求 `runtime-context` 出现 `[c-memory] 跨压缩保持项（1 条）`，含 `c-tool:revealed:tui-mxvjm9t0-rg36tg31:bash` 的完整 `description` + `input_schema`；`c_tool_query bash` 回 `already-revealed` / `delivered:false`。追踪文档 `docs/archived/2026-12-20-c-tool-redeliver-after-restart.md`。

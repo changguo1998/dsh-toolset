@@ -9,6 +9,7 @@
  * - 会话释放（`session/disposed`）时再写一次，卸载时同样写一次；
  * - S 级写入异步拒绝（如会话释放后 cPath 解析目录失败）只告警一次，不产生未处理拒绝；
  * - 重新装配后首见该会话时从 S 级读回，授权集合恢复（重启不必重新揭示）；
+ * - 读回授权后按当前 catalog 补投揭示全文（catalog 未就绪时挂起，admit 后重试）；
  * - cMemory 缺写口 / 读口时只告警一次，进程内授权照常。
  */
 
@@ -17,9 +18,19 @@ import test from "node:test";
 
 import { apply } from "../src/index.ts";
 import { GRANT_CATEGORY, GRANT_KEY, RevealGrants } from "../src/reveal.ts";
-import { grantNamesOf, loadGrants, persistGrants } from "../src/reveal.ts";
+import {
+  grantNamesOf,
+  loadGrants,
+  persistGrants,
+  redeliverGrants,
+} from "../src/reveal.ts";
 import { Catalog } from "../src/catalog.ts";
 import { FakeCtx, FakeMemory } from "./fake-ctx.ts";
+
+/** 等宏任务与微任务清空（异步读回与补投落地）。 */
+const flush = async (): Promise<void> => {
+  await new Promise<void>((resolve) => setImmediate(resolve));
+};
 
 /** 造一个 c-tool ctx（带假 cMemory）。 */
 function makeCtx(): FakeCtx {
@@ -78,6 +89,59 @@ test("persistGrants / loadGrants：写 S 级后能读回", async () => {
   const loaded = await loadGrants({ ...deps, grants: restarted }, "sess-1");
   assert.equal(loaded, 1);
   assert.equal(restarted.has("sess-1", "secret_tool"), true);
+});
+
+test("redeliverGrants：按当前 catalog 补投全文，缺 catalog / 初始工具回待补投", () => {
+  const memory = new FakeMemory();
+  const catalog = new Catalog();
+  catalog.put({
+    name: "secret_tool",
+    description: "敏感工具。完整说明第二段",
+    parameters: { type: "object", properties: { x: { type: "string" } } },
+    shortDescription:
+      "敏感工具。完整说明第二段 完整说明与参数 schema 经 c_tool_query 查询。",
+    initial: false,
+    source: "host",
+  });
+  const grants = new RevealGrants();
+  grants.grant("sess-1", "secret_tool");
+  grants.grant("sess-1", "gone_tool");
+  grants.grant("sess-1", "read");
+  const deps = {
+    grants,
+    catalog,
+    memory: () => memory,
+    warnOnce: () => undefined,
+    isInitial: (name: string) => name === "read",
+  };
+
+  const pending = redeliverGrants(deps, "sess-1");
+  assert.deepEqual(pending, ["gone_tool"]);
+  const text = memory.textOf("c-tool:revealed:sess-1:secret_tool") ?? "";
+  assert.match(text, /已揭示工具 secret_tool/);
+  assert.match(text, /完整说明第二段/);
+  assert.match(text, /"input_schema"/);
+  assert.equal(memory.textOf("c-tool:revealed:sess-1:gone_tool"), undefined);
+  assert.equal(
+    memory.textOf("c-tool:revealed:sess-1:read"),
+    undefined,
+    "初始工具不补投",
+  );
+
+  // catalog 稍后就绪：只重试待补投名字即可补上
+  catalog.put({
+    name: "gone_tool",
+    description: "后到的工具说明",
+    parameters: { type: "object", properties: {} },
+    shortDescription: "后到的工具说明",
+    initial: false,
+    source: "host",
+  });
+  assert.deepEqual(redeliverGrants(deps, "sess-1", pending), []);
+  assert.match(
+    memory.textOf("c-tool:revealed:sess-1:gone_tool") ?? "",
+    /后到的工具说明/,
+  );
 });
 
 test("缺 S 级写口：只告警一次，进程内授权照常", () => {
@@ -274,4 +338,89 @@ test("重启：首见会话时读回授权（再查同一工具回「已揭示�
     "重启后授权已读回，不必重新揭示",
   );
   disposeSecond();
+});
+
+test("重启：首见会话读回授权时补投全文，重复查询仍不重投", async () => {
+  // 第一次：揭示并落盘
+  const first = makeCtx();
+  const disposeFirst = apply(first);
+  const firstQuery = first.host.global.get("c_tool_query") as {
+    execute: (input: unknown, exec: unknown) => Promise<unknown>;
+  };
+  await firstQuery.execute(
+    { name: "secret_tool" },
+    { agent: { session: { id: "sess-1" } } },
+  );
+  disposeFirst();
+  const persisted = first.memory;
+  assert.ok(persisted !== undefined);
+
+  // 第二次装配（新进程）：同一份 S 级库，重启后首见会话即补投全文
+  const second = makeCtx();
+  for (const [key, text] of persisted.entries)
+    second.memory?.entries.set(key, text);
+  const disposeSecond = apply(second);
+  await second.emitSessionEvent(
+    { id: "sess-1", header: {} },
+    { type: "turn/start" },
+  );
+  await flush();
+  const hold =
+    second.memory?.textOf("c-tool:revealed:sess-1:secret_tool") ?? "";
+  assert.match(hold, /已揭示工具 secret_tool/);
+  assert.match(hold, /完整说明第二段/);
+  assert.match(hold, /"input_schema"/);
+
+  const callsBefore = second.memory?.calls.length ?? 0;
+  const secondQuery = second.host.global.get("c_tool_query") as {
+    execute: (input: unknown, exec: unknown) => Promise<unknown>;
+  };
+  const receipt = (await secondQuery.execute(
+    { name: "secret_tool" },
+    { agent: { session: { id: "sess-1" } } },
+  )) as { state?: string };
+  assert.equal(receipt.state, "already-revealed");
+  assert.equal(second.memory?.calls.length, callsBefore, "重复查询不重复投递");
+  disposeSecond();
+});
+
+test("重启：catalog 未就绪时挂起，agent admit 后重试补投全文", async () => {
+  const ctx = new FakeCtx({});
+  ctx.host.addTool({
+    name: "bash",
+    description: "执行命令。完整说明第二段",
+    parameters: { type: "object", properties: { command: { type: "string" } } },
+    execute: async () => "ok",
+  });
+  ctx.memory?.entries.set(
+    FakeMemory.entryKey({
+      level: "S",
+      category: GRANT_CATEGORY,
+      key: GRANT_KEY,
+      sessionId: "sess-1",
+    }),
+    JSON.stringify(["bash"]),
+  );
+  const dispose = apply(ctx);
+  await ctx.emitSessionEvent(
+    { id: "sess-1", header: {} },
+    { type: "turn/start" },
+  );
+  await flush();
+  assert.equal(
+    ctx.memory?.textOf("c-tool:revealed:sess-1:bash"),
+    undefined,
+    "catalog 尚未就绪时不投递",
+  );
+
+  // 根代理建好后 admit 补做接管并把 bash 收进 catalog → 重试补投
+  const agent = ctx.host.createAgent({ id: "root" });
+  await ctx.emit("agent/created", { agent });
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await flush();
+  const hold = ctx.memory?.textOf("c-tool:revealed:sess-1:bash") ?? "";
+  assert.match(hold, /已揭示工具 bash/);
+  assert.match(hold, /完整说明第二段/);
+  assert.match(hold, /"input_schema"/);
+  dispose();
 });

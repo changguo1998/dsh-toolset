@@ -19,7 +19,7 @@ DSH（DeepSeek Harness）进程内插件：工具注册与咨询 —— 统一�
 
 ## 模型工具
 
-1. `c_tool_query`（本包登记，初始工具）：参数为工具名；首次命中即写本会话授权，并经 `cMemory.memorize(...)` 把「一行提示 + `description` 与 `input_schema` JSON」投进保持位，同时把授权落 S 级（分类 `c-tool`、键 `revealed-tools`，正文是工具名 JSON 数组），重启后首见会话自动读回、不必重新揭示；重复查询只回 `already-revealed`。查初始工具（宿主 `initialTools` 命中或登记声明 `initial: true`，保留完整定义、不进 catalog）时回「是初始工具, 无需揭示即可调用」，查未登记的名字才回「catalog 里没有工具」。会话释放与插件卸载时再落一次 S 级并撤销保持位。
+1. `c_tool_query`（本包登记，初始工具）：参数为工具名；首次命中即写本会话授权，并经 `cMemory.memorize(...)` 把「一行提示 + `description` 与 `input_schema` JSON」投进保持位，同时把授权落 S 级（分类 `c-tool`、键 `revealed-tools`，正文是工具名 JSON 数组），重启后首见会话自动读回、不必重新揭示，并按当前 catalog 重新投递揭示全文（catalog 尚未就绪时挂起，待接管 / `admit` 或后续会话事件重试）；重复查询只回 `already-revealed`、不重复投递。查初始工具（宿主 `initialTools` 命中或登记声明 `initial: true`，保留完整定义、不进 catalog）时回「是初始工具, 无需揭示即可调用」，查未登记的名字才回「catalog 里没有工具」。会话释放与插件卸载时再落一次 S 级并撤销保持位。
 
 ## 配置
 
@@ -45,12 +45,12 @@ profile 的 `cordis.patch.yml` 在本条目 `c-tool` 下追加 `config`：
 ## 依赖与降级
 
 1. c-boundary 是硬依赖：缺面或门禁注册失败即整体不接管、回退宿主默认并告警一次。
-2. c-memory 只在揭示时用 `ctx.get("cMemory")` 取，不进 `inject`、不列入 `package.json` 依赖；缺面时揭示仍写授权、只告警一次且不阻断；缺 S 级写口只告警一次并按「授权只存进程内」处理。S 级写入同步抛错或异步拒绝（如会话释放后 `cPath` 已无法解析目录）也只告警一次，不向上抛、不影响会话切换与工具使用；首次揭示时已落盘的授权不受后续释放失败影响。
+2. c-memory 只在揭示与重启补投时用 `ctx.get("cMemory")` 取，不进 `inject`、不列入 `package.json` 依赖；缺面时揭示仍写授权、只告警一次且不阻断；缺 S 级写口只告警一次并按「授权只存进程内」处理。S 级写入同步抛错或异步拒绝（如会话释放后 `cPath` 已无法解析目录）也只告警一次，不向上抛、不影响会话切换与工具使用；首次揭示时已落盘的授权不受后续释放失败影响。重启读回授权后按当前 catalog 补投揭示全文；catalog 暂无该工具时挂起等待重试、不告警。
 3. 宿主工具面缺失、自检失败、静态移出失败或残留核对失败：整体不接管，宿主工具表保持默认。根未就绪（`TOOL_REGISTRY_UNAVAILABLE`）例外：等待 `tools/change` 重试（只告警 `root-pending` 一次）；PTC 根只告警 `ptc-unsupported` 一次并保持宿主原样，不做 PTC 适配。
 
 ## 测试
 
-`cd c-tool && npm run check` / `npm test` / `npm run build`。用例用假宿主 ctx 覆盖 catalog 隔离、短说明与严格校验、揭示投递、门禁判定、影子注册与撤销、冻结与被拒登记、失败回退，以及与 c-memory 两个工具（`c_memory` / `c_memory_retain`）真实签名的联调。
+`cd c-tool && npm run check` / `npm test` / `npm run build`。用例用假宿主 ctx 覆盖 catalog 隔离、短说明与严格校验、揭示投递、门禁判定、影子注册与撤销、冻结与被拒登记、失败回退、重启授权读回与全文补投 / 待补投重试，以及与 c-memory 两个工具（`c_memory` / `c_memory_retain`）真实签名的联调。
 
 ## 文档
 

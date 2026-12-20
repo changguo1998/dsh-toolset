@@ -4,7 +4,7 @@
  * 职责: 会话 id → 工具名集合的授权集（会话内只增不减）; 揭示正文为一行提示加
  *   `description` 与 `input_schema` 的 JSON; 正文经 `cMemory.memorize(owner, text)`
  *   投递到 C 级保持位, owner 形如 `c-tool:revealed:<会话 id>:<工具名>`;
- *   撤销时写空。
+ *   撤销时写空; 重启读回授权后按当前 catalog 补投全文（`redeliverGrants`）。
  * 边界: 不碰宿主工具表（揭示只投递全文, 不增删工具）; cMemory 缺席只告警一次且
  *   不阻断授权（IMPLEMENTATION 5.4 第 2 条, PLAN 第 5 节第 2 条）。
  */
@@ -319,6 +319,7 @@ export function grantNamesOf(entries: unknown): string[] {
  * 从 S 级读回某会话的授权并写进进程内集合（装配后首条消息前调）。
  *
  * 返回读回的条数；缺 `read` 面或抛错时只告警一次、按空处理（进程内授权照常工作）。
+ * 只恢复授权；揭示全文补投由调用方随后调 `redeliverGrants` 完成。
  */
 export async function loadGrants(
   deps: RevealDeps,
@@ -341,4 +342,35 @@ export async function loadGrants(
   const names = grantNamesOf(entries);
   for (const name of names) deps.grants.grant(sessionId, name);
   return names.length;
+}
+
+/**
+ * 重启读回授权后的全文补投：按当前 catalog 重新生成揭示正文并写入保持位。
+ *
+ * 只补投 `names`（缺省取该会话当前授权清单）里仍属已揭示的工具；当前已是初始工具的跳过
+ * （初始工具保留完整定义, 无需揭示全文）。catalog 暂无条目（可能尚未就绪或已下架）或
+ * 投递失败的名字作为返回的待补投清单，由调用方稍后重试；不写 S 级、不告警。
+ */
+export function redeliverGrants(
+  deps: RevealDeps,
+  sessionId: string,
+  names: readonly string[] = deps.grants.names(sessionId),
+): readonly string[] {
+  const pending: string[] = [];
+  for (const name of names) {
+    if (!deps.grants.has(sessionId, name)) continue;
+    if (deps.isInitial?.(name) === true) continue;
+    const entry = deps.catalog.get(name);
+    if (entry === undefined) {
+      pending.push(name);
+      continue;
+    }
+    const delivered = deliver(
+      deps,
+      revealOwner(sessionId, name),
+      revealText(name, entry),
+    );
+    if (!delivered) pending.push(name);
+  }
+  return pending;
 }
