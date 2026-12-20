@@ -2,8 +2,8 @@
  * c-push 的会话面结构读取：实参取会话 id、判子代理会话、锁定根会话。
  *
  * 职责: 从 notify 实参 `(session, event)` 取会话 id（`session.id` → `event.sessionId` → `session.sessionId`）,
- *   按 `SessionHeader.origin` / `SessionHeader.delegationDepth` 判子代理会话, 并把根会话锁进状态。
- * 边界: 只读结构, 不 import 宿主包; 子代理会话一律不推进（`c-push/PLAN.md` 第 7 节 7.2）。
+ *   按 `SessionHeader.origin` / `SessionHeader.delegationDepth` 判子代理与 side 会话, 并把根会话锁进状态。
+ * 边界: 只读结构, 不 import 宿主包; 子代理与 side 会话一律不推进（`c-push/PLAN.md` 第 7 节 7.2）。
  */
 
 import type { Warner } from "./log.ts";
@@ -12,7 +12,7 @@ import { claimRootSession } from "./state.ts";
 
 /** `SessionHeader` 里判子代理用到的字段（结构面读取, 不 import 宿主）。 */
 export interface SessionHeaderLike {
-  /** 会话来源；`subagent` 表示子代理会话。 */
+  /** 会话来源；`subagent` 表示子代理会话, `side` 表示侧边对话（均不参与根会话推进）。 */
   readonly origin?: string | undefined;
   /** 委托深度；大于 0 表示子代理。 */
   readonly delegationDepth?: number | undefined;
@@ -42,6 +42,11 @@ export function isSubagentSession(session: unknown): boolean {
   return typeof depth === "number" && depth > 0;
 }
 
+/** 是否为 side 会话（`origin: "side"`）：侧边对话不参与根会话推进，也不锁定根会话。 */
+export function isSideSession(session: unknown): boolean {
+  return fieldOf(fieldOf(session, "header"), "origin") === "side";
+}
+
 /** 从 notify 实参取会话 id：`session.id` → `event.sessionId` → `session.sessionId`。 */
 export function sessionIdOf(args: readonly unknown[]): string | undefined {
   const session = args[0];
@@ -61,13 +66,13 @@ export type SessionTarget =
   | { readonly kind: "root"; readonly sessionId: string }
   | {
       readonly kind: "skip";
-      readonly reason: "subagent" | "no-id" | "other-root";
+      readonly reason: "subagent" | "side" | "no-id" | "other-root";
     };
 
 /**
  * 判定一次会话事件是否属于要推进的根会话，属于时顺手锁定根会话。
  *
- * 子代理会话、取不到 id、已锁定后出现别的根会话三种情况都跳过并各自告警一次。
+ * 子代理与 side 会话静默跳过且不锁根会话；取不到 id、已锁定后出现别的根会话跳过后各告警一次。
  */
 export function resolveRootSession(
   state: PushState,
@@ -76,6 +81,7 @@ export function resolveRootSession(
 ): SessionTarget {
   const session = args[0];
   if (isSubagentSession(session)) return { kind: "skip", reason: "subagent" };
+  if (isSideSession(session)) return { kind: "skip", reason: "side" };
   const sessionId = sessionIdOf(args);
   if (sessionId === undefined) {
     warner.warnOnce(

@@ -340,6 +340,11 @@ export function subagentSession(id = "s-child"): Record<string, unknown> {
   return { id, header: { origin: "subagent", delegationDepth: 1 } };
 }
 
+/** 造一个 side 会话对象（侧边对话，`header.origin === "side"`）：不参与根会话推进。 */
+export function sideSession(id = "s-side"): Record<string, unknown> {
+  return { id, header: { id, origin: "side" } };
+}
+
 /** 冲刷一轮微任务（判定链是异步的，事件派发是同步的）。 */
 export async function settle(): Promise<void> {
   await new Promise<void>((resolve) => {

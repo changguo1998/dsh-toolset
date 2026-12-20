@@ -40,7 +40,7 @@
 3. `faces.ts`: 受保护读取 cSync / cTool / 宿主 `sessions` 面（`ctx.get` 容错读取）、告警出口（优先宿主 `logger`, 否则 stderr）、告警去重、`ctx.effect` 挂载与错误文案归一。
 4. `message.ts`: 消息记录与编解码 —— `ChannelMessageRecord` 为 `{ id, seq, from, to, text, at, replyTo? }`; 序号定宽 18 位（字符串序即数值序）; id 取 `<到达毫秒 base36>-<序号 base36>-<随机 6 位>`; 坏信号解码回 `undefined` 并跳过; 正文非空与长度上限校验。
 5. `store.ts`: 键拼装与存取 —— 消息键 `c-channel/inbox/<接收方会话 id>/<序号>`（一个消息一个 cSync 队列资源, 登记不带 `ttlMs` 故键不过期）, 正文存进 `wake` 信号位; 拉取按 `status({ kind: "queue" })` 全量枚举再按前缀归到某收件箱; 删除即 `unregister`; 启动位用不带序号的键 `c-channel/inbox/<会话 id>`, 信号 `{ epoch }`。
-6. `session.ts`: 根会话解析 —— 配置钉住优先, 否则从宿主 `sessions.list()` 取顶层会话（`header.origin !== "subagent"` 且 `delegationDepth` 缺省或 0）, 多顶层取创建最早的一个并告警一次。
+6. `session.ts`: 根会话解析 —— 配置钉住优先, 否则从宿主 `sessions.list()` 取顶层会话（`header.origin` 既非 `subagent` 也非 `side` 且 `delegationDepth` 缺省或 0；`rewind` 保持普通会话）, 多顶层取创建最早的一个并告警一次; 全部候选被排除时回 `undefined`, 不回落到被排除会话。
 7. `lookup.ts`: 寻址 —— 先按 `cSync.aliasList()` 的别名精确匹配, 再按会话 id 命中别名表, 再按本进程 `sessions.get` 判在线, 最后按 `cSync.status({ kind: "session", key })` 判在线; 四级都不中回 `undefined`。
 8. `service.ts`: 三方法装配 —— `send` 先判在线（不在线直接抛错, 不动键空间）, 再在 `cSync.exclusive("c-channel/seq/<目标>")` 租约内分配序号并落盘; `receive` 读本会话收件箱并与本地缓冲按消息 id 合并去重; `lookup` 转 `lookup.ts`; 另管启动清空、退出巡查与卸载。
 9. `poller.ts`: 后台定时器 —— `cSync.interval(pollIntervalMs, tick)` 每轮拉一次本会话收件箱并入缓冲, 单飞（in-flight promise）防重入, 卸载后不再发起; `tick` 的业务动作（拉取 + 退出巡查）由 `service.ts` 提供。
@@ -141,3 +141,4 @@
 3. 寻址多一级: 除别名与会话登记外, 本进程 `sessions.get` 命中即判在线 —— 别名表要靠会话自己上报, 未上报的同进程会话也应可投。
 4. 启动位与本地缓冲: 定稿结论只要求「启动清空 / 退出清理」, 但别的进程登记的消息本进程删不掉, 故用启动位（`epoch`）做逻辑清空; 缓冲为发送方进程退出后仍能读一次已到消息, 上限 1024 条。
 5. 真 Redis 用例在 `tests/live.test.ts` 内经 `@dsh-toolset/c-sync` 的公共入口建实例（`src/` 仍只 `import type`）; 跨进程子进程是本包 `tests/helpers/peer.ts`, 不复用 c-sync 的用例助手。
+6. 2026-12-20 side 会话排除：`isTopLevel` 排除 `origin === "side"`（`rewind` 保留）；`pickRootSession` 去掉「无顶层时回落全部 `listed`」的旧逻辑，只从顶层候选取，全部为 side / 子代理时回 `undefined`（由 `service.ts` 既有缺根路径告警 / 抛错）。`session.test.ts` 增 3 例、`receive.test.ts` 增 2 例，全包 95 → 100 例；追踪文档 `docs/archived/2026-12-20-cflow-logger-side-fixes.md`。

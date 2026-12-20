@@ -60,13 +60,51 @@ export interface Diagnostics {
   readonly warn: Warn;
 }
 
+/** 告警前缀（同时作为宿主 logger 的 scope）。 */
+const WARN_SCOPE = "c-tool";
+
 /** 写一行 stderr 告警（缺省出口）。 */
 function stderrWarn(message: string): void {
-  process.stderr.write(`[c-tool] warn: ${message}\n`);
+  process.stderr.write(`[${WARN_SCOPE}] warn: ${message}\n`);
 }
 
 /**
- * 建告警器: 优先 `ctx.logger.warn`（对象形态）, 缺省写 stderr。
+ * 解析宿主 logger 告警出口: 先 `logger(scope).warn`（真宿主 Cordis `LoggerService` 形态）,
+ * 取不到或抛错再试 `logger.warn`（对象或函数对象）; 都没有返回 `undefined`。
+ */
+function resolveLoggerWarn(
+  logger: unknown,
+  ctx: unknown,
+  scope: string,
+): ((line: string) => void) | undefined {
+  /** 取对象 / 函数对象的 `.warn` 并绑定其接收者。 */
+  const boundWarn = (target: unknown): ((line: string) => void) | undefined => {
+    if (
+      target === null ||
+      (typeof target !== "object" && typeof target !== "function")
+    ) {
+      return undefined;
+    }
+    const warn = (target as { warn?: unknown }).warn;
+    if (typeof warn !== "function") return undefined;
+    return (line: string): void => {
+      (warn as (value: string) => void).call(target, line);
+    };
+  };
+  if (typeof logger === "function") {
+    try {
+      const scoped = (logger as (name: string) => unknown).call(ctx, scope);
+      const fromScoped = boundWarn(scoped);
+      if (fromScoped !== undefined) return fromScoped;
+    } catch {
+      // 取具名 logger 抛错 → 退回函数对象 / 对象的 .warn
+    }
+  }
+  return boundWarn(logger);
+}
+
+/**
+ * 建告警器: 优先宿主 logger（`logger(scope).warn` 或 `logger.warn`）, 缺省写 stderr。
  *
  * @param ctx 插件 ctx（结构面读取 logger）。
  * @param write 自定义出口（测试用来收集告警条数）。
@@ -75,17 +113,16 @@ export function createDiagnostics(
   ctx: unknown,
   write: (message: string) => void = stderrWarn,
 ): Diagnostics {
-  let writer = write;
+  const writer = write;
   let loggerWarn: ((line: string) => void) | undefined;
   if (ctx !== null && typeof ctx === "object") {
-    const logger = (ctx as Record<string, unknown>)["logger"];
-    if (logger !== null && typeof logger === "object") {
-      const candidate = (logger as Record<string, unknown>)["warn"];
-      if (typeof candidate === "function")
-        loggerWarn = (line: string) => {
-          (candidate as (value: string) => void).call(logger, line);
-        };
+    let logger: unknown;
+    try {
+      logger = (ctx as Record<string, unknown>)["logger"];
+    } catch {
+      logger = undefined;
     }
+    loggerWarn = resolveLoggerWarn(logger, ctx, WARN_SCOPE);
   }
   const emit: Warn = (message) => {
     if (loggerWarn === undefined) {
@@ -93,7 +130,7 @@ export function createDiagnostics(
       return;
     }
     try {
-      loggerWarn(`[c-tool] ${message}`);
+      loggerWarn(`[${WARN_SCOPE}] ${message}`);
     } catch {
       writer(message);
     }

@@ -4,8 +4,9 @@
  * 职责: 从宿主 `sessions` 的登记表里挑出顶层会话（不是子代理会话）当根会话, 供
  *   `send` 记发送方、`receive` 定收件箱; 配置给了 `sessionId` 时直接用它。
  * 边界: 只读宿主登记表; 不建会话、不改登记。
- * 口径: 顶层 = `header.origin !== "subagent"` 且 `delegationDepth` 缺省或为 0（宿主
- *   `SessionHeader` 的判据）; 多个顶层会话取创建最早的一个并告警一次, 不猜「当前」会话。
+ * 口径: 顶层 = `header.origin` 既不是 `subagent` 也不是 `side` 且 `delegationDepth` 缺省或为 0
+ *   （宿主 `SessionHeader` 判据; `rewind` 保持普通会话）; 多个顶层会话取创建最早的一个并告警一次,
+ *   不猜「当前」会话; 全部候选被排除时不回落到被排除会话, 由调用方按缺根路径处理。
  */
 
 import type { HostSessionLike, HostSessionsLike } from "./faces.ts";
@@ -19,11 +20,11 @@ export function sessionIdOf(session: HostSessionLike): string | undefined {
   return undefined;
 }
 
-/** 是否顶层会话（子代理会话的 `origin` 为 `subagent`, `delegationDepth` 大于 0）。 */
+/** 是否顶层会话（`origin` 为 `subagent` / `side` 或 `delegationDepth` 大于 0 均不算；`rewind` 保持普通会话）。 */
 export function isTopLevel(session: HostSessionLike): boolean {
   const header = session.header;
   if (header === undefined) return true;
-  if (header.origin === "subagent") return false;
+  if (header.origin === "subagent" || header.origin === "side") return false;
   const depth = header.delegationDepth;
   if (typeof depth === "number" && depth > 0) return false;
   return true;
@@ -40,7 +41,8 @@ function createdAtOf(session: HostSessionLike): number {
 /**
  * 选根会话 id：可钉住（`pinned`）, 否则从宿主登记表挑顶层会话。
  *
- * 返回 `undefined` 表示宿主面不可用或登记表为空 —— 调用方据此抛明示例外, 不静默兜底。
+ * 只从顶层会话里挑：全部候选被排除（全为 side / 子代理）时不回落到被排除会话,
+ * 返回 `undefined`; 返回 `undefined` 也表示宿主面不可用或登记表为空 —— 调用方据此抛明示例外。
  */
 export function pickRootSession(
   sessions: HostSessionsLike | undefined,
@@ -72,9 +74,8 @@ export function pickRootSession(
     );
     return undefined;
   }
-  const topLevel = listed.filter((session) => isTopLevel(session));
-  const pool = topLevel.length > 0 ? topLevel : listed;
-  const candidates = pool
+  const candidates = listed
+    .filter((session) => isTopLevel(session))
     .map((session) => ({ id: sessionIdOf(session), at: createdAtOf(session) }))
     .filter(
       (entry): entry is { id: string; at: number } => entry.id !== undefined,

@@ -1,10 +1,10 @@
 /**
  * c-flow 推进任务: 回合末触发、串行标记、一次推进一个节点、中止路径与两条终态。
  *
- * 职责: 经 `cCascade.subscribe("turn/end", "notify", …)` 拿时机（只认根会话）, 置 `inFlight`
- *   串行标记后跑一次推进 —— 刷新清单 → 执行后端 → 验收 → 写阶段记录与变更日志 → 节点状态与
- *   当前节点 → 刷新清单; 打回按 `maxRetries` 比较, 达上限与执行后端运行失败两条终态各自
- *   `cPush.pause()` 停住; 可选面缺失标 `blocked` 且不推进。
+ * 职责: 经 `cCascade.subscribe("turn/end", "notify", …)` 拿时机（只认根会话, 跳过子代理与 side
+ *   会话）, 置 `inFlight` 串行标记后跑一次推进 —— 刷新清单 → 执行后端 → 验收 → 写阶段记录与
+ *   变更日志 → 节点状态与当前节点 → 刷新清单; 打回按 `maxRetries` 比较, 达上限与执行后端运行
+ *   失败两条终态各自 `cPush.pause()` 停住; 可选面缺失标 `blocked` 且不推进。
  *   终态（整树完成 / blocked / failed / 当前任务已停住）不再登记一次性提示: 停住 / 完成说明
  *   追加进保持位（`refreshChecklist` 的 `notice`）并 `dropNote()`, 配合 c-push 回合末门闸
  *   实现零收尾回合; 非终态的进入节点 / 打回提示仍经 c-guide 一次性规则。
@@ -21,7 +21,12 @@ import { NODE_ORDER_LINE, refreshChecklist } from "./checklist.ts";
 import type { RunFace } from "./executor.ts";
 import { runBackend } from "./executor.ts";
 import type { AgentsRegistryFace, HostFaces } from "./hosts.ts";
-import { isSubagentSession, resolveParent, sessionIdOf } from "./hosts.ts";
+import {
+  isSideSession,
+  isSubagentSession,
+  resolveParent,
+  sessionIdOf,
+} from "./hosts.ts";
 import type { Warner } from "./log.ts";
 import type { FlowStore, FlowTree } from "./store.ts";
 import {
@@ -797,6 +802,11 @@ export function createEngine(deps: EngineDeps): FlowEngine {
       const session = args[0];
       if (isSubagentSession(session)) {
         message = "子代理会话的回合末不推进（推进只服务根会话）";
+        return;
+      }
+      if (isSideSession(session)) {
+        // side 会话要在锁定根会话之前跳过: 既不推进, 也不占用根会话 id
+        message = "side 会话的回合末不推进（推进只服务根会话）";
         return;
       }
       const sessionId = sessionIdOf(args);

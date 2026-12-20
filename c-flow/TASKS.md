@@ -66,3 +66,10 @@
 本包的真机断言（subagent 与 workflow 后端、语义验收）在批次实现期未在真实宿主内确认：部署步骤需写 `~/.dsh`，会话内不可写、提权被拒，用户裁定「真机部署测试延后」；代理证据为 `npm test` 全过（182 例）。
 
 后续复核（2026-12-14，见 `docs/archived/2026-12-14-audit-gap-fixes.md` §5 第 5 行）：受阻 —— 当时会话树 `root` 与 `root/a1`–`a13` 全部 `done`，`c_flow_run new` 拒绝覆盖已有树，需清树或换新会话才能补测（用户未授权清树）。2026-12-18 rc.4 复核：`subagents` 与 `workflowEngine`（`workflow-ptc`）均已由 base 挂载，前置已满足，但该真机联调仍未执行。2026-12-20 隔离真宿主 + 真实模型执行：subagent 后端 + 语义验收 25/25、workflow 后端（含 `agent()` 子级）+ 机械验收 27/27 通过，节点 / 阶段 / 日志 / SQLite 落盘与门闸通过；workflow 运行失败被按成功继续的缺陷已登记 `docs/BACKLOG.md` §1（见完成索引第 101 条）。
+
+## 2026-12-20 变更：执行后端非正常结束归类与 side 会话跳过
+
+1. `c-flow/src/hosts.ts`：`awaitActivation` 增带 workflow 的 `error` / `value`（仅结果对象自有 `value` 字段时带出，保留 `null`）；新增 `isSideSession`（仅 `origin === "side"`，`rewind` 不算）。
+1. `c-flow/src/executor.ts`：workflow / subagent 的 `stopReason` 存在且非 `completed` 时按 `failed`（摘要带 `stopReason` 与宿主 `error` / `diagnostic`，缺失回落回执文本）；workflow 成功摘要优先取 `WorkflowResult.value`（`null` 记「（无返回值）」，无该字段回落回执文本）。
+1. `c-flow/src/engine.ts`：回合末在子代理判定后、锁定根会话前跳过 side 会话（不锁定根会话）。
+1. 用例与验证：`executor.test.ts` 新增 8 例、`engine.test.ts` 新增 3 例（含 workflow `stopReason=error` 节点 `failed`、`cPush.pause()` 一次、机械验收不执行），全包 219 → 230 例；`pnpm -C c-flow run check` / `build` / `test` 全过；追踪文档 `docs/archived/2026-12-20-cflow-logger-side-fixes.md`。

@@ -12,7 +12,7 @@ import test from "node:test";
 import { JUDGE_UNAVAILABLE_MESSAGE } from "../src/boundary.ts";
 import { apply, JUDGE_ID, name, provide } from "../src/index.ts";
 import type { CConstrain } from "../src/index.ts";
-import { FakeCtx } from "./fake-ctx.ts";
+import { FakeCtx, type FakeLoggerMode } from "./fake-ctx.ts";
 
 /** 装配一个假 ctx（缺省各面齐全）。 */
 function setup(options: ConstructorParameters<typeof FakeCtx>[0] = {}): {
@@ -24,6 +24,43 @@ function setup(options: ConstructorParameters<typeof FakeCtx>[0] = {}): {
   const dispose = apply(ctx);
   const service = ctx.service() as unknown as CConstrain;
   return { ctx, service, dispose };
+}
+
+/** 捕获 `process.stderr.write` 输出（锁死告警是否写 stderr 与兜底行格式）。 */
+function captureStderr(run: () => void): string {
+  const chunks: string[] = [];
+  const original = process.stderr.write;
+  process.stderr.write = ((chunk: string | Uint8Array): boolean => {
+    chunks.push(
+      typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"),
+    );
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    run();
+  } finally {
+    process.stderr.write = original;
+  }
+  return chunks.join("");
+}
+
+/** 缺 cBoundary 时的装配（装配期恰好触发一条告警）。 */
+function setupWithoutBoundary(loggerMode?: FakeLoggerMode): {
+  ctx: FakeCtx;
+  service: CConstrain;
+  dispose: () => void;
+  stderr: string;
+} {
+  const ctx = new FakeCtx({
+    withBoundary: false,
+    ...(loggerMode === undefined ? {} : { loggerMode }),
+  });
+  let dispose = (): void => {};
+  const stderr = captureStderr(() => {
+    dispose = apply(ctx);
+  });
+  const service = ctx.service() as unknown as CConstrain;
+  return { ctx, service, dispose, stderr };
 }
 
 test("bundle 条目名与服务面声明", () => {
@@ -159,4 +196,53 @@ test("名单项含大写字母: 登记期告警一次（按工具名去重）", 
   // 只告警不阻断, 也不折叠大小写
   assert.equal(ctx.boundary?.judge({ toolName: "WebFetch" })?.verdict, "deny");
   assert.equal(ctx.boundary?.judge({ toolName: "webfetch" }), undefined);
+});
+
+test("告警出口: 真宿主可调用 logger(scope).warn 优先, 不写 stderr", () => {
+  const { ctx, dispose, stderr } = setupWithoutBoundary("callable");
+  assert.deepEqual(ctx.loggerScopes, ["c-constrain"], "scope 用包名");
+  assert.equal(ctx.logs.length, 1);
+  assert.match(ctx.logs[0] ?? "", /^\[c-constrain\] cBoundary 判别面不可用/);
+  assert.equal(stderr, "", "走宿主 logger 时不写 stderr");
+  dispose();
+});
+
+test("告警出口: 可调用 logger 工厂抛错或返回无 warn 时回退函数对象 .warn", () => {
+  for (const loggerMode of [
+    "callable-factory-throws",
+    "callable-empty-scoped",
+  ] as const) {
+    const { ctx, dispose, stderr } = setupWithoutBoundary(loggerMode);
+    assert.equal(ctx.logs.length, 1, `${loggerMode}: 函数对象 .warn 收到告警`);
+    assert.match(ctx.logs[0] ?? "", /^\[c-constrain\] cBoundary 判别面不可用/);
+    assert.equal(stderr, "", `${loggerMode}: 不写 stderr`);
+    dispose();
+  }
+});
+
+test("告警出口: 对象形态 logger 兼容, 不写 stderr", () => {
+  const { ctx, dispose, stderr } = setupWithoutBoundary();
+  assert.equal(ctx.logs.length, 1);
+  assert.equal(stderr, "", "对象形态 logger 生效时不写 stderr");
+  dispose();
+});
+
+test("告警出口: 无 logger 回落 stderr, 保留 [c-constrain] 前缀与行格式", () => {
+  const { ctx, dispose, stderr } = setupWithoutBoundary("none");
+  assert.deepEqual(ctx.logs, []);
+  assert.equal(
+    stderr,
+    "[c-constrain] warn: cBoundary 判别面不可用: 服务面照挂, 静态约束登记将一律抛错(fail-closed)\n",
+  );
+  dispose();
+});
+
+test("告警出口: logger.warn 抛错时回落 stderr", () => {
+  const { ctx, dispose, stderr } = setupWithoutBoundary("throwing");
+  assert.deepEqual(ctx.logs, []);
+  assert.equal(
+    stderr,
+    "[c-constrain] warn: cBoundary 判别面不可用: 服务面照挂, 静态约束登记将一律抛错(fail-closed)\n",
+  );
+  dispose();
 });

@@ -7,8 +7,45 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { apply, name, provide, type CRun } from "../src/index.ts";
-import { FakeCtx } from "./fake-ctx.ts";
+import { FakeCtx, type FakeLoggerMode } from "./fake-ctx.ts";
 import { HAS_BASH, makeTempDir, removeTempDir } from "./helpers.ts";
+
+/** 捕获 `process.stderr.write` 输出（锁死告警是否写 stderr 与兜底行格式）。 */
+function captureStderr(run: () => void): string {
+  const chunks: string[] = [];
+  const original = process.stderr.write;
+  process.stderr.write = ((chunk: string | Uint8Array): boolean => {
+    chunks.push(
+      typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"),
+    );
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    run();
+  } finally {
+    process.stderr.write = original;
+  }
+  return chunks.join("");
+}
+
+/** 非法 approval 配置（装配期恰好触发一条回退告警）。 */
+const BAD_CONFIG = { approval: "always" as unknown as "never" };
+
+/** 用非法配置装配（恰好触发一条配置回退告警）。 */
+function applyWithBadConfig(loggerMode?: FakeLoggerMode): {
+  ctx: FakeCtx;
+  dispose: () => void;
+  stderr: string;
+} {
+  const ctx = new FakeCtx({
+    ...(loggerMode === undefined ? {} : { loggerMode }),
+  });
+  let dispose = (): void => {};
+  const stderr = captureStderr(() => {
+    dispose = apply(ctx, BAD_CONFIG);
+  });
+  return { ctx, dispose, stderr };
+}
 
 test("apply 挂服务面、登记工具、注册判别并挂 ctx.effect", () => {
   const ctx = new FakeCtx();
@@ -154,4 +191,57 @@ test("会话 id 经工具面记下, 溢写落会话目录", { skip: !HAS_BASH },
   } finally {
     removeTempDir(sessionRoot);
   }
+});
+
+test("告警出口: 真宿主可调用 logger(scope).warn 优先, 不写 stderr", () => {
+  const { ctx, dispose, stderr } = applyWithBadConfig("callable");
+  assert.deepEqual(ctx.loggerScopes, ["c-run"], "scope 用包名");
+  assert.equal(ctx.logs.length, 1);
+  assert.equal(
+    ctx.logs[0],
+    '[c-run] warn: 配置项 approval 非法(收到 "always"), 已回退缺省值 "never"',
+  );
+  assert.equal(stderr, "", "走宿主 logger 时不写 stderr");
+  dispose();
+});
+
+test("告警出口: 可调用 logger 工厂抛错或返回无 warn 时回退函数对象 .warn", () => {
+  for (const loggerMode of [
+    "callable-factory-throws",
+    "callable-empty-scoped",
+  ] as const) {
+    const { ctx, dispose, stderr } = applyWithBadConfig(loggerMode);
+    assert.equal(ctx.logs.length, 1, `${loggerMode}: 函数对象 .warn 收到告警`);
+    assert.match(ctx.logs[0] ?? "", /^\[c-run\] warn: 配置项 approval 非法/);
+    assert.equal(stderr, "", `${loggerMode}: 不写 stderr`);
+    dispose();
+  }
+});
+
+test("告警出口: 对象形态 logger 兼容, 不写 stderr", () => {
+  const { ctx, dispose, stderr } = applyWithBadConfig();
+  assert.equal(ctx.logs.length, 1);
+  assert.match(ctx.logs[0] ?? "", /^\[c-run\] warn: 配置项 approval 非法/);
+  assert.equal(stderr, "", "对象形态 logger 生效时不写 stderr");
+  dispose();
+});
+
+test("告警出口: 无 logger 回落 stderr, 保留现有 [c-run] 前缀与行格式", () => {
+  const { ctx, dispose, stderr } = applyWithBadConfig("none");
+  assert.deepEqual(ctx.logs, []);
+  assert.equal(
+    stderr,
+    '[c-run] [c-run] warn: 配置项 approval 非法(收到 "always"), 已回退缺省值 "never"\n',
+  );
+  dispose();
+});
+
+test("告警出口: logger.warn 抛错时回落 stderr", () => {
+  const { ctx, dispose, stderr } = applyWithBadConfig("throwing");
+  assert.deepEqual(ctx.logs, []);
+  assert.equal(
+    stderr,
+    '[c-run] [c-run] warn: 配置项 approval 非法(收到 "always"), 已回退缺省值 "never"\n',
+  );
+  dispose();
 });

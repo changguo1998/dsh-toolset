@@ -30,7 +30,7 @@
 3. `src/rules.ts`: 规则表。两层结构 —— 分桶数组(一次登记一桶, 带登记序 `seq`)加扁平索引 `Map<tool, 拼接后的提示>`; 每次变更后同步重算。分桶用于整桶注销与 `list()` 投影, 扁平索引用于执行前判定只需一次查表; 同一工具多处登记时索引按登记序拼接全部提示, 先登记者在前(第 7 节第 2 条)。存续: 全部进程内, 不落盘; 规则表随服务实例创建与销毁。
 4. `src/judge.ts`: 判定常量与判别回调 —— 判别 id `c-constrain:tool-list`、时机 `pre-execute`、用途 `judge`; 回调从上下文取 `toolName`, 非字符串或空串即弃权; 查扁平索引, 命中回 `{ verdict: "deny", reason: 拼接提示 }`, 未命中回 `undefined` 弃权。不读其余上下文字段(阶段 / 参数 / 会话 id / 回合一律不看), 也不判断工具是否已被揭示(5.12 第 2 条「即使该工具已被揭示」)。
 5. `src/boundary.ts`: 判别接线 —— 经 `ctx.get("cBoundary")` 取服务面(结构类型, 不 import 对方包), 以 `{ id: "c-constrain:tool-list", use: "judge", stage: "pre-execute", callback }` 注册一次, 记幂等注销函数; 缺面与注册抛错按第 5 节第 1 条处理。回调是稳定的一份闭包, 查的是规则表当前内容, 故登记与注销都不重注册。
-6. 告警出口: 取宿主 `ctx.logger.warn`(缺省写 stderr), 加 `warnOnce` 去重表; 命中拦截不记日志(第 7 节第 4 条)。
+6. 告警出口: 取宿主 `ctx.logger`（真宿主可调用形态优先 `ctx.logger(scope).warn`, 兼容对象 / 函数对象 `.warn`; 缺面或抛错回落 stderr）, 加 `warnOnce` 去重表; 命中拦截不记日志(第 7 节第 4 条)。
 7. 生命周期: 登记随调用方 ctx 释放 —— 本包不持有调用方 fiber, 释放点就是 `register` 返回的注销函数; 不设阶段切换与撤销方法, 也不设 TTL。
 8. `src/index.ts`: 服务面实现与 `apply`。服务面两个方法 `register` / `list`: `register` 先查判别面可用性(fail-closed), 再归一名单与提示、按大写字母告警、写规则表并返回注销函数; `list` 直接投影规则表。`apply` 只做装配与卸载 —— 校验 ctx、挂服务面 `cConstrain`(cordis `provide` 优先, 极简 ctx 退回属性挂载并告警)、接线判别、返回幂等 dispose; dispose 依次摘判别、清规则表、清告警去重表, 之后 `register` 一律抛错。
 

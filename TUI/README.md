@@ -22,18 +22,18 @@ dsh --profile <profile> --model <provider>/<model>:high   # 启动即切模型�
 
 插件 config（profile patch 的 `config` 段）与启动参数同义，命令行优先；模型三项（`--provider` / `--model` / `--effort`）只有启动参数，基线取宿主 `agent-default-model`：
 
-| 编号 | 参数                                                              | 说明                                                                                                         |
-| ---- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| 1    | `--resume <id>` / `config.resume`                                 | 恢复指定会话；失败告警后改为新建                                                                             |
-| 2    | `-c` / `--continue` / `config.continueLatest`                     | 取 `sessionQuery.listSessions()` 同目录最新一条恢复（读不出回落 `cPath.listSessions`）；拿不到列表时改为新建 |
-| 3    | `--provider <名>`                                                 | 启动时只改 provider（保留当前 model / effort）                                                               |
-| 4    | `--model <provider>/<model>[:<effort>]` 或裸 `<model>[:<effort>]` | 启动时改模型；带 provider 段同时改 provider；裸 model 用当前 provider；`:effort` 后缀同时设思考等级          |
-| 5    | `--effort <等级>`                                                 | 启动时设思考等级；未命中回退该模型最低等级                                                                   |
-| 6    | `config.cwd`                                                      | 新建会话、`/new`、`/init` 与状态行共用的 cwd（缺省 `process.cwd()`）                                         |
-| 7    | `config.approval.timeoutMs` / `config.approvalTimeoutMs`          | 审批超时（缺省 60s；`approval.timeoutMs` > 顶层 `approvalTimeoutMs` > 60s；面板内按任意键后不再超时）        |
-| 8    | `config.frameIntervalMs`                                          | 跨帧帧率上限（ms；0 = 不限立即出帧，缺省 100 ≈ 10Hz）                                                        |
-| 9    | `config.theme`                                                    | 启动初始主题（`dark` / `light`，优先于 `colorschema.active`；非法回落 `dark`）                               |
-| 10   | `config.messageGutter`                                            | 对话左右交错留白列数（0..20，缺省 4；非法回退默认并告警）                                                    |
+| 编号 | 参数                                                              | 说明                                                                                                                                                                                         |
+| ---- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `--resume <id>` / `config.resume`                                 | 恢复指定会话；失败告警后改为新建                                                                                                                                                             |
+| 2    | `-c` / `--continue` / `config.continueLatest`                     | 取 `sessionQuery.listSessions()` 同目录最新一条恢复（排除 `origin: "side"`，`rewind` 保留；读不出回落 `cPath.listSessions`，回落时 best-effort 读会话日志首行判 side）；拿不到列表时改为新建 |
+| 3    | `--provider <名>`                                                 | 启动时只改 provider（保留当前 model / effort）                                                                                                                                               |
+| 4    | `--model <provider>/<model>[:<effort>]` 或裸 `<model>[:<effort>]` | 启动时改模型；带 provider 段同时改 provider；裸 model 用当前 provider；`:effort` 后缀同时设思考等级                                                                                          |
+| 5    | `--effort <等级>`                                                 | 启动时设思考等级；未命中回退该模型最低等级                                                                                                                                                   |
+| 6    | `config.cwd`                                                      | 新建会话、`/new`、`/init` 与状态行共用的 cwd（缺省 `process.cwd()`）                                                                                                                         |
+| 7    | `config.approval.timeoutMs` / `config.approvalTimeoutMs`          | 审批超时（缺省 60s；`approval.timeoutMs` > 顶层 `approvalTimeoutMs` > 60s；面板内按任意键后不再超时）                                                                                        |
+| 8    | `config.frameIntervalMs`                                          | 跨帧帧率上限（ms；0 = 不限立即出帧，缺省 100 ≈ 10Hz）                                                                                                                                        |
+| 9    | `config.theme`                                                    | 启动初始主题（`dark` / `light`，优先于 `colorschema.active`；非法回落 `dark`）                                                                                                               |
+| 10   | `config.messageGutter`                                            | 对话左右交错留白列数（0..20，缺省 4；非法回退默认并告警）                                                                                                                                    |
 
 模型路由只取宿主 `agent-default-model` 基线与上述启动参数，不读取旧式 `config.provider` / `config.model` / `config.reasoningEffort` 回落（裁定 17C）。
 
@@ -180,7 +180,7 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
   `Esc` 取消。policy 当前值取 `approval/policy` 事件回读的状态字段，提交走宿主
   `ctx.get("approval").setPolicy(agent, policy)`；permission 目录取宿主 `permissionPresets`，
   提交转发宿主 `/permission <预设名>`（写路径归宿主）。
-- **历史会话面板**（`/session`）：列表 = 会话记录（编辑时间倒序，来自 `adapter/session-records.ts`）。
+- **历史会话面板**（`/session`）：列表 = 会话记录（编辑时间倒序，来自 `adapter/session-records.ts`；排除 `origin: "side"` 会话，`rewind` 保留）。
   `↑/↓` 移动、`Tab` 切范围（本目录 / 全部）、`Space` 标记、`a` 全选、`c` 清标记、`d`/`Delete`
   删除、`x` 清理空会话、`Enter` 切换（`agents.resume` 后回放历史行）、`Esc` 关闭。可删判据
   （已持久化 + 非 live + 非当前）与陈旧守卫都在状态层，迟到的回执按面板状态丢弃。
@@ -239,7 +239,7 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
   `/task` 列全部树（活跃树展开、已完成树与节点默认折叠，`空格` 切换），`/files` 与 `@` 提及
   共用宿主 `fileReferences`；`/task` 保鲜重拉保留用户已有的折叠 / 展开选择，仅新出现的行采用默认折叠。
 - 历史会话：`/session` 面板（切换 / 删除 / 批量标记 / 清理空会话）、`/new` 新建、`/continue`
-  切最新、`/fork` 分叉；前三条走宿主 `agents.create` / `agents.resume`，`/fork` 走 `sessionData.fork` + `agents.createFromData`（不切活跃；`/session` 可直接采纳在册子句柄切换；其余子句柄随切换 / 退出 / 卸载释放）；
+  切最新、`/fork` 分叉；前三条走宿主 `agents.create` / `agents.resume`，`/fork` 走 `sessionData.fork` + `agents.createFromData`（不切活跃；`/session` 可直接采纳在册子句柄切换；其余子句柄随切换 / 退出 / 卸载释放）；历史列表与 `-c` 均排除 `origin: "side"` 会话（`rewind` 保留；`--resume <id>` 显式指定不受限）；
   切换后从会话记录回放历史行（`withTurnBoundaries` 补回合边界，live 事件为空或读取失败时回落持久化读取）。
   启动即恢复（`-c` / `--resume`）同样在首帧后把既有消息与工具记录逐条重放到会话区
   （thinking 不还原、整条纯空白丢弃；读取失败只给 warn 提示，不阻塞启动）；恢复回填链为

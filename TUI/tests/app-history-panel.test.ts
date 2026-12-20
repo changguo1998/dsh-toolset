@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestApp } from "./helpers/appHarness.ts";
 import { frameGeometry } from "../src/app/layout/geometry.ts";
+import { listSessionRecords } from "../src/app/adapter/session-records.ts";
 
 const CWD = process.cwd();
 
@@ -45,6 +46,7 @@ function sessionQuery(
     empty?: boolean;
     dirs?: Record<string, string>;
     extraLive?: boolean;
+    origins?: boolean;
   } = {},
 ): () => unknown {
   const rows = [
@@ -67,6 +69,30 @@ function sessionQuery(
           },
         ]
       : []),
+    ...(options.origins === true
+      ? [
+          {
+            header: {
+              id: "s-side",
+              createdAt: 9_000,
+              cwd: CWD,
+              origin: "side",
+            },
+            live: false,
+            persisted: true,
+          },
+          {
+            header: {
+              id: "s-rewind",
+              createdAt: 2_500,
+              cwd: CWD,
+              origin: "rewind",
+            },
+            live: false,
+            persisted: true,
+          },
+        ]
+      : []),
   ];
   return () => ({
     listSessions: async () =>
@@ -79,13 +105,19 @@ function sessionQuery(
         ? undefined
         : id === "s-old"
           ? { title: "旧会话标题" }
-          : undefined,
+          : id === "s-rewind"
+            ? { title: "rewind 标题" }
+            : undefined,
     listEvents: async (id: string) =>
       id === "s-old"
         ? [{ time: 5_000 }]
         : id === "s-live-ext"
           ? [{ time: 6_000 }]
-          : [{ time: 4_000 }],
+          : id === "s-side"
+            ? [{ time: 9_000 }]
+            : id === "s-rewind"
+              ? [{ time: 4_500 }]
+              : [{ time: 4_000 }],
     readSurface: async (id: string) =>
       options.empty === true
         ? { session: { id }, events: [] }
@@ -169,6 +201,70 @@ test("/session：面板态按键不落输入区（列表阶段吞键，Esc 关�
   press("escape");
   assert.equal(app.state.history, null);
   app.dispose({ exit: false });
+});
+
+test("/session：历史列表排除 side 会话，保留 rewind", async () => {
+  const { app, press, flush } = createTestApp({
+    sessionId: "s-cur",
+    sessionQuery: sessionQuery({ origins: true }),
+    agents,
+  });
+  await runCommand(press, flush, "/session");
+  const ids = app.state.history?.records.map((r) => r.id);
+  assert.deepEqual(
+    ids,
+    ["s-old", "s-rewind", "s-cur"],
+    "side 不进列表，rewind 按编辑时间参与排序",
+  );
+  assert.equal(ids?.includes("s-side"), false);
+  app.dispose({ exit: false });
+});
+
+test("/continue：不选编辑时间最新的 side 会话", async () => {
+  const { app, press, flush } = createTestApp({
+    sessionId: "s-cur",
+    sessionQuery: sessionQuery({ origins: true }),
+    agents,
+  });
+  await runCommand(press, flush, "/continue");
+  assert.equal(app.state.activeSessionId, "s-old");
+  app.dispose({ exit: false });
+});
+
+test("listSessionRecords：side 会话在读取探针前被过滤", async () => {
+  const probed: string[] = [];
+  const records = await listSessionRecords({
+    sessionQuery: {
+      listSessions: async () => [
+        {
+          header: { id: "s-side", createdAt: 2_000, cwd: CWD, origin: "side" },
+          live: false,
+          persisted: true,
+        },
+        {
+          header: {
+            id: "s-rewind",
+            createdAt: 1_000,
+            cwd: CWD,
+            origin: "rewind",
+          },
+          live: false,
+          persisted: true,
+        },
+      ],
+      listEvents: async () => [],
+    },
+    readMessages: async (id) => {
+      probed.push(id);
+      return [];
+    },
+  });
+  assert.deepEqual(
+    records.map((r) => r.id),
+    ["s-rewind"],
+    "side 被过滤，rewind 保留",
+  );
+  assert.deepEqual(probed, ["s-rewind"], "side 不触发 readMessages 探针");
 });
 
 test("/session：选中当前活跃 live 会话只提示，不切换也不报错", async () => {

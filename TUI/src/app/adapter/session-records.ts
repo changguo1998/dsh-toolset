@@ -100,6 +100,7 @@ async function lastEventTime(
  *
  * 单一来源：`adapter.listSessions`（面板）与 `main.ts` 的 `-c` / `--continue` 启动
  * 解析共用；`readMessages` 缺省时跳过标题兜底与 isEmpty 判定（CLI 路径省 surface 读取）。
+ * `origin: "side"` 的侧边对话在取 id 与探针前过滤（`rewind` 保持普通会话参与）。
  */
 export async function listSessionRecords(deps: {
   sessionQuery: SessionQueryLike;
@@ -108,7 +109,9 @@ export async function listSessionRecords(deps: {
   activeSessionId?: string;
 }): Promise<SessionInfo[]> {
   const { sessionQuery, readMessages, activeSessionId } = deps;
-  const rs = await sessionQuery.listSessions();
+  const rs = (await sessionQuery.listSessions()).filter(
+    (r) => r.header.origin !== "side",
+  );
   const ids = rs.map((r) => r.header.id);
   const official = await officialTitles(sessionQuery, ids);
   // 编辑时间：listEvents 末条事件 time（轻量面；读取失败/缺失回退 createdAt）

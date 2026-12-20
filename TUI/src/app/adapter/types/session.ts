@@ -174,7 +174,13 @@ export interface SessionStoreLike {
 export interface SessionQueryLike {
   listSessions(): Promise<
     readonly {
-      header: { id: string; createdAt: number; cwd?: string };
+      /** 会话头：`origin` 为宿主 `SessionOrigin`（`side` 在历史列表过滤；`rewind` 保留） */
+      header: {
+        id: string;
+        createdAt: number;
+        cwd?: string;
+        origin?: unknown;
+      };
       live: boolean;
       persisted: boolean;
     }[]

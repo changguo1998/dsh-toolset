@@ -581,11 +581,19 @@ export interface FakeWorkflowRun {
   disposed: boolean;
 }
 
-/** 假 workflowEngine 面: 记入参, `result` 直接给结论, `dispose` 可断言。 */
+/** 假 workflowEngine 面: 记入参, `result` 按宿主 `WorkflowResult` 形态给结论, `dispose` 可断言。 */
 export class FakeWorkflow {
   readonly runs: FakeWorkflowRun[] = [];
-  /** 回执文本。 */
-  text = "完成";
+  /** 宿主 `WorkflowResult.value`（脚本返回值）。 */
+  value: unknown = "完成";
+  /** 是否在结果对象上带 `value` 字段（`false` 模拟无 `value` 的旧假面, 成功摘要回落 `text`）。 */
+  withValue = true;
+  /** 宿主 `WorkflowResult.stopReason`（可配 `error` / `cancelled`）。 */
+  stopReason: "completed" | "cancelled" | "error" = "completed";
+  /** 宿主 `WorkflowResult.error`（非 `completed` 时的失败说明, 缺省不带该字段）。 */
+  error: string | undefined = undefined;
+  /** 回执文本（结果带 `text` 字段时由 `awaitActivation` 读出; 用于无 `value` 或失败兜底）。 */
+  text: string | undefined = undefined;
   /** 非 `undefined` 时 `start` 抛这个错。 */
   throwOnStart: unknown = undefined;
 
@@ -593,9 +601,15 @@ export class FakeWorkflow {
     if (this.throwOnStart !== undefined) throw this.throwOnStart;
     const run: FakeWorkflowRun = { input, disposed: false };
     this.runs.push(run);
+    const result: Record<string, unknown> = {
+      stopReason: this.stopReason,
+      ...(this.withValue ? { value: this.value } : {}),
+      ...(this.error === undefined ? {} : { error: this.error }),
+      ...(this.text === undefined ? {} : { text: this.text }),
+    };
     return {
       id: `wf-${this.runs.length}`,
-      result: Promise.resolve({ text: this.text }),
+      result: Promise.resolve(result),
       dispose: (): void => {
         run.disposed = true;
       },
@@ -840,6 +854,16 @@ export async function continueFlow(
 /** 造一个子代理会话对象（`header.origin` 与 `delegationDepth` 都标上）。 */
 export function subagentSession(id = "s-child"): Record<string, unknown> {
   return { id, header: { origin: "subagent", delegationDepth: 1 } };
+}
+
+/** 造一个 side 会话对象（`header.origin: "side"`）。 */
+export function sideSession(id = "s-side"): Record<string, unknown> {
+  return { id, header: { origin: "side" } };
+}
+
+/** 造一个 rewind 会话对象（`header.origin: "rewind"`, 仍是普通会话）。 */
+export function rewindSession(id = "s-rewind"): Record<string, unknown> {
+  return { id, header: { origin: "rewind" } };
 }
 
 /** 冲刷一轮微任务。 */

@@ -2,7 +2,8 @@
  * 宿主面与依赖面的容错读取、告警出口与公共小件。
  *
  * 职责: `ctx.get(<服务名>)` 的容错读取(缺面 / 抛错都回 `undefined`)、告警出口(优先宿主
- *   `logger.warn`, 否则 stderr)、告警去重、`ctx.effect` 挂载、错误文案归一与平台判定。
+ *   `logger(scope).warn` 或 `logger.warn`, 否则 stderr)、告警去重、`ctx.effect` 挂载、错误文案
+ *   归一与平台判定。
  * 边界: 不 import 依赖包实现(依赖包只 `import type` 公共类型); 不读配置、不碰子进程。
  * 装配期缺面只告警一次(第 7 节第 2 项), 不阻断宿主启动。
  */
@@ -35,25 +36,62 @@ export function readService<T>(
   }
 }
 
-/** 告警出口: 优先宿主 `logger.warn`, 否则写 stderr。 */
-export function pickWarn(ctx: unknown, scope = "c-run"): WarnSink {
-  if (ctx !== null && typeof ctx === "object") {
-    const logger = (ctx as Record<string, unknown>)["logger"];
-    const loggerWarn =
-      logger !== null && typeof logger === "object"
-        ? (logger as Record<string, unknown>)["warn"]
-        : undefined;
-    if (typeof loggerWarn === "function") {
-      return (message: string) => {
-        try {
-          (loggerWarn as (line: string) => void).call(logger, message);
-        } catch {
-          process.stderr.write(`${message}\n`);
-        }
-      };
+/**
+ * 解析宿主 logger 告警出口: 先 `logger(scope).warn`（真宿主 Cordis `LoggerService` 形态）,
+ * 取不到或抛错再试 `logger.warn`（对象或函数对象）; 都没有返回 `undefined`。
+ */
+function resolveLoggerWarn(
+  logger: unknown,
+  ctx: unknown,
+  scope: string,
+): ((line: string) => void) | undefined {
+  /** 取对象 / 函数对象的 `.warn` 并绑定其接收者。 */
+  const boundWarn = (target: unknown): ((line: string) => void) | undefined => {
+    if (
+      target === null ||
+      (typeof target !== "object" && typeof target !== "function")
+    ) {
+      return undefined;
+    }
+    const warn = (target as { warn?: unknown }).warn;
+    if (typeof warn !== "function") return undefined;
+    return (line: string): void => {
+      (warn as (value: string) => void).call(target, line);
+    };
+  };
+  if (typeof logger === "function") {
+    try {
+      const scoped = (logger as (name: string) => unknown).call(ctx, scope);
+      const fromScoped = boundWarn(scoped);
+      if (fromScoped !== undefined) return fromScoped;
+    } catch {
+      // 取具名 logger 抛错 → 退回函数对象 / 对象的 .warn
     }
   }
-  return (message: string) => process.stderr.write(`[${scope}] ${message}\n`);
+  return boundWarn(logger);
+}
+
+/** 告警出口: 优先宿主 logger（`logger(scope).warn` 或 `logger.warn`）, 否则写 stderr。 */
+export function pickWarn(ctx: unknown, scope = "c-run"): WarnSink {
+  const fallback = (message: string): void => {
+    process.stderr.write(`[${scope}] ${message}\n`);
+  };
+  if (ctx === null || typeof ctx !== "object") return fallback;
+  let logger: unknown;
+  try {
+    logger = (ctx as Record<string, unknown>)["logger"];
+  } catch {
+    return fallback;
+  }
+  const hostWarn = resolveLoggerWarn(logger, ctx, scope);
+  if (hostWarn === undefined) return fallback;
+  return (message: string) => {
+    try {
+      hostWarn(message);
+    } catch {
+      fallback(message);
+    }
+  };
 }
 
 /** 告警去重: 同一键只放行第一次。 */

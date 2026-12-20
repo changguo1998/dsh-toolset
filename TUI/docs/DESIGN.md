@@ -62,7 +62,7 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 
 ## 5. 会话恢复与本地能力
 
-- 启动恢复：`--resume <id>` / `-c` 经 `agents.resume({ resumeSessionId })`；恢复后由 `runtime/session-replay.ts` 逐条重放历史（读口链：live `Session.readEvents()` → `readSurface` → `readSession`），`thinking` 不还原、纯空白丢弃、`withTurnBoundaries` 补回合边界（live 事件为空或读取失败时回落持久化读取）。
+- 启动恢复：`--resume <id>` / `-c` 经 `agents.resume({ resumeSessionId })`；恢复后由 `runtime/session-replay.ts` 逐条重放历史（读口链：live `Session.readEvents()` → `readSurface` → `readSession`），`thinking` 不还原、纯空白丢弃、`withTurnBoundaries` 补回合边界（live 事件为空或读取失败时回落持久化读取）。`-c` 与 `/session` 历史列表排除 `origin: "side"` 会话（`rewind` 保留；`--resume` 显式指定不受限）。
 - 恢复回填链（`controller/restore.ts`）：模型按「日志 `model/selection` → 快照 model → 最近 `request/header` → 宿主实时默认」；模式按「日志末条 → 快照 → 宿主 `permissionPresets` 默认」（plan 为布尔，缺省 off）；策略按「日志 → 快照 → 宿主默认」。快照由 `runtime/session-state.ts` 在状态变化时写 `model` / `modes` / `policy`。
 - 启动模型参数：`--provider` / `--model` / `--effort` 经 `runtime/lifecycle.ts` 的 `parseStartupArgs` 解析（两种写法、空值忽略、未知参数忽略）；`runtime/startup-model.ts` 的 `planStartupRoute` 并入初始路由（命令行 > 宿主 `agentDefaultModel`，`--model` 拆 provider / model / effort 三段），`main.ts` 在会话句柄就绪后同步 `planStartupSelection` + `Agent.model.select`（首请求即生效；恢复会话缺字段按记录选择补齐），`app.start()` 后由 `App.applyStartupModel`（`controller/command-actions.ts`）按模型目录校验、effort 未命中回退最低等级并回显状态行与 notice；组合不存在只告警并保留命令行路由。
 - 显示开关（主题、状态列显隐、下半区、符号统一）落 `<会话目录>/tui-state.json`，400ms 合并写，切换会话与 `dispose` 前 flush。
@@ -72,7 +72,7 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 
 ## 6. 装配与降级
 
-- 入口 `inject = ["agents", "cmdlineArgs", "sessionTitle", "llm"]`；`agents.create` 与 `agents.resume` 前用 `withAgentFactory` 有界等宿主 `dsh-agent-loop` 注册工厂（仅对 `no agent factory` 重试 50ms × 至 3000ms）；`-c` 取最近会话先等 `sessionQuery` / `cPath` 并发装载（3 秒），再按同目录 + 持久化 + 非活跃 + 编辑时间取最新。
+- 入口 `inject = ["agents", "cmdlineArgs", "sessionTitle", "llm"]`；`agents.create` 与 `agents.resume` 前用 `withAgentFactory` 有界等宿主 `dsh-agent-loop` 注册工厂（仅对 `no agent factory` 重试 50ms × 至 3000ms）；`-c` 取最近会话先等 `sessionQuery` / `cPath` 并发装载（3 秒），再按同目录 + 持久化 + 非活跃 + 非 `origin: "side"` + 编辑时间取最新（`cPath` 回落条目带 `dir` 时由 `isSideSessionDir` best-effort 读会话日志首行判 side，读不出保守保留）。
 - 配置来源：**profile patch > 包内 `tui.config.json` > 内置默认**；`main.ts` 归一 `messageGutter` / 顶层 `theme` / 审批超时（`approval.timeoutMs` > `approvalTimeoutMs` > 60s）/ `frameIntervalMs`（缺省 100）/ `notify` / `session.autoCleanEmpty`（缺省 true），并向 App 注入 `cwd`、`initialHandle`、`jobs` 订阅、`settings` / `configEditor` / `symbolNormalizer` 等服务惰读。`internal/update` 钩子按 rc.4 两参 waterfall 一律否决重建（不调 `next`），可热应用键（`theme`）就地生效，其余键提示需重启。
 - bundle 声明（`TUI/cordis.patch.yml`）：插入本包条目与宿主 `tool-ask-user`（`@deepseek-ai/dsh-tool-ask-user`，提供模型侧 `ask_user_question`；宿主 `user-questions` 服务由 `dsh-base` 挂载，面板与应答链见第 2 节与 README「面板」）；停用 `dsh-base` 的 `session-title-llm`，由本包 `tui-title-cutoff` 独占会话标题 provider。
 - 装配失败直写 stderr：宿主 boot 期会把 `ctx.logger` 的 warn 收进 `startupLogs`，成功启动时不输出，只写 logger 等于故障不可见。

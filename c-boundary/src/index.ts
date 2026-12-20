@@ -88,27 +88,63 @@ class CBoundaryService implements CBoundary {
   }
 }
 
-/** 写一行告警（宿主 `ctx.logger.warn` 优先, 缺省写 stderr）。 */
-function makeWarn(ctx: Record<string, unknown>): (message: string) => void {
-  const logger = ctx["logger"];
-  const loggerWarn =
-    typeof logger === "object" && logger !== null
-      ? (logger as { warn?: unknown }).warn
-      : undefined;
-  if (typeof loggerWarn === "function") {
-    return (message: string) => {
-      try {
-        (loggerWarn as (line: string) => void).call(
-          logger,
-          `[c-boundary] ${message}`,
-        );
-      } catch {
-        process.stderr.write(`[c-boundary] warn: ${message}\n`);
-      }
+/** 告警前缀（同时作为宿主 logger 的 scope）。 */
+const WARN_SCOPE = "c-boundary";
+
+/**
+ * 解析宿主 logger 告警出口: 先 `logger(scope).warn`（真宿主 Cordis `LoggerService` 形态）,
+ * 取不到或抛错再试 `logger.warn`（对象或函数对象）; 都没有返回 `undefined`, 由调用方回落 stderr。
+ */
+function resolveLoggerWarn(
+  logger: unknown,
+  ctx: unknown,
+  scope: string,
+): ((line: string) => void) | undefined {
+  /** 取对象 / 函数对象的 `.warn` 并绑定其接收者。 */
+  const boundWarn = (target: unknown): ((line: string) => void) | undefined => {
+    if (
+      target === null ||
+      (typeof target !== "object" && typeof target !== "function")
+    ) {
+      return undefined;
+    }
+    const warn = (target as { warn?: unknown }).warn;
+    if (typeof warn !== "function") return undefined;
+    return (line: string): void => {
+      (warn as (value: string) => void).call(target, line);
     };
+  };
+  if (typeof logger === "function") {
+    try {
+      const scoped = (logger as (name: string) => unknown).call(ctx, scope);
+      const fromScoped = boundWarn(scoped);
+      if (fromScoped !== undefined) return fromScoped;
+    } catch {
+      // 取具名 logger 抛错 → 退回函数对象 / 对象的 .warn
+    }
   }
-  return (message: string) => {
-    process.stderr.write(`[c-boundary] warn: ${message}\n`);
+  return boundWarn(logger);
+}
+
+/** 写一行告警（宿主 logger 优先, 缺省写 stderr）。 */
+function makeWarn(ctx: Record<string, unknown>): (message: string) => void {
+  const fallback = (message: string): void => {
+    process.stderr.write(`[${WARN_SCOPE}] warn: ${message}\n`);
+  };
+  let logger: unknown;
+  try {
+    logger = ctx["logger"];
+  } catch {
+    return fallback;
+  }
+  const hostWarn = resolveLoggerWarn(logger, ctx, WARN_SCOPE);
+  if (hostWarn === undefined) return fallback;
+  return (message: string): void => {
+    try {
+      hostWarn(`[${WARN_SCOPE}] ${message}`);
+    } catch {
+      fallback(message);
+    }
   };
 }
 

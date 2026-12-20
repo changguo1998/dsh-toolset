@@ -128,7 +128,7 @@
 | 编号 | 起点      | 迁移                                                                                               | 终态                                                                                                              |
 | ---- | --------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | 1    | `idle`    | 收到根会话 `turn/end`，`inFlight` 未置位                                                           | `running`                                                                                                         |
-| 2    | `idle`    | 收到 `turn/end` 但 `inFlight` 已置位，或当前会话没有树，或是子代理会话                             | `idle`（跳过并记一行原因，不告警）                                                                                |
+| 2    | `idle`    | 收到 `turn/end` 但 `inFlight` 已置位，或当前会话没有树，或是子代理 / side 会话                     | `idle`（跳过并记一行原因，不告警）                                                                                |
 | 3    | `running` | 刷新清单 → 执行后端成功 → 验收通过（`passed` / `skipped`）                                         | 写阶段记录 → 变更日志 → 节点 `done` → 当前节点前移 → 刷新清单（整树完成时附完成提示并 `cPush.pause()`）→ `idle`   |
 | 4    | `running` | 验收不通过且 `retries + 1 < maxRetries`                                                            | 打回：`retries + 1`、阶段记录 `failed`、变更日志 `accept`、经 c-guide 投递失败原因、清单保持原样重做 → `idle`     |
 | 5    | `running` | 验收不通过且达上限                                                                                 | 阶段记录 `failed` → 变更日志 → 节点 `failed` → 刷新清单（附停住提示）→ `cPush.pause()` → `idle`                   |
@@ -197,7 +197,7 @@
 1. `goal` / `loop` 只读且与 `status` 一致：两个命令的文本回执与 `cFlow.status` 的同一字段逐字一致（`goal` 取当前节点目标，`loop` 取循环状态、重试计数与暂停状态），且调用前后存续键无变化。
 1. 全链路与整包（批次表第 4 行）：`integration.test.ts` 走通「建树 → 推进 → 验收 → 回滚」；`pnpm -C c-flow run check` / `build` / `test` 三条退出码 0 且用例输出 `fail 0`；`pnpm run check:docs` 0 错误 0 警告。
 1. 阶段门禁：只读阶段下 `write` / `edit` / `apply_patch` / `patch` / `hash_edit` / `ast_replace`（`write: true`）/ `md_logic`（`action: "replace"`）与 `bash` / `c_run` 全部回 `{ verdict: "deny", reason }`，原因含当前阶段与下一步；非只读阶段与无阶段归属的节点一律弃权；与 c-tool / c-constrain / c-run 同时命中时取先注册者原因（c-flow 是末位）。
-1. 缺面与失败的两种结果分开：假面缺失时节点 `blocked` 且回明确错误、不推进；运行失败（执行后端非 0 或抛错）时节点 `failed` 并 `cPush.pause` 一次，两者阶段记录的结果字段不同。
+1. 缺面与失败的两种结果分开：假面缺失时节点 `blocked` 且回明确错误、不推进；运行失败（执行后端非 0、抛错或宿主 `stopReason` 非 `completed`）时节点 `failed` 并 `cPush.pause` 一次，两者阶段记录的结果字段不同。
 1. 语义验收证据命令：带 `acceptCommand` 的 `semantic` 节点先跑证据命令，退出码 0 才起子代理且提示词含命令 / 退出码 / 输出摘要；非 0 直接打回且不起子代理；缺 `cRun` 回 `blocked`；阶段记录保留命令、退出码与输出摘要。
 1. 回合末门闸与零收尾回合（2026-12-18）：装配后 `cPush.registerTurnEndGate` 登记一项门闸且空闲时立即结算；慢后端推进在跑时门闸等它结算（`whenSettled`）后才放行；非终态先登记下一步提示再结算；整树完成 / 执行后端 failed / blocked 时先 `pause` 并结算，停住 / 完成提示写保持位、一次性提示为空，c-push 复查模式后不再注入；执行后端 blocked 也 `pause`。
 
@@ -254,6 +254,7 @@
 ### 7.8 缺面与运行失败分开
 
 - 结论：可选面缺失时节点标 `blocked` 并回明确错误、不推进；运行失败时记 `failed` 并停住（调 `cPush.pause()`）。
+- 增补（2026-12-20）：workflow / subagent 的宿主结果带 `stopReason` 且非 `completed` 统一按运行失败处理，不进入验收；workflow 成功摘要取 `WorkflowResult.value`，见第 11 节。
 - 理由与得失：5.15 已排除「缺面按通过」（会把未执行记成通过）；一律 fail-closed 又把「没装面」与「跑失败」混成一个结果，排查困难。分两类后各自有状态值，阶段记录的结果字段也不同。得失是节点多一个状态值，命令面与 `status` 的展示分支要覆盖它。
 - 实现位置：`c-flow/src/executor.ts` 与 `c-flow/src/accept.ts` 的出口分流，`c-flow/src/engine.ts` 的两条终态（状态机第 6、7 行）。
 
@@ -398,3 +399,9 @@
 4. **阶段记录与日志归档**：配置增 `stagesKeep` / `logsKeep`（缺省 0 = 不清理）；正数时每次提交后把最早超额条目搬 P 级分类 `c-flow-archive`（键带 `stage-` / `log-` 前缀）再删 S 级，任一步失败按「本次不清理」处理、不阻塞推进。
 5. **配置键共七项**：`maxRetries`、`commandTimeoutMs`、`pushMessage`、`subagentProvider`、`readonlyShellAllow`、`stagesKeep`、`logsKeep`；第 7.14 节「三个键」与第 5 节第 1、2 条「不做配置键 / 不设上限」保留作历史（口径以 `c-flow/README.md` 为准）。
 6. 相关实现：`src/config.ts`、`src/ids.ts`、`src/store.ts`、`src/gate.ts`、`src/commands.ts`；用例新增 `gate-readonly-shell.test.ts`（5 例）与 `archive.test.ts`（3 例），全包由 182 → 192 例（2026-12-17 证据命令后至 212，2026-12-18 门闸后至 219）。
+
+## 11. 后续变更追记（2026-12-20）
+
+1. **执行后端非正常结束归类**：`hosts.ts` 的 `awaitActivation` 增带 workflow 的 `error` / `value`（仅结果对象自有 `value` 字段时带出，保留 `null`）；`executor.ts` 的 `runSubagent` / `runWorkflow` 在 `stopReason` 存在且非 `completed` 时回 `failed`，失败摘要带 `stopReason` 与宿主 `error` / `diagnostic`（缺失回落回执文本）；workflow 成功摘要优先取 `WorkflowResult.value`（字符串原样、其他 JSON 序列化、`null` 记「（无返回值）」），无该字段回落回执文本。`engine.ts` 既有失败出口（阶段记录、日志、节点 `failed`、`cPush.pause()`、不进入验收）复用不变；语义验收 `accept.ts` 判词逻辑不变。第 7.7、7.8 节为 2026-12-06 定稿记录，本条为 2026-12-20 增补。
+2. **side 会话跳过**：`hosts.ts` 增 `isSideSession`（仅 `origin === "side"`，`rewind` 不算）；`engine.ts` 的回合末在子代理判定后、根会话锁定前跳过 side（不锁定根会话）。
+3. 用例：`executor.test.ts` 新增 8 例、`engine.test.ts` 新增 3 例（新增 11 例，全包 219 → 230 例）；同步 `README.md`、`DESIGN.md`、`TASKS.md`；追踪文档 `docs/archived/2026-12-20-cflow-logger-side-fixes.md`。

@@ -4,7 +4,7 @@
  * 职责: 按 rc.4 根注册表口径模拟宿主工具面 —— 全局层登记、`getAll(scope)` 可见视图、
  *   `AgentToolRegistry` 式的条件工具（默认不提供, 可显式 offer 给代理）、agent 作用域影子与
  *   `restrict({ deny })`、PTC 根模拟、根未就绪（TOOL_REGISTRY_UNAVAILABLE）模拟; 以及假代理
- *   注册表、假 cBoundary、假 cMemory、假事件订阅, 并记录 `logger.warn` 行。
+ *   注册表、假 cBoundary、假 cMemory、假事件订阅, 并记录告警行（对象或可调用 logger）。
  * 边界: 只服务本包用例; 不模拟会话日志与真实执行管线; 故障开关只用于造失败与残留。
  * 口径: agent 可见 = 全局非条件工具 + 已 offer 的条件工具 + 本作用域影子 - 本作用域 deny
  *   （`leakDeny` 打开时 deny 不生效, 用来造残留）; 静态移出只影响继承面, 本作用域影子豁免。
@@ -393,14 +393,34 @@ export class FakeMemory {
   }
 }
 
+/** 假 logger 形态: 旧对象替身、真宿主可调用 logger 与兜底触发开关。 */
+export type FakeLoggerMode =
+  | "object"
+  | "callable"
+  | "callable-factory-throws"
+  | "callable-empty-scoped"
+  | "throwing"
+  | "none";
+
+/** 可调用 logger（真宿主 Cordis `LoggerService` 形态: 函数对象带 `.warn`）。 */
+export interface FakeCallableLogger {
+  (scope: string): { warn?: (line: string) => void } | undefined;
+  warn?: (line: string) => void;
+}
+
+/** 宿主 logger 结构面（对象形态或可调用函数对象）。 */
+export type FakeLogger = { warn?: (line: string) => void } | FakeCallableLogger;
+
 /** 假宿主 ctx。 */
 export class FakeCtx {
   /** 事件 → 监听器。 */
   readonly handlers = new Map<string, FakeHandlerEntry[]>();
   /** 服务面表（`provide` 写入, `get` 读取）。 */
   readonly services = new Map<string, unknown>();
-  /** 告警出口收到的行（`logger.warn`）。 */
+  /** 告警出口收到的行（`logger.warn` 或 `logger(scope).warn`）。 */
   readonly logs: string[] = [];
+  /** 可调用 logger 工厂收到的 scope（验证按包名取具名 logger）。 */
+  readonly loggerScopes: string[] = [];
   /** 假宿主工具面。 */
   readonly host: FakeHost;
   /** 假 cBoundary（`withBoundary: false` 时不挂）。 */
@@ -409,13 +429,8 @@ export class FakeCtx {
   readonly memory: FakeMemory | undefined;
   /** 订阅这些事件时抛错（造缺面用）。 */
   readonly failOn = new Set<string>();
-
-  /** 告警出口（宿主 `ctx.logger.warn` 形态）。 */
-  readonly logger = {
-    warn: (line: string): void => {
-      this.logs.push(line);
-    },
-  };
+  /** 告警出口（缺省对象形态；`loggerMode` 可换真宿主可调用形态或兜底开关）。 */
+  readonly logger: FakeLogger | undefined;
 
   constructor(
     options: {
@@ -424,6 +439,7 @@ export class FakeCtx {
       withMemory?: boolean;
       withOn?: boolean;
       withTools?: boolean;
+      loggerMode?: FakeLoggerMode;
     } = {},
   ) {
     this.host = new FakeHost({
@@ -442,6 +458,7 @@ export class FakeCtx {
       this.memory = new FakeMemory();
       this.services.set("cMemory", this.memory);
     }
+    this.logger = makeLogger(this, options.loggerMode ?? "object");
     if (options.withOn === false)
       Object.defineProperty(this, "on", { value: undefined });
   }
@@ -485,4 +502,46 @@ export class FakeCtx {
   async emitSessionEvent(session: unknown, event: unknown): Promise<void> {
     await this.emit("session/event", session, event);
   }
+}
+
+/** 按形态造宿主 logger（`callable` 系模拟真宿主 `ctx.logger(scope)` 与函数对象 `.warn`）。 */
+function makeLogger(
+  ctx: FakeCtx,
+  mode: FakeLoggerMode,
+): FakeLogger | undefined {
+  if (mode === "none") return undefined;
+  const log = (line: string): void => {
+    ctx.logs.push(line);
+  };
+  if (mode === "throwing") {
+    return {
+      warn: (): void => {
+        throw new Error("fake: logger.warn 抛错（用例造）");
+      },
+    };
+  }
+  if (mode === "callable") {
+    const callable: FakeCallableLogger = (scope) => {
+      ctx.loggerScopes.push(scope);
+      return { warn: log };
+    };
+    callable.warn = log;
+    return callable;
+  }
+  if (mode === "callable-factory-throws") {
+    const callable: FakeCallableLogger = () => {
+      throw new Error("fake: logger(scope) 抛错（用例造）");
+    };
+    callable.warn = log;
+    return callable;
+  }
+  if (mode === "callable-empty-scoped") {
+    const callable: FakeCallableLogger = (scope) => {
+      ctx.loggerScopes.push(scope);
+      return {};
+    };
+    callable.warn = log;
+    return callable;
+  }
+  return { warn: log };
 }

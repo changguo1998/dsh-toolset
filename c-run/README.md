@@ -15,7 +15,7 @@ DSH（DeepSeek Harness）进程内插件: 脚本执行 —— 命令与脚本的
 3. c-boundary 判别 `c-run:interpreter`（时机工具执行前, 用途判别）: 只判宿主 `bash` 工具, 命令位第一个词是 python / node 家族解释器时回 `deny`, 否则弃权; 从不回 `review`。
 4. 溢出输出经 c-path 取会话目录, 本次执行目录在 `<会话目录>/c-run/tmp/run-*`（0700, 内含 0600 的 `stdout.log` / `stderr.log`）; 会话目录不可写或会话 id 未知时降级系统临时目录 `$TMPDIR/dsh-c-run/run-*`。
 
-判据口径: 语法错抛 `c-run: 语法检查未通过(<语言>)` 且不执行; 语法检查两种手段都不可用时放过并告警一次（stderr 一行）, 照常执行; 超时回 `code: 124` 并置 `timedOut: true`, stderr 附一行说明; 被信号杀死回 `128 + 信号号`。
+判据口径: 语法错抛 `c-run: 语法检查未通过(<语言>)` 且不执行; 语法检查两种手段都不可用时放过并告警一次（经宿主 logger, 缺面回落 stderr）, 照常执行; 超时回 `code: 124` 并置 `timedOut: true`, stderr 附一行说明; 被信号杀死回 `128 + 信号号`。
 
 ## 配置
 
@@ -57,7 +57,7 @@ DSH（DeepSeek Harness）进程内插件: 脚本执行 —— 命令与脚本的
 
 ## 语法检查
 
-先走 c-parse 的 `structure({ text, language, kind: "symbols" })`: 回 `parse-error` 即判语法错; 语法包缺失等原因退化到语言原生检查: `bash -n`（stdin）、python `ast.parse`（stdin）、`node --check`（临时文件, 用完即删）。两种手段都不可用时放过、告警一次并照常执行。
+先走 c-parse 的 `structure({ text, language, kind: "symbols" })`: 回 `parse-error` 即判语法错; 语法包缺失等原因退化到语言原生检查: `bash -n`（stdin）、python `ast.parse`（stdin）、`node --check`（临时文件, 用完即删）。两种手段都不可用时放过、经宿主 logger 告警一次（缺面回落 stderr）并照常执行。
 
 ## 边界
 

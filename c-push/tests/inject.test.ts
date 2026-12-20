@@ -5,7 +5,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { FakeAgent, FakeAgents, makeApp, settle } from "./fake-host.ts";
+import {
+  FakeAgent,
+  FakeAgents,
+  makeApp,
+  settle,
+  sideSession,
+  subagentSession,
+} from "./fake-host.ts";
+import { findRootSession } from "../src/inject.ts";
+import { createWarner } from "../src/log.ts";
 
 test("注入载荷是结构型用户消息：唯一 id、user 角色、text 块、source.kind 为 c-push", async () => {
   const app = makeApp();
@@ -141,4 +150,73 @@ test("followup 返回被拒绝的 Promise：告警一次", async () => {
     line.includes("Promise 被拒绝"),
   );
   assert.equal(lines.length, 1);
+});
+
+test("findRootSession：跳过 side 与子代理候选，选下一个非 side 会话", () => {
+  const app = makeApp({ agents: false, agentOnSession: false });
+  const sideAgent = new FakeAgent("s-side");
+  const childAgent = new FakeAgent("s-child");
+  const rewindAgent = new FakeAgent("s-rewind");
+  app.host.install("agents", {
+    list: () => [
+      { agent: sideAgent, session: sideSession("s-side") },
+      { agent: childAgent, session: subagentSession("s-child") },
+      {
+        agent: rewindAgent,
+        session: {
+          id: "s-rewind",
+          header: { id: "s-rewind", origin: "rewind" },
+        },
+      },
+    ],
+  });
+  const hint = findRootSession({
+    ctx: app.host,
+    warner: createWarner(() => undefined),
+  });
+  assert.equal(
+    hint?.sessionId,
+    "s-rewind",
+    "side / 子代理跳过，rewind 保留为普通会话",
+  );
+});
+
+test("findRootSession：候选全为 side / 子代理时回 undefined", () => {
+  const app = makeApp({ agents: false, agentOnSession: false });
+  const sideAgent = new FakeAgent("s-side");
+  const childAgent = new FakeAgent("s-child");
+  app.host.install("agents", {
+    list: () => [
+      { agent: sideAgent, session: sideSession("s-side") },
+      { agent: childAgent, session: subagentSession("s-child") },
+    ],
+  });
+  assert.equal(
+    findRootSession({
+      ctx: app.host,
+      warner: createWarner(() => undefined),
+    }),
+    undefined,
+  );
+});
+
+test("定时触发补认根会话：跳过排在前面的 side agent，只向非 side agent 注入", async () => {
+  const app = makeApp({ agents: false, agentOnSession: false });
+  const sideAgent = new FakeAgent("s-side");
+  const rootAgent = new FakeAgent("s-root");
+  app.host.install("agents", {
+    list: () => [
+      { agent: sideAgent, session: sideSession("s-side") },
+      { agent: rootAgent, session: { id: "s-root" } },
+    ],
+  });
+  app.service.register(() => ({ inject: true, text: "补认根会话后注入" }));
+  app.service.advance();
+  app.service.schedule({ intervalMs: 1000 });
+  const clock = app.clock;
+  assert.ok(clock !== undefined);
+  clock.advance(1000);
+  await settle();
+  assert.deepEqual(sideAgent.texts, []);
+  assert.deepEqual(rootAgent.texts, ["补认根会话后注入"]);
 });

@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 
 import type { Warner } from "./log.ts";
 import { readService } from "./ctx.ts";
-import { isSubagentSession } from "./session.ts";
+import { isSideSession, isSubagentSession } from "./session.ts";
 
 /** 注入消息的 `source.kind`：写进消息里标来源，便于宿主日志与界面区分。 */
 export const PUSH_SOURCE_KIND = "c-push";
@@ -158,7 +158,7 @@ export function resolveAgent(
 }
 
 /**
- * 从 `agents.list()` 里认一个根会话（会话头不是子代理的那个）。
+ * 从 `agents.list()` 里认一个根会话（会话头既不是子代理也不是 side 的那个）。
  *
  * 用途: cCascade 缺面时回合事件进不来, 根会话 id 无从获得; 定时触发先用这条路径补认一次,
  * 让「只有定时」的降级路径也能注入（`c-push/PLAN.md` 第 5 节第 1 条）。
@@ -176,7 +176,7 @@ export function findRootSession(
       const agent = entryAgent(entry);
       if (agent === undefined) continue;
       const session = sessionOf(entry) ?? sessionOf(agent);
-      if (isSubagentSession(session)) continue;
+      if (isSubagentSession(session) || isSideSession(session)) continue;
       const sessionId = idOf(session) ?? idOf(agent);
       if (sessionId === undefined) continue;
       return { sessionId, session };

@@ -5,7 +5,7 @@ import { apply } from "../src/index.ts";
 import { GATE_ID } from "../src/gate.ts";
 import { QUERY_TOOL_NAME } from "../src/tool.ts";
 import type { CTool, ToolRegistration } from "../src/index.ts";
-import { FakeCtx, FakeHost } from "./fake-ctx.ts";
+import { FakeCtx, FakeHost, type FakeLoggerMode } from "./fake-ctx.ts";
 
 /**
  * 机制用例统一给空名单：缺省名单（14 个初始工具 + 6 个条件豁免）另有专门用例覆盖，
@@ -15,12 +15,19 @@ const EMPTY_LISTS = { initialTools: [], plainWhenTools: [] } as const;
 
 /** 造一个带工具的假宿主 ctx。 */
 function makeCtx(
-  options: { withBoundary?: boolean; withTools?: boolean } = {},
+  options: {
+    withBoundary?: boolean;
+    withTools?: boolean;
+    loggerMode?: FakeLoggerMode;
+  } = {},
 ): FakeCtx {
   const ctx = new FakeCtx({
     agents: [{ id: "root" }, { id: "sub", subagent: true }],
     ...(options.withBoundary === false ? { withBoundary: false } : {}),
     ...(options.withTools === false ? { withTools: false } : {}),
+    ...(options.loggerMode === undefined
+      ? {}
+      : { loggerMode: options.loggerMode }),
   });
   ctx.host.addTool({
     name: "bash",
@@ -38,6 +45,41 @@ function makeCtx(
   ctx.host.offer("root", "web_search");
   ctx.host.offer("sub", "web_search");
   return ctx;
+}
+
+/** 捕获 `process.stderr.write` 输出（锁死告警是否写 stderr 与兜底行格式）。 */
+function captureStderr(run: () => void): string {
+  const chunks: string[] = [];
+  const original = process.stderr.write;
+  process.stderr.write = ((chunk: string | Uint8Array): boolean => {
+    chunks.push(
+      typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"),
+    );
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    run();
+  } finally {
+    process.stderr.write = original;
+  }
+  return chunks.join("");
+}
+
+/** 缺 cBoundary 时装配（整体不接管, 恰好触发一条告警）。 */
+function applyWithoutBoundary(loggerMode?: FakeLoggerMode): {
+  ctx: FakeCtx;
+  dispose: () => void;
+  stderr: string;
+} {
+  const ctx = makeCtx({
+    withBoundary: false,
+    ...(loggerMode === undefined ? {} : { loggerMode }),
+  });
+  let dispose = (): void => {};
+  const stderr = captureStderr(() => {
+    dispose = apply(ctx, EMPTY_LISTS);
+  });
+  return { ctx, dispose, stderr };
 }
 
 /** 一个非初始工具声明。 */
@@ -382,5 +424,55 @@ test("PTC 根: 按 D5 保持现状, 不接管 PTC 工具面, 只告警一次且 
     .schemasOf("root")
     .find((schema) => schema.name === "c_plain");
   assert.equal(plain?.description, "c_plain 的完整说明\n第二行细节");
+  dispose();
+});
+
+test("告警出口: 真宿主可调用 logger(scope).warn 优先, 不写 stderr", () => {
+  const { ctx, dispose, stderr } = applyWithoutBoundary("callable");
+  assert.deepEqual(ctx.loggerScopes, ["c-tool"], "scope 用包名");
+  assert.equal(ctx.logs.length, 1);
+  assert.match(ctx.logs[0] ?? "", /^\[c-tool\] cBoundary 服务面不可用/);
+  assert.equal(stderr, "", "走宿主 logger 时不写 stderr");
+  dispose();
+});
+
+test("告警出口: 可调用 logger 工厂抛错或返回无 warn 时回退函数对象 .warn", () => {
+  for (const loggerMode of [
+    "callable-factory-throws",
+    "callable-empty-scoped",
+  ] as const) {
+    const { ctx, dispose, stderr } = applyWithoutBoundary(loggerMode);
+    assert.equal(ctx.logs.length, 1, `${loggerMode}: 函数对象 .warn 收到告警`);
+    assert.match(ctx.logs[0] ?? "", /^\[c-tool\] cBoundary 服务面不可用/);
+    assert.equal(stderr, "", `${loggerMode}: 不写 stderr`);
+    dispose();
+  }
+});
+
+test("告警出口: 对象形态 logger 兼容, 不写 stderr", () => {
+  const { ctx, dispose, stderr } = applyWithoutBoundary();
+  assert.equal(ctx.logs.length, 1);
+  assert.match(ctx.logs[0] ?? "", /^\[c-tool\] cBoundary 服务面不可用/);
+  assert.equal(stderr, "", "对象形态 logger 生效时不写 stderr");
+  dispose();
+});
+
+test("告警出口: 无 logger 回落 stderr, 保留 [c-tool] 前缀与行格式", () => {
+  const { ctx, dispose, stderr } = applyWithoutBoundary("none");
+  assert.deepEqual(ctx.logs, []);
+  assert.equal(
+    stderr,
+    "[c-tool] warn: cBoundary 服务面不可用, 本包整体不接管（未揭示调用无法拦, 接管即成门禁漏洞）\n",
+  );
+  dispose();
+});
+
+test("告警出口: logger.warn 抛错时回落 stderr", () => {
+  const { ctx, dispose, stderr } = applyWithoutBoundary("throwing");
+  assert.deepEqual(ctx.logs, []);
+  assert.equal(
+    stderr,
+    "[c-tool] warn: cBoundary 服务面不可用, 本包整体不接管（未揭示调用无法拦, 接管即成门禁漏洞）\n",
+  );
   dispose();
 });

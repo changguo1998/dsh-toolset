@@ -30,6 +30,7 @@ import {
   type LiveConfigSink,
 } from "./app/config-hot-update.ts";
 import { asAgentSessionHandle } from "./app/adapter/host-agents.ts";
+import { isSideSessionDir } from "./app/adapter/session-paths.ts";
 import {
   attachEffect,
   createWarner,
@@ -108,7 +109,15 @@ interface SessionQueryFace {
 
 /** 会话记录（宿主 `SessionRecord` 的结构面：只取本包用到的字段）。 */
 interface SessionRecordFace {
-  header?: { id?: unknown; cwd?: unknown; createdAt?: unknown } | undefined;
+  /** 会话头：`origin` 为宿主 `SessionOrigin`（`-c` 排除 `side`；`rewind` 保留）。 */
+  header?:
+    | {
+        id?: unknown;
+        cwd?: unknown;
+        createdAt?: unknown;
+        origin?: unknown;
+      }
+    | undefined;
   /** 该会话当前是否活在 `ctx.sessions` 里：活着的会话不能 resume（别处正占着）。 */
   live?: unknown;
   /** 该会话是否已被持久化后端登记：未登记的会话重启后无从恢复。 */
@@ -130,6 +139,10 @@ interface CPathFace {
 /** 一个会话目录条目（`cPath.listSessions` 的回执）。 */
 interface SessionDirEntryFace {
   sessionId?: unknown;
+  /** 会话目录绝对路径（`cPath` 回执带；用于 `-c` 回落 best-effort 读首行判 side）。 */
+  dir?: unknown;
+  /** 目录 mtime（ms；`cPath` 按它倒序回执）。 */
+  mtimeMs?: unknown;
 }
 
 /** 会话句柄（`agents.create` / `agents.resume` 的返回；本文件不再自行释放，交 App 托管）。 */
@@ -638,7 +651,9 @@ async function resumeSession(
  * `-c` / `--continue`：取「当前目录下最近退出的会话」id。
  *
  * 口径照旧代 `pickRecentSession`（旧代 TUI#19，根因与修法见本仓追踪文档）：
- * 同 cwd + 已持久化 + 非活跃 + 编辑时间最新。跨项目继续没有意义，故不做全局回落。
+ * 同 cwd + 已持久化 + 非活跃 + 编辑时间最新；`origin: "side"` 的侧边对话排除
+ * （`rewind` 保留普通会话），显式 `--resume <id>` 不走本路径、不受限。
+ * 跨项目继续没有意义，故不做全局回落。
  * 两个来源都随插件树并发装载（本包 `inject` 只含 agents 等四项），故先有界等待服务就绪；
  * 都读不到 → undefined（调用方回落新建会话并告警一次）。
  */
@@ -680,9 +695,9 @@ function readableCPath(ctx: unknown): CPathFace | undefined {
 /**
  * 第一条路：宿主 `sessionQuery.listSessions()` 里挑「最近退出」的一条。
  *
- * 过滤三条：同 cwd（跨项目继续无意义）、已持久化（否则重启后无从恢复）、非活跃
- * （活着的会话被别的窗口占着，resume 会失败）；排序按编辑时间（末条事件 `time`，
- * 缺失回退 `createdAt`）从晚到早。
+ * 过滤四条：同 cwd（跨项目继续无意义）、已持久化（否则重启后无从恢复）、非活跃
+ * （活着的会话被别的窗口占着，resume 会失败）、非 side（侧边对话不续接，`rewind` 保留）；
+ * 排序按编辑时间（末条事件 `time`，缺失回退 `createdAt`）从晚到早。
  */
 async function recentSessionIdFromQuery(
   query: SessionQueryFace,
@@ -699,6 +714,7 @@ async function recentSessionIdFromQuery(
   for (const record of records) {
     const id = record?.header?.id;
     if (typeof id !== "string" || id === "") continue;
+    if (record.header?.origin === "side") continue;
     if (record.header?.cwd !== cwd) continue;
     if (record.persisted !== true) continue;
     if (record.live === true) continue;
@@ -722,7 +738,9 @@ async function recentSessionIdFromQuery(
 /**
  * 第二条路：`cPath.listSessions({ cwd })` 读会话目录（按目录 mtime 倒序）。
  *
- * 目录面判不出「活跃 / 已持久化」，故只取第一条；`cPath` 读不出内容时回 `undefined`。
+ * 目录面判不出「活跃 / 已持久化」，故按 mtime 顺序取第一条非 side 候选：条目带 `dir` 时
+ * best-effort 读会话日志首行判 `origin === "side"` 并跳过，缺 `dir` / 不可读 / 解析失败
+ * 保守保留（回退旧行为）。`cPath` 读不出内容时回 `undefined`。
  */
 async function recentSessionIdFromDir(
   paths: CPathFace,
@@ -738,6 +756,10 @@ async function recentSessionIdFromDir(
   for (const entry of entries) {
     const id = entry?.sessionId;
     if (typeof id !== "string" || id === "") continue;
+    const dir = entry.dir;
+    if (typeof dir === "string" && dir !== "" && isSideSessionDir(dir)) {
+      continue;
+    }
     return id;
   }
   return undefined;

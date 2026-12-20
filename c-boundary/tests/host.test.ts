@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { apply } from "../src/index.ts";
 import type { BoundaryContext, CBoundary, JudgeResult } from "../src/index.ts";
-import { FakeCtx } from "./fake-ctx.ts";
+import { FakeCtx, type FakeLoggerMode } from "./fake-ctx.ts";
 
 /** 假会话与假 agent（`agent.session` 结构面）。 */
 const session = { id: "s1" };
@@ -18,6 +18,41 @@ function setup(): { ctx: FakeCtx; service: CBoundary; dispose: () => void } {
   const service = ctx.get("cBoundary") as CBoundary | undefined;
   assert.ok(service, "服务面应挂到 ctx");
   return { ctx, service, dispose };
+}
+
+/** 捕获 `process.stderr.write` 输出（锁死告警是否写 stderr 与兜底行格式）。 */
+function captureStderr(run: () => void): string {
+  const chunks: string[] = [];
+  const original = process.stderr.write;
+  process.stderr.write = ((chunk: string | Uint8Array): boolean => {
+    chunks.push(
+      typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"),
+    );
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    run();
+  } finally {
+    process.stderr.write = original;
+  }
+  return chunks.join("");
+}
+
+/** 缺 `ctx.on` 的装配（四个面都不可用, 恰好触发四条告警）。 */
+function applyWithoutOn(loggerMode?: FakeLoggerMode): {
+  ctx: FakeCtx;
+  dispose: () => void;
+  stderr: string;
+} {
+  const ctx = new FakeCtx({
+    withOn: false,
+    ...(loggerMode === undefined ? {} : { loggerMode }),
+  });
+  let dispose = (): void => {};
+  const stderr = captureStderr(() => {
+    dispose = apply(ctx);
+  });
+  return { ctx, dispose, stderr };
 }
 
 /** 登记一个终端应答者（验证 `next()` 是否被交到下一应答者）。 */
@@ -664,5 +699,69 @@ test("极简 ctx 无 provide 时退回属性挂载并告警", () => {
 test("ctx 不可用时只告警并返回空卸载函数", () => {
   const dispose = apply(null);
   assert.equal(typeof dispose, "function");
+  dispose();
+});
+
+test("告警出口: 真宿主可调用 logger(scope).warn 优先, 不写 stderr", () => {
+  const { ctx, dispose, stderr } = applyWithoutOn("callable");
+  assert.deepEqual(ctx.loggerScopes, ["c-boundary"], "scope 用包名");
+  assert.equal(ctx.logs.length, 4, "四个缺面各告警一次");
+  assert.ok(
+    ctx.logs.every(
+      (line) =>
+        line.startsWith("[c-boundary] ") && line.includes("ctx.on 不可用"),
+    ),
+    ctx.logs.join(" | "),
+  );
+  assert.equal(stderr, "", "走宿主 logger 时不写 stderr");
+  dispose();
+});
+
+test("告警出口: 可调用 logger 工厂抛错或返回无 warn 时回退函数对象 .warn", () => {
+  for (const loggerMode of [
+    "callable-factory-throws",
+    "callable-empty-scoped",
+  ] as const) {
+    const { ctx, dispose, stderr } = applyWithoutOn(loggerMode);
+    assert.equal(ctx.logs.length, 4, `${loggerMode}: 函数对象 .warn 收到告警`);
+    assert.ok(ctx.logs.every((line) => line.startsWith("[c-boundary] ")));
+    assert.equal(stderr, "", `${loggerMode}: 不写 stderr`);
+    dispose();
+  }
+});
+
+test("告警出口: 对象形态 logger 兼容, 不写 stderr", () => {
+  const { ctx, dispose, stderr } = applyWithoutOn();
+  assert.equal(ctx.logs.length, 4);
+  assert.ok(ctx.logs.every((line) => line.includes("ctx.on 不可用")));
+  assert.equal(stderr, "", "对象形态 logger 生效时不写 stderr");
+  dispose();
+});
+
+test("告警出口: 无 logger 回落 stderr, 保留 [c-boundary] 前缀与行格式", () => {
+  const { ctx, dispose, stderr } = applyWithoutOn("none");
+  assert.deepEqual(ctx.logs, []);
+  const lines = stderr.trimEnd().split("\n");
+  assert.equal(lines.length, 4);
+  assert.ok(
+    lines.every(
+      (line) =>
+        line.startsWith("[c-boundary] warn: ") &&
+        line.includes("ctx.on 不可用"),
+    ),
+    stderr,
+  );
+  dispose();
+});
+
+test("告警出口: logger.warn 抛错时回落 stderr", () => {
+  const { ctx, dispose, stderr } = applyWithoutOn("throwing");
+  assert.deepEqual(ctx.logs, []);
+  const lines = stderr.trimEnd().split("\n");
+  assert.equal(lines.length, 4);
+  assert.ok(
+    lines.every((line) => line.startsWith("[c-boundary] warn: ")),
+    stderr,
+  );
   dispose();
 });

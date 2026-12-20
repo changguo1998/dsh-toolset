@@ -31,4 +31,4 @@
 1. `package.json` 依赖已收窄为仅 `@dsh-toolset/c-sync`（原 `link:../c-memory` 已删）；`c-channel/README.md` 与 `PLAN.md` 第 7 节已同步。
 2. `c_channel` 工具登记声明 `initial: false`、带 `shortDescription`（与 TASKS 任务 8 的「断言名称与 initial」一致；rc.4 起由 c-tool 按短说明 + 占位接管）。
 3. 跨进程 live 用例在 Node 26 下曾因测试脚本残留 `--experimental-transform-types` 失败，已随全仓 Node 26 测试基础设施适配处理（见 `docs/DEVELOPMENT.md`）。
-4. 2026-12-20 隔离真宿主复核（side / rewind）：`isTopLevel` 只排除 `origin: "subagent"`，`origin: "side"` / `"rewind"` 按顶层会话候选；存在多个顶层时告警 `multiple-roots` 并取创建最早者。用户 2026-12-20 已裁定按推荐方案排除 `side`（`rewind` 保持普通会话），登记 `docs/BACKLOG.md` §1，待实现；见 `HOST-UPGRADE-0.3.0-rc.4.md` §3.2 第 10 行与完成索引第 101 条。
+4. 2026-12-20 隔离真宿主复核（side / rewind）：当时 `isTopLevel` 只排除 `origin: "subagent"`，`origin: "side"` / `"rewind"` 按顶层会话候选；用户 2026-12-20 裁定按推荐方案排除 `side`（`rewind` 保持普通会话）。**已实现（2026-12-20）**：`isTopLevel` 排除 `origin: "side"`，`pickRootSession` 只从顶层候选取（全部被排除时回 `undefined`，不再回落被排除会话），`session.test.ts` / `receive.test.ts` 共补 5 例，全包 95 → 100 例；见 `HOST-UPGRADE-0.3.0-rc.4.md` §3.2 第 10 行、§5.3 第 23 行、完成索引第 102 条与追踪文档 `docs/archived/2026-12-20-cflow-logger-side-fixes.md`。

@@ -5,7 +5,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { makeApp, settle, sleep, subagentSession } from "./fake-host.ts";
+import {
+  makeApp,
+  settle,
+  sleep,
+  sideSession,
+  subagentSession,
+} from "./fake-host.ts";
 import { isTransientErrorCode } from "../src/turn.ts";
 import type { PushTrigger } from "../src/types.ts";
 
@@ -92,6 +98,59 @@ test("子代理会话的回合结束不推进", async () => {
   await settle();
   assert.equal(calls, 0);
   assert.deepEqual(app.agent.texts, []);
+});
+
+test("side 会话不触发推进、不锁定根会话，也不置活跃标志", async () => {
+  const app = makeApp();
+  const calls: Array<[PushTrigger, string]> = [];
+  app.service.register((trigger, sessionId) => {
+    calls.push([trigger, sessionId]);
+    return { inject: false };
+  });
+  app.service.advance();
+  app.turnStart(sideSession());
+  app.turnEnd(sideSession());
+  await settle();
+  assert.deepEqual(calls, [], "side 会话回合事件不触发判定");
+  // side 的 turn/start 没置活跃：定时触发仍照常执行
+  app.service.schedule({ intervalMs: 1000 });
+  const clock = app.clock;
+  assert.ok(clock !== undefined);
+  clock.advance(1000);
+  await settle();
+  assert.deepEqual(calls, [["timer", "s-root"]]);
+  // side 没锁根会话：根会话回合末照常触发，不报 other-root
+  app.turnEnd();
+  await settle();
+  assert.deepEqual(calls, [
+    ["timer", "s-root"],
+    ["turn-end", "s-root"],
+  ]);
+  assert.equal(
+    app.host.warnings.filter((line) =>
+      line.includes("推进状态只服务一个根会话"),
+    ).length,
+    0,
+  );
+});
+
+test("origin: rewind 仍按普通根会话推进", async () => {
+  const app = makeApp();
+  const seen: string[] = [];
+  app.service.register((_trigger, sessionId) => {
+    seen.push(sessionId);
+    return { inject: true, text: "rewind 推进" };
+  });
+  app.service.advance();
+  const rewind = {
+    id: "s-rewind",
+    header: { id: "s-rewind", origin: "rewind" },
+    agent: app.agent,
+  };
+  app.turnEnd(rewind);
+  await settle();
+  assert.deepEqual(seen, ["s-rewind"]);
+  assert.deepEqual(app.agent.texts, ["rewind 推进"]);
 });
 
 test("活跃标志：回合开始时置位，回合结束时清位", async () => {

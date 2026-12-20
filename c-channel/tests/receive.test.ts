@@ -12,7 +12,14 @@ import test from "node:test";
 import { resolveConfig } from "../src/config.ts";
 import { formatSeq, type ChannelMessageRecord } from "../src/message.ts";
 import { CChannelService } from "../src/service.ts";
-import { FakeCSync, FakeSessions, topSession } from "./helpers/fakes.ts";
+import {
+  FakeCSync,
+  FakeSessions,
+  childSession,
+  rewindSession,
+  sideSession,
+  topSession,
+} from "./helpers/fakes.ts";
 
 /** 造服务面。 */
 function makeService(sync: FakeCSync, sessions = new FakeSessions()) {
@@ -186,4 +193,39 @@ test("根会话取顶层会话（子代理会话不参与）", async () => {
   await service.receive();
   assert.equal(service.rootSessionId, "s-root");
   assert.ok(sync.signalOf("test/inbox/s-root") !== undefined);
+});
+
+test("根会话排除 side 会话，保留 rewind（配置未钉住时按顶层候选）", async () => {
+  const sync = new FakeCSync();
+  const sessions = new FakeSessions({
+    "s-side": sideSession("s-side", 1),
+    "s-rewind": rewindSession("s-rewind", 3),
+  });
+  const service = new CChannelService({
+    config: resolveConfig({ keyPrefix: "test/inbox/" }),
+    warn: () => undefined,
+    warnOnce: () => undefined,
+    getSync: () => sync,
+    getSessions: () => sessions,
+  });
+  await service.receive();
+  assert.equal(service.rootSessionId, "s-rewind");
+  assert.ok(sync.signalOf("test/inbox/s-rewind") !== undefined);
+});
+
+test("根会话候选全为 side / 子代理: receive 抛明示例外（不回落到被排除会话）", async () => {
+  const sync = new FakeCSync();
+  const sessions = new FakeSessions({
+    "s-side": sideSession("s-side", 1),
+    "s-child": childSession("s-child", 2),
+  });
+  const service = new CChannelService({
+    config: resolveConfig({ keyPrefix: "test/inbox/" }),
+    warn: () => undefined,
+    warnOnce: () => undefined,
+    getSync: () => sync,
+    getSessions: () => sessions,
+  });
+  assert.equal(service.rootSessionId, undefined);
+  await assert.rejects(service.receive(), /取不到本会话的根会话/u);
 });

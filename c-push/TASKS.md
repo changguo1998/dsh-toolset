@@ -50,3 +50,7 @@
 
 1. 回合末门闸与零收尾回合（PLAN 第 7.10 节、第 8 节第 13 条）：新增 `src/gate.ts` 与服务面 `registerTurnEndGate`，`turn/end` 周期延后一拍微任务，`cycle.ts` 在模式闸 / 重入闸后等待门闸并复查模式；新增 `tests/gate.test.ts` 6 例，全包 92 例。
 2. rc.4 `INVALID_TOOL_ARGUMENTS` 复核结论见 `PLAN.md` 第 8 节第 14 条（不加入 `TRANSIENT_ERROR_CODES`）。
+
+## 后续变更追记（2026-12-20）
+
+1. side 会话排除（PLAN 第 8 节第 15 条）：`session.ts` 的 `resolveRootSession` 与 `inject.ts` 的 `findRootSession` 跳过 `origin: "side"` 会话（`rewind` 按普通会话），不锁定根会话、不推进也不置活跃；抽 `sideSession` / `rewindSession` 假面并补 5 例（`turn.test.ts`、`inject.test.ts`），全包 92 → 97 例；`pnpm -C c-push run check` / `build` / `test` 全过；追踪文档 `docs/archived/2026-12-20-cflow-logger-side-fixes.md`。

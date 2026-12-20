@@ -386,6 +386,16 @@ export function childSession(id: string, createdAt = 2): HostSessionLike {
   return { id, header: { id, createdAt, origin: "subagent" } };
 }
 
+/** 造 side 会话对象（`origin: "side"`）：侧边对话不参与根会话候选。 */
+export function sideSession(id: string, createdAt = 3): HostSessionLike {
+  return { id, header: { id, createdAt, origin: "side" } };
+}
+
+/** 造 rewind 会话对象（`origin: "rewind"`）：普通会话，仍参与根会话候选。 */
+export function rewindSession(id: string, createdAt = 4): HostSessionLike {
+  return { id, header: { id, createdAt, origin: "rewind" } };
+}
+
 /** 假宿主 ctx 的一次性事件记录。 */
 export interface FakeCtx {
   /** `ctx.get(name)` 读的服务面表（用例可随时增删, 模拟面晚于本包就位）。 */

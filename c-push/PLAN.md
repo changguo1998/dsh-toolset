@@ -30,7 +30,7 @@
 | 3    | `c-push/src/judge.ts`   | 判定回调登记表与判定链：注册序、幂等注销、逐个 `await` 保序、单次 5 秒超时、异常隔离、首个命中即止、空正文跳过并告警一次                                                          |
 | 4    | `c-push/src/gate.ts`    | 回合末门闸登记表与等待：注册序、幂等注销、逐个 `await` 保序、单个抛错告警一次后继续                                                                                               |
 | 5    | `c-push/src/cycle.ts`   | 一次推进周期：查模式、活跃标志、重入标记与回合末门闸，复查模式后跑判定链，取到正文后交注入通道；返回跳过的原因                                                                    |
-| 6    | `c-push/src/session.ts` | 会话面的结构读取：实参取会话 id、判子代理会话（`header.origin` / `header.delegationDepth`）、锁定根会话                                                                           |
+| 6    | `c-push/src/session.ts` | 会话面的结构读取：实参取会话 id、判子代理与 side 会话（`header.origin` / `header.delegationDepth`）、锁定根会话                                                                   |
 | 7    | `c-push/src/active.ts`  | 活跃标志：经 cCascade 订阅 `turn/start` 与 `turn/end`，只对根会话置位与清位                                                                                                       |
 | 8    | `c-push/src/turn.ts`    | 回合末触发：订阅 `turn/end`，按结束原因决定是否交推进周期；周期延后一拍微任务，让同事件其它订阅者先登记本轮待决工作                                                               |
 | 9    | `c-push/src/timer.ts`   | 定时触发：入参校验、经 cSync 的 `schedule` / `interval` 排期与撤销，缺面退回进程内定时器                                                                                          |
@@ -43,8 +43,8 @@
 状态机：
 
 1. 两态，初值暂停态。`paused`（暂停）→ `automatic`（自动推进）只由 `advance` 触发，`automatic` → `paused` 只由 `pause` 触发；两个方向都幂等，重复调用不改状态也不重复排期。
-2. 推进状态只有一份（根会话那份），不按会话 id 分表：`advance` / `pause` / `schedule` 都不收会话 id，`push on|off` 也作用于根会话；子代理会话的事件一律忽略。
-3. 根会话按「首个非子代理会话」锁定，其后不再更换；取不到会话 id 或锁定后出现别的根会话时告警一次并跳过该次触发。回合事件进不来时（`cCascade` 缺面）定时触发先用 `agents.list()` 里的非子代理 agent 补认一次根会话，认不到才跳过。
+2. 推进状态只有一份（根会话那份），不按会话 id 分表：`advance` / `pause` / `schedule` 都不收会话 id，`push on|off` 也作用于根会话；子代理与 `origin: "side"` 会话的事件一律忽略（`origin: "rewind"` 按普通会话）。
+3. 根会话按「首个非子代理、非 side 会话」锁定，其后不再更换；取不到会话 id 或锁定后出现别的根会话时告警一次并跳过该次触发。回合事件进不来时（`cCascade` 缺面）定时触发先用 `agents.list()` 里的非子代理、非 side agent 补认一次根会话，认不到才跳过。
 4. 状态字段：模式、活跃标志、`inFlight` 重入标记、已登记的定时参数、已排期句柄集合、根会话 id 与根会话对象、最近一次判定时刻。
 5. 存续：全部在进程内，不落盘；进程重启后回到暂停态，不恢复未完成的推进（任务树与阶段记录归 c-flow 的 S 级存储）。
 
@@ -84,7 +84,7 @@
 2. 状态机：写 `c-push/src/state.ts`，含唯一一份状态、两态迁移、活跃标志、重入标记与句柄集合；纯函数化便于用例直调。
 3. 判定链：写 `c-push/src/judge.ts`，登记序、幂等注销、逐个 `await`、5 秒超时、异常隔离、首个命中即止、空正文跳过与告警。
 4. 推进周期：写 `c-push/src/cycle.ts`，模式 / 活跃标志 / 重入三道闸，跑判定链后交注入通道。
-5. 会话面：写 `c-push/src/session.ts`，实参取会话 id、判子代理会话、锁定根会话。
+5. 会话面：写 `c-push/src/session.ts`，实参取会话 id、判子代理与 side 会话、锁定根会话。
 6. 活跃标志与回合末触发：写 `c-push/src/active.ts` 与 `c-push/src/turn.ts`，各订阅自己的事件；cCascade 缺面告警一次。
 7. 定时触发：写 `c-push/src/timer.ts`，入参校验（至少一个）、经 cSync 排期、句柄集合与撤销、缺面退回进程内定时器（`unref`）。
 8. 注入通道：写 `c-push/src/inject.ts`，agent 三级解析与 `followup` 调用，无 agent 时告警一次并跳过。
@@ -112,7 +112,7 @@
 7. `pause` 后残留句柄：`pause` 撤销全部定时句柄，定时回调入口再查模式作双保险；注销函数幂等，重复 `pause` 不抛错。
 8. 判定回调长期不返回：单次 5 秒超时兜底，超时后该登记方被跳过，`inFlight` 在 `finally` 里复位，不会永久卡住推进。
 9. 宿主契约漂移（`followup` 名称或实参、`session/event` 载荷、`turn/end` 的 reason 取值、`SessionHeader.origin`）：接入集中在 `c-push/src/inject.ts`、`c-push/src/turn.ts` 与 `c-push/src/session.ts`，漂移只改一处；开工与批次验收各对照 `docs/host/DSH-CTX-API.md` 第 4 节一次。
-10. 多会话混淆：推进状态只有一份，只认根会话；子代理会话的事件（`header.origin === "subagent"` 或 `header.delegationDepth > 0`）一律忽略，不推进也不置活跃标志。
+10. 多会话混淆：推进状态只有一份，只认根会话；子代理与 side 会话的事件（`header.origin === "subagent"` / `"side"` 或 `header.delegationDepth > 0`）一律忽略，不推进也不置活跃标志。
 
 ## 6. 验收口径
 
@@ -126,7 +126,7 @@
 6. 结束原因与续推：`completed` / `max-tokens` / 网络连接类 `error`（`TRANSPORT` / `TIMEOUT` / `STREAM_CLOSED` / `SERVER` / `RATE_LIMIT` / `EMPTY_RESPONSE` / `MALFORMED_RESPONSE`、`HTTP_408` / `429` / `5xx`）续推并调判定回调；`aborted` / `blocked` / 其余 `error` / `interrupted` / `forked` 不调判定回调、不注入，告警一次；缺 `reason` 按续推处理。随后的正常回合仍照常推进。
 7. 判定链：Promise 回调按注册序 `await` 保序；单次超时被跳过并告警一次；抛错后继续问下一个；同一会话正在判定时后到的触发直接跳过；空正文跳过并告警一次。
 8. `schedule` 入参：延时与间隔都不给即抛明示例外；只给延时只触发一次；给间隔重复触发。
-9. `push` 命令：`on` / `off` 分别等价 `advance` / `pause`，作用于根会话；子代理会话的 `turn/end` 不触发推进。
+9. `push` 命令：`on` / `off` 分别等价 `advance` / `pause`，作用于根会话；子代理与 side 会话的 `turn/end` 不触发推进。
 10. 登记与注销：`register` 返回的注销函数调用后不再调该回调，二次注销不抛错；`ctx.effect` 卸载后订阅、定时句柄、命令登记与状态全部撤销，重复卸载不抛错。
 11. 降级路径：`cCascade` / `cSync` / agent 三类缺面各有一条用例，断言只告警一次且 `apply` 不抛错；回调抛错与空正文各有一条用例，按第 5 节第 4、5 条处理。
 12. 整包：`check` / `build` / `test` 三条命令退出码 0 且用例输出 `fail 0`；文档改动后 `pnpm run check:docs` 0 错误 0 警告。
@@ -145,9 +145,9 @@
 
 ### 7.2 `advance` / `pause` / `schedule` 是否会话隔离
 
-- 结论：不隔离。c-push 只管理根会话，推进状态只有一份（根会话那份），子代理会话不推进；`advance` / `pause` / `schedule` 都不加会话 id 参数，`push on|off` 命令也作用于根会话。
+- 结论：不隔离。c-push 只管理根会话，推进状态只有一份（根会话那份），子代理与 `origin: "side"` 会话不推进（`origin: "rewind"` 按普通会话）；`advance` / `pause` / `schedule` 都不加会话 id 参数，`push on|off` 命令也作用于根会话。
 - 理由与得失：c-flow 的任务树按会话存续，但 c-push 是节点内的操作 - 检查循环，一次推进只服务一个根会话；两级或缺省加覆盖的口径会让「`push off` 到底关了谁」说不清，命令面又拿不到会话 id，最终两边都难解释。统一成一份状态后，服务面与命令面的作用范围完全一致，实现与用例也少一层。
-- 实现位置：状态只有一张 `c-push/src/state.ts` 的状态对象；根会话按首个非子代理会话锁定，判定回调实参的 `sessionId` 就是它；定时触发先到而根会话还没锁定时，先用 `agents.list()` 补认，认不到就告警一次并跳过这次触发（不给上层一个编造的会话 id）。
+- 实现位置：状态只有一张 `c-push/src/state.ts` 的状态对象；根会话按首个非子代理、非 side 会话锁定，判定回调实参的 `sessionId` 就是它；定时触发先到而根会话还没锁定时，先用 `agents.list()` 里的非子代理、非 side agent 补认，认不到就告警一次并跳过这次触发（不给上层一个编造的会话 id）。
 
 ### 7.3 判定回调返回空正文时的处理
 
@@ -212,3 +212,4 @@
 13. 2026-12-18 新增回合末门闸与零收尾回合（见第 7.10 节）：新增 `c-push/src/gate.ts`（`GateRegistry` 与 `runTurnEndGates`）与服务面 `registerTurnEndGate`，内部结构 13 → 14 文件；`c-push/src/turn.ts` 回合末周期延后一拍微任务，让同事件其它订阅者先登记本轮待决工作；`c-push/src/cycle.ts` 在模式闸与重入闸后等待门闸并复查模式；`c-push/src/inject.ts` 增 `shouldInject` 在等 `whenIdle` 后复查模式；`c-push/src/types.ts` 增 `TurnEndGate` 与 `CPush.registerTurnEndGate`；`c-push/tests/gate.test.ts` 新增 6 例、`turn.test.ts` 改「等待期间 pause 注入跳过」用例（用例 86 → 92）。口径见 7.10。
 
 14. 2026-12-18 rc.4 复核（`INVALID_TOOL_ARGUMENTS`）：rc.4 起工具参数错误改报 `INVALID_TOOL_ARGUMENTS` 并默认重试，`MALFORMED_RESPONSE` 仅指协议违规；本包 `TRANSIENT_ERROR_CODES` 保持不把 `INVALID_TOOL_ARGUMENTS` 当作网络瞬时错误加入续推（工具参数错误由宿主重试，不应触发回合末续推），无需改代码与用例；第 7.8 节与第 8 节第 12 条原列 `MALFORMED_RESPONSE` 口径按此理解。
+15. 2026-12-20 side 会话排除：`c-push/src/session.ts` 增 `isSideSession`（仅 `origin === "side"`，`rewind` 不算），`resolveRootSession` 对 side 返回 `{ kind: "skip", reason: "side" }`（不锁定根会话、不告警）；`c-push/src/inject.ts` 的 `findRootSession` 跳过子代理与 side，选下一个非 side 候选。用例 `turn.test.ts`（side 回合末不触发、不锁根会话、不置活跃，rewind 仍推进）与 `inject.test.ts`（`findRootSession` 跳过 side / 子代理、定时补认只向非 side 注入）共新增 5 例，全包 92 → 97 例；文档与 `c-push/README.md`、`c-push/PLAN.md` 同步，追踪文档 `docs/archived/2026-12-20-cflow-logger-side-fixes.md`。

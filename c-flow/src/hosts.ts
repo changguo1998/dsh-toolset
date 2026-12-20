@@ -1,8 +1,8 @@
 /**
  * c-flow 的宿主可选取用面: `ctx.subagents` 与 `ctx.workflowEngine`。
  *
- * 职责: 结构面读取两个宿主面（不 import 宿主类型）、从会话实参取 `parent` 与会话 id、判子代理会话,
- *   以及「拉起并等结束」的统一等待（含 workflow 运行体的 `result` 与 `dispose`）。
+ * 职责: 结构面读取两个宿主面（不 import 宿主类型）、从会话实参取 `parent` 与会话 id、判子代理与
+ *   side 会话, 以及「拉起并等结束」的统一等待（含 workflow 运行体的 `result` 与 `dispose`）。
  * 边界: 只读结构、只等结束, 不做预算与模型参数（`c-flow/PLAN.md` 第 7.7 节）; 缺面与取不到
  *   `parent` 由调用方按 fail-closed 标 `blocked`（第 7.8 节）。
  * 漂移面: `startActivation` 的选项字段与 `workflowEngine.start` 的 `parent` / `result` / `dispose`
@@ -130,6 +130,13 @@ export function isSubagentSession(session: unknown): boolean {
   return typeof depth === "number" && depth > 0;
 }
 
+/** 是否为 side 会话（`header.origin === "side"`; `rewind` 仍是普通会话, 不在此列）。 */
+export function isSideSession(session: unknown): boolean {
+  const header = fieldOf(session, "header");
+  if (header === null || typeof header !== "object") return false;
+  return (header as Record<string, unknown>)["origin"] === "side";
+}
+
 /** 从 `turn/end` 实参取会话 id（`session.id` → `session.sessionId` → `event.sessionId`）。 */
 export function sessionIdOf(args: readonly unknown[]): string | undefined {
   const session = args[0];
@@ -184,10 +191,14 @@ export function resolveParent(
 export interface ActivationOutcome {
   /** 回执文本（子代理或 workflow 的结论原文; 取不到时为空串）。 */
   readonly text: string;
-  /** 宿主的终止原因（`SubagentResult.stopReason`; 缺省视为正常完成）。 */
+  /** 宿主的终止原因（`SubagentResult.stopReason` / `WorkflowResult.stopReason`; 缺省视为正常完成）。 */
   readonly stopReason?: string | undefined;
   /** 宿主给的失败说明（`SubagentResult.diagnostic`; 只在非正常结束时出现）。 */
   readonly diagnostic?: string | undefined;
+  /** 宿主给的失败说明（`WorkflowResult.error`; 只在非正常结束时出现）。 */
+  readonly error?: string | undefined;
+  /** workflow 脚本的返回值（`WorkflowResult.value`; 只在结果对象自有该字段时带出, `null` 保留）。 */
+  readonly value?: unknown;
   /** 回执正文块数（`output.length`; 0 表示子代理没产出正文，用于定位空回执）。 */
   readonly outputLength?: number | undefined;
 }
@@ -197,6 +208,14 @@ function fieldOfResult(value: unknown, key: string): unknown {
   if (value === null || typeof value !== "object") return undefined;
   if (Array.isArray(value)) return undefined;
   return (value as Record<string, unknown>)[key];
+}
+
+/** 结果对象是否自有该字段（区分「字段缺省」与「字段值为 null / undefined」）。 */
+function hasOwnField(value: unknown, key: string): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  return Object.prototype.hasOwnProperty.call(value, key);
 }
 
 /** 结果对象可能是 Promise, 也可能带 `result` / `promise` / `done` 的等待位。 */
@@ -269,8 +288,10 @@ export function readResultText(value: unknown): string {
 /**
  * 等一次拉起结束并取回执文本; 抛错原样上抛（由调用方按运行失败处理）。
  *
- * 除正文外一并带出 `stopReason` / `diagnostic` / `output` 长度：正文为空时调用方要靠这几项
- * 区分「子代理没产出」「跑挂了」「provider 没回正文」三种情况（真机定位用）。
+ * 除正文外一并带出 `stopReason` / `diagnostic` / `output` 长度与 workflow 的 `error` / `value`：
+ * 正文为空时调用方要靠这几项区分「子代理没产出」「跑挂了」「provider 没回正文」三种情况;
+ * 执行后端靠 `stopReason` 归失败, 成功时用 `value` 作 workflow 摘要。`value` 只在结果对象
+ * 自有该字段时带出（`null` 保留）, 免得把「缺字段」与「无返回值」混为一谈。
  */
 export async function awaitActivation(
   activation: unknown,
@@ -278,6 +299,7 @@ export async function awaitActivation(
   const value = await awaitResultOf(activation);
   const stopReason = fieldOfResult(value, "stopReason");
   const diagnostic = fieldOfResult(value, "diagnostic");
+  const error = fieldOfResult(value, "error");
   const output = fieldOfResult(value, "output");
   return {
     text: readResultText(value),
@@ -286,6 +308,10 @@ export async function awaitActivation(
       : {}),
     ...(typeof diagnostic === "string" && diagnostic !== ""
       ? { diagnostic }
+      : {}),
+    ...(typeof error === "string" && error !== "" ? { error } : {}),
+    ...(hasOwnField(value, "value")
+      ? { value: fieldOfResult(value, "value") }
       : {}),
     ...(Array.isArray(output) ? { outputLength: output.length } : {}),
   };

@@ -3,7 +3,9 @@
  *
  * 覆盖: command 走 `cRun.exec` 且审批为 `never`、退出码判成功失败、抛错按运行失败;
  *   subagent 走 `startActivation` 并等结束; workflow 走 `start` 等 `result` 后 `dispose`;
- *   缺面与取不到 `parent` 一律 `blocked`; 回执文本的三种形态都能读出。
+ *   宿主结果非 `completed` 按运行失败（带 stopReason 与 error / diagnostic, 缺失回落回执文本）;
+ *   workflow 成功摘要取 `value`（无该字段回落回执文本）; 缺面与取不到 `parent` 一律
+ *   `blocked`; 回执文本的三种形态都能读出。
  */
 
 import assert from "node:assert/strict";
@@ -14,6 +16,7 @@ import { runBackend } from "../src/executor.ts";
 import type { ExecOutcome } from "../src/executor.ts";
 import {
   awaitActivation,
+  isSideSession,
   isSubagentSession,
   readHostFaces,
   readParent,
@@ -61,6 +64,16 @@ function workflowNode(script = "return 1;"): FlowNode {
 }
 
 const PARENT = { name: "root-agent" };
+
+/** 用给定假 workflow 跑一次 workflow 后端（新用例复用）。 */
+async function runWorkflowNode(workflow: FakeWorkflow): Promise<ExecOutcome> {
+  return await runBackend(workflowNode(), {
+    run: undefined,
+    hosts: { subagents: undefined, workflowEngine: workflow },
+    parent: PARENT,
+    config: CONFIG,
+  });
+}
 
 test("command 后端: 经 cRun.exec, 审批 never, 超时取配置", async () => {
   const run = new FakeRun();
@@ -211,9 +224,65 @@ test("subagent 后端: 拉起抛错按运行失败", async () => {
   );
 });
 
+test("subagent 后端: stopReason=completed 的宿主结果按成功取正文", async () => {
+  const subagents = new FakeSubagents();
+  subagents.resultShape = {
+    output: [{ type: "text", text: "读完了，结论：通过" }],
+    stopReason: "completed",
+  };
+  const outcome = await runBackend(subagentNode(), {
+    run: undefined,
+    hosts: { subagents, workflowEngine: undefined },
+    parent: PARENT,
+    config: CONFIG,
+  });
+  assert.deepEqual(outcome, {
+    kind: "done",
+    summary: "读完了，结论：通过",
+  });
+});
+
+test("subagent 后端: 非 completed 按运行失败, 摘要带 stopReason 与 diagnostic", async () => {
+  const subagents = new FakeSubagents();
+  subagents.resultShape = {
+    output: [{ type: "text", text: "只写了一半" }],
+    stopReason: "error",
+    diagnostic: "child failed: provider timeout",
+  };
+  const outcome = await runBackend(subagentNode(), {
+    run: undefined,
+    hosts: { subagents, workflowEngine: undefined },
+    parent: PARENT,
+    config: CONFIG,
+  });
+  assert.equal(outcome.kind, "failed");
+  const summary = outcome.kind === "failed" ? outcome.summary : "";
+  assert.match(summary, /subagent 执行失败/u);
+  assert.match(summary, /stopReason=error/u);
+  assert.match(summary, /diagnostic=child failed: provider timeout/u);
+});
+
+test("subagent 后端: 非 completed 缺 diagnostic 时回落部分回执", async () => {
+  const subagents = new FakeSubagents();
+  subagents.resultShape = {
+    output: [{ type: "text", text: "只写了一半" }],
+    stopReason: "aborted",
+  };
+  const outcome = await runBackend(subagentNode(), {
+    run: undefined,
+    hosts: { subagents, workflowEngine: undefined },
+    parent: PARENT,
+    config: CONFIG,
+  });
+  assert.equal(outcome.kind, "failed");
+  const summary = outcome.kind === "failed" ? outcome.summary : "";
+  assert.match(summary, /stopReason=aborted/u);
+  assert.match(summary, /回执=只写了一半/u);
+});
+
 test("workflow 后端: 等 result 后 dispose", async () => {
   const workflow = new FakeWorkflow();
-  workflow.text = "workflow 干完了";
+  workflow.value = "workflow 干完了";
   const outcome = await runBackend(workflowNode("return 2;"), {
     run: undefined,
     hosts: { subagents: undefined, workflowEngine: workflow },
@@ -275,6 +344,74 @@ test("workflow 后端: start 抛错按运行失败", async () => {
   assert.match(outcome.kind === "failed" ? outcome.summary : "", /workflow/u);
 });
 
+test("workflow 后端: 成功摘要取 value（字符串原样、其他 JSON、null 记无返回值）", async () => {
+  const workflow = new FakeWorkflow();
+  workflow.value = "字符串回执";
+  assert.deepEqual(await runWorkflowNode(workflow), {
+    kind: "done",
+    summary: "字符串回执",
+  });
+  workflow.value = { passed: 3, items: ["a", "b"] };
+  assert.deepEqual(await runWorkflowNode(workflow), {
+    kind: "done",
+    summary: '{"passed":3,"items":["a","b"]}',
+  });
+  workflow.value = 0;
+  assert.deepEqual(await runWorkflowNode(workflow), {
+    kind: "done",
+    summary: "0",
+  });
+  workflow.value = null;
+  assert.deepEqual(await runWorkflowNode(workflow), {
+    kind: "done",
+    summary: "（无返回值）",
+  });
+});
+
+test("workflow 后端: 无 value 字段时回落回执文本", async () => {
+  const workflow = new FakeWorkflow();
+  workflow.withValue = false;
+  workflow.text = "旧回执：workflow 干完了";
+  assert.deepEqual(await runWorkflowNode(workflow), {
+    kind: "done",
+    summary: "旧回执：workflow 干完了",
+  });
+});
+
+test("workflow 后端: stopReason=error / cancelled 按运行失败并带 error 摘要", async () => {
+  const errorFlow = new FakeWorkflow();
+  errorFlow.stopReason = "error";
+  errorFlow.error = "脚本抛出异常: boom";
+  const failed = await runWorkflowNode(errorFlow);
+  assert.equal(failed.kind, "failed");
+  const summary = failed.kind === "failed" ? failed.summary : "";
+  assert.match(summary, /workflow 执行失败/u);
+  assert.match(summary, /stopReason=error/u);
+  assert.match(summary, /error=脚本抛出异常: boom/u);
+  assert.equal(errorFlow.runs[0]?.disposed, true, "失败也释放运行体");
+
+  const cancelledFlow = new FakeWorkflow();
+  cancelledFlow.stopReason = "cancelled";
+  cancelledFlow.error = "运行被调用方取消";
+  const cancelled = await runWorkflowNode(cancelledFlow);
+  assert.equal(cancelled.kind, "failed");
+  const cancelledSummary = cancelled.kind === "failed" ? cancelled.summary : "";
+  assert.match(cancelledSummary, /stopReason=cancelled/u);
+  assert.match(cancelledSummary, /error=运行被调用方取消/u);
+});
+
+test("workflow 后端: 非正常结束缺 error 时回落回执文本", async () => {
+  const workflow = new FakeWorkflow();
+  workflow.stopReason = "error";
+  workflow.withValue = false;
+  workflow.text = "只跑出这一段";
+  const outcome = await runWorkflowNode(workflow);
+  assert.equal(outcome.kind, "failed");
+  const summary = outcome.kind === "failed" ? outcome.summary : "";
+  assert.match(summary, /stopReason=error/u);
+  assert.match(summary, /回执=只跑出这一段/u);
+});
+
 test("宿主面读取: 缺面回 undefined, 方法缺失也回 undefined", () => {
   const host = {
     get(name: string) {
@@ -304,6 +441,11 @@ test("会话结构读取: 会话 id、parent 与子代理判定", () => {
   assert.equal(isSubagentSession({ header: { delegationDepth: 1 } }), true);
   assert.equal(isSubagentSession({ header: {} }), false);
   assert.equal(isSubagentSession({}), false);
+  assert.equal(isSideSession({ header: { origin: "side" } }), true);
+  assert.equal(isSideSession({ header: { origin: "rewind" } }), false);
+  assert.equal(isSideSession({ header: { origin: "subagent" } }), false);
+  assert.equal(isSideSession({ header: {} }), false);
+  assert.equal(isSideSession({}), false);
 });
 
 test("回执文本归一: 字符串、对象、块数组（跳过推理块）与嵌套 Promise", async () => {
@@ -359,4 +501,34 @@ test("回执文本归一: 字符串、对象、块数组（跳过推理块）与
   assert.deepEqual(await awaitActivation(Promise.resolve("promise 文本")), {
     text: "promise 文本",
   });
+});
+
+test("等待结果: 带出 workflow 的 error 与 value（保留 null, 缺字段不带）", async () => {
+  assert.deepEqual(
+    await awaitActivation({ value: null, stopReason: "completed" }),
+    { text: "", stopReason: "completed", value: null },
+  );
+  assert.deepEqual(
+    await awaitActivation({ value: { passed: true }, stopReason: "completed" }),
+    { text: "", stopReason: "completed", value: { passed: true } },
+  );
+  assert.deepEqual(
+    await awaitActivation({
+      stopReason: "error",
+      error: "脚本抛出异常",
+      value: null,
+    }),
+    {
+      text: "",
+      stopReason: "error",
+      error: "脚本抛出异常",
+      value: null,
+    },
+  );
+  const legacy = await awaitActivation({ text: "旧回执" });
+  assert.deepEqual(legacy, { text: "旧回执" });
+  assert.equal("value" in legacy, false);
+  const ownNull = await awaitActivation({ value: null });
+  assert.equal("value" in ownNull, true);
+  assert.equal(ownNull.value, null);
 });

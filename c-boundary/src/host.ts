@@ -38,6 +38,14 @@ export interface HostDeps {
   warnOnce: (key: string, message: string) => void;
 }
 
+/** 宿主 logger 结构面: Cordis `LoggerService` 为可调用函数对象, 旧替身可为对象。 */
+type HostLoggerLike =
+  | {
+      (scope: string): { warn?: (message: string) => void } | undefined;
+      warn?: (message: string) => void;
+    }
+  | { warn?: (message: string) => void };
+
 /** 宿主 ctx 的结构面（只声明本包用到的成员）。 */
 interface PluginContext {
   on?: (
@@ -47,7 +55,7 @@ interface PluginContext {
   ) => unknown;
   get?: (name: string) => unknown;
   approval?: unknown;
-  logger?: { warn?: (message: string) => void } | undefined;
+  logger?: HostLoggerLike | undefined;
 }
 
 /** 宿主审批服务结构面（`ctx.approval.request`）。 */
