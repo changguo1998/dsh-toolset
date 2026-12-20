@@ -2,6 +2,7 @@
 //
 // 覆盖（`docs/archived/2026-12-14-audit-gap-fixes.md` 批 2）：
 //  - 探针读 `cMemory.recall()`，每 owner 一条，正文取首行，条目按 owner 字典序；
+//  - c-tool 的揭示全文（owner 为 `c-tool` / `c-tool:*`）不在状态列展示；
 //  - 空列表 / 抛错 / 缺面时该块不出现（抛错保留既有快照，不误清空）；
 //  - 渲染：块头 `Memory`（不带计数），条目行带 `•` 标记与 owner。
 
@@ -26,21 +27,33 @@ const settle = (turns = 6): Promise<void> =>
     queueMicrotask(step);
   });
 
-test("memoryExtrasOf：每 owner 一条、正文取首行、按 owner 排序", () => {
+test("memoryExtrasOf：每 owner 一条、正文取首行、按 owner 排序、跳过 c-tool 归属", () => {
   const extras = memoryExtrasOf([
-    { owner: "c-tool", text: "第一行说明\n第二行不显示", updatedAt: 2 },
+    { owner: "c-guide", text: "第一行说明\n第二行不显示", updatedAt: 2 },
     { owner: "c-flow", text: "当前任务清单", updatedAt: 1 },
+    {
+      owner: "c-tool:revealed:s1:bash",
+      text: "[c-tool] 已揭示工具 bash（本会话内可调用）\n{...}",
+    },
+    { owner: "c-tool", text: "c-tool 归属也不展示" },
     { owner: "", text: "空 owner 跳过" },
-    { owner: "c-guide", text: "" },
+    { owner: "c-other", text: "" },
     "不是对象",
   ]);
   assert.deepEqual(extras, {
     count: 2,
     items: [
       { owner: "c-flow", text: "当前任务清单" },
-      { owner: "c-tool", text: "第一行说明" },
+      { owner: "c-guide", text: "第一行说明" },
     ],
   });
+  assert.equal(
+    memoryExtrasOf([
+      { owner: "c-tool:revealed:s1:bash", text: "[c-tool] 已揭示工具 bash" },
+    ]),
+    undefined,
+    "只有 c-tool 条目时整块不显示",
+  );
   assert.equal(memoryExtrasOf([]), undefined);
   assert.equal(memoryExtrasOf({}), undefined);
 });

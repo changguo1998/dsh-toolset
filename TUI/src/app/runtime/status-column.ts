@@ -419,10 +419,16 @@ export function createStatusColumnProbe(
   };
 }
 
+/** 不在状态列展示的 owner：c-tool 的揭示全文只供模型注入（`c-tool` / `c-tool:*`）。 */
+function isHiddenMemoryOwner(owner: string): boolean {
+  return owner === "c-tool" || owner.startsWith("c-tool:");
+}
+
 /**
  * Memory 块快照（纯函数）：`cMemory.recall()` 的保持项列表 → 每 owner 一条。
  *
  * `text` 取正文首行（状态列条目只放首行，多行正文不撑高块）；条目按 owner 字典序。
+ * c-tool 的揭示全文只供模型注入（owner 为 `c-tool` / `c-tool:*`），不在状态列展示。
  * `undefined` = 不建块（回执不是数组 / 空列表）。
  */
 export function memoryExtrasOf(
@@ -435,6 +441,8 @@ export function memoryExtrasOf(
     const record = entry as { owner?: unknown; text?: unknown };
     const owner = typeof record.owner === "string" ? record.owner.trim() : "";
     if (owner === "") continue;
+    // c-tool 的揭示全文只给模型注入，不在状态列展示
+    if (isHiddenMemoryOwner(owner)) continue;
     const text = typeof record.text === "string" ? firstLine(record.text) : "";
     // 正文写空即视作已撤销（c-memory 的保持位语义），不进块
     if (text === "") continue;
