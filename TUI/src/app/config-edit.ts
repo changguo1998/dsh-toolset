@@ -216,7 +216,7 @@ export function formatConfigEntries(
   entries: readonly ConfigEntrySummary[],
 ): string {
   if (entries.length === 0) {
-    return "（无可编辑条目：profile 直属行里没有唯一 id 的条目）";
+    return "（无可编辑条目：活动条目里没有唯一 id 的条目）";
   }
   const lines = ["插件条目（config-editor 可编辑集合）："];
   for (const entry of entries) {
@@ -226,7 +226,9 @@ export function formatConfigEntries(
       `  ${entry.id}${name}  override: ${keys.length === 0 ? "-" : keys.join(", ")}`,
     );
   }
-  lines.push("（/config show <id> 看生效值；set / unset 改写 profile patch）");
+  lines.push(
+    "（/config show <id> 看生效值；set / unset 改写配置 patch（一般 profile，被 home 覆盖时写 home））",
+  );
   return lines.join("\n");
 }
 

@@ -114,6 +114,7 @@ test("formatConfigEntries / formatConfigDetail / formatConfigValue", () => {
   assert.match(list, /tui/);
   assert.match(list, /override: -/u);
   assert.match(list, /maxBytes/);
+  assert.match(list, /改写配置 patch/);
   assert.match(formatConfigEntries([]), /无可编辑条目/);
   const detail = formatConfigDetail(entries[0]!);
   assert.match(detail, /override/);
@@ -227,7 +228,9 @@ test("/config list/show/set/unset 经 configEditor.edit 写入；非法值拦截
     /已写入 tui: messageGutter = 6/,
   );
   assert.equal(patch["messageGutter"], 6);
-  assert.match(await run("/config set tui messageGutter=abc"), /值校验失败/);
+  const invalid = await run("/config set tui messageGutter=abc");
+  assert.match(invalid, /值校验失败/);
+  assert.match(invalid, /未写入配置 patch/);
   assert.equal(patch["messageGutter"], 6, "非法值未写入");
   assert.match(
     await run("/config unset tui messageGutter"),

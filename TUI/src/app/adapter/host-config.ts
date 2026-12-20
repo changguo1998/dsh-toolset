@@ -68,8 +68,9 @@ export async function configEntries(
 }
 
 /** 按 id 重新解析当前 Entry 再调 `configEditor.edit()`：不缓存 Loader 对象（HMR 重载后
- *  旧 Entry 即失效，宿主会以「entry is no longer available」拒绝）。服务缺失 → reject
- *  中文提示；宿主拒绝 → reject 原样文案（上层统一加「编辑失败：」前缀）。 */
+ *  旧 Entry 即失效，宿主会以「entry is no longer available」拒绝）。落盘目标由宿主决定：
+ *  一般写 profile patch，条目被 home patch 覆盖时写 home patch。服务缺失 → reject 中文
+ *  提示；宿主拒绝 → reject 原样文案（上层统一加「编辑失败：」前缀）。 */
 export async function editConfigEntry(
   service: unknown,
   id: string,
@@ -93,9 +94,7 @@ export async function editConfigEntry(
     (candidate) => candidate?.options?.id === id,
   );
   if (entry === undefined) {
-    throw new Error(
-      `条目 ${id} 不在可编辑集合内（不存在或不是 profile 直属行）`,
-    );
+    throw new Error(`条目 ${id} 不在可编辑集合内（不存在或无法唯一定位）`);
   }
   await svc.edit(entry, change);
 }

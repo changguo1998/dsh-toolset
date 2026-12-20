@@ -33,3 +33,5 @@
 本包的真机断言（四路判定转交与审批 signal 取消）在批次实现期未在真实宿主内确认：部署步骤需写 `~/.dsh`，会话内不可写、提权被拒，用户裁定「真机部署测试延后」。代理证据：`npm test` 全过（63 例）。
 
 后续复核（2026-12-14，见 `docs/archived/2026-12-14-audit-gap-fixes.md` §5 第 1 行）：△ 部分确认 —— 执行前拦与 `/guard` 面板已见；审批时否决、执行后拦与审批 `signal` 取消尚未确认。2026-12-18 rc.4 复核：`tools/post-execute` 返回 `deny` 被宿主按接受处理，执行后拦当前不生效，待修（见 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §3.3 第 1 条）。2026-12-19 修正：执行后改回宿主 `block` 回执（`feedback` 带原因），新增真宿主集成用例实测执行后拦（结果改判 `isError`）与执行前 `deny` 对照通过（见任务 8）；审批时否决、执行后送审告警与审批 `signal` 取消仍以假 ctx 用例作代理证据。
+
+2026-12-20 复核：本仓当前无包注册 `post-execute` 判别者（`c-flow/src/gate.ts` 只注册 `pre-execute` 只读阶段门禁；`c-cascade/src/channels.ts` 仅观察 `tools/post-execute` 通道），故真实 `fff` 同步后无新增依赖本修复的仓内执行后拦截点；`pnpm -C c-boundary run test` → `tests 66 / pass 66 / fail 0`（含真宿主 `block` / 执行前 `deny` 对照用例）。审批时否决、执行后送审告警与审批 `signal` 取消仍以假 ctx 用例作代理证据。

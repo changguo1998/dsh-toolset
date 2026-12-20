@@ -76,7 +76,7 @@ dsh --profile <profile> --model <provider>/<model>:high   # 启动即切模型�
 非法字段告警后逐级回退，不抛错。
 
 `/settings`（只读，`ns：value` 每行，secret 脱敏）与 `/config [list|show <id>|set <id> <key>=<value>|unset <id> <key>]`
-（经宿主 `configEditor.edit` 写 profile patch，失败 / 无服务只提示）分属两个命令面；`/config` 写入后由宿主 HMR
+（经宿主 `configEditor.edit` 写配置 patch：一般写 profile patch，条目被 home patch 覆盖时写 home patch；失败 / 无服务只提示）分属两个命令面；`/config` 写入后由宿主 HMR
 触发 `internal/update`，按上述热更新口径处理。
 
 ## 命令面
@@ -100,7 +100,7 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
 | 1    | `/help`                                                               | 按键表 + 命令表（本地、`cCommand` 与宿主 `commands` 三源），进会话区                                                                                                                                                                                                                    |
 | 2    | `/quit`                                                               | 统一收尾链（清理空会话 → 释放句柄 → 恢复终端）后以退出码 0 退出                                                                                                                                                                                                                         |
 | 3    | `/settings`                                                           | 只读展示全部宿主设置项（`ns：value`，secret 脱敏）                                                                                                                                                                                                                                      |
-| 4    | `/config [list\|show <id>\|set <id> <key>=<value>\|unset <id> <key>]` | 插件条目配置编辑（经宿主 `configEditor.edit` 写 profile patch；值校验失败 / 服务缺失只提示）                                                                                                                                                                                            |
+| 4    | `/config [list\|show <id>\|set <id> <key>=<value>\|unset <id> <key>]` | 插件条目配置编辑（经宿主 `configEditor.edit` 写配置 patch：一般 profile patch，被 home patch 覆盖时写 home patch；值校验失败 / 服务缺失只提示）                                                                                                                                         |
 | 5    | `/theme [dark\|light\|toggle]`                                        | 无参两主题互切；带参直切；非法参数只出用法提示                                                                                                                                                                                                                                          |
 | 6    | `/clear`                                                              | 清空会话区（缓冲 + 节缓存），不动模型上下文                                                                                                                                                                                                                                             |
 | 7    | `/collapse [on\|off]`                                                 | 回合区详略两态；无参整体切换（on = 各类条目压 1 行）；亦可按 `[类别] on\|off`                                                                                                                                                                                                           |

@@ -650,8 +650,9 @@ export function createCommandActions(deps: CommandDeps): CommandActions {
   }
 
   /** `/config`：插件条目配置编辑面（config-editor）。全部写入经 `configEditor.edit()`：
-   *  宿主负责完整候选值校验、原子写 profile patch、与 HMR 串行、更高层覆盖拒绝；宿主校验
-   *  只对有运行时 schema 的插件生效，故 set 在 `change` 回调里先过 TUI 侧值校验。 */
+   *  宿主负责完整候选值校验、原子写配置 patch（一般写 profile patch，条目被 home patch
+   *  覆盖时写 home patch）、与 HMR 串行、更高层覆盖拒绝；宿主校验只对有运行时 schema 的
+   *  插件生效，故 set 在 `change` 回调里先过 TUI 侧值校验。 */
   function runConfig(line: string): void {
     const decision = parseConfigCommand(line);
     if (decision.kind === "usage") {
@@ -683,7 +684,7 @@ export function createCommandActions(deps: CommandDeps): CommandActions {
           const hit = entries.find((entry) => entry.id === decision.id);
           if (hit === undefined) {
             deps.notice(
-              `条目 ${decision.id} 不在可编辑集合内（不存在或不是 profile 直属行）`,
+              `条目 ${decision.id} 不在可编辑集合内（不存在或无法唯一定位）`,
               "warn",
             );
             return;
@@ -744,10 +745,7 @@ export function createCommandActions(deps: CommandDeps): CommandActions {
       },
       (err: unknown) => {
         if (err instanceof ConfigValueError) {
-          deps.notice(
-            `值校验失败：${err.message}；未写入 profile patch`,
-            "error",
-          );
+          deps.notice(`值校验失败：${err.message}；未写入配置 patch`, "error");
           return;
         }
         deps.notice(
