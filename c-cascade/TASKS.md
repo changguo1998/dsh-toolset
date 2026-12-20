@@ -37,4 +37,4 @@
 
 本包的真机断言（18 个事件实际订阅）在批次实现期未在真实宿主内确认：部署步骤需写 `~/.dsh`，会话内不可写、提权被拒，用户裁定「真机部署测试延后」。代理证据：`npm test` 全过（60 例）。
 
-后续复核（2026-12-14，见 `docs/archived/2026-12-14-audit-gap-fixes.md` §5 第 6 行）：△ 部分确认 —— 面板与 turn / compaction 已见；18 个事件全量实际订阅尚未逐一确认。
+后续复核（2026-12-14，见 `docs/archived/2026-12-14-audit-gap-fixes.md` §5 第 6 行）：△ 部分确认 —— 面板与 turn / compaction 已见；18 个事件全量实际订阅尚未逐一确认。2026-12-20 隔离真宿主验证：18/18 事件均由真实宿主操作触发（含 `agents.create` / dispose、真实回合、工具调用、`/compact`、`c_run` ask 审批、`agentTeams.setEnabled` 触发 `developer/message` 等），订阅命中与 raw 旁路逐项一致，hook 返回值被宿主采用，无告警；见完成索引第 101 条。
