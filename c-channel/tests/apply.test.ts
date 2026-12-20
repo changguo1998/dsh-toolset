@@ -88,7 +88,13 @@ test("工具面晚就位: 告警一次并等 ready 再登记", async () => {
   const registrar = new FakeToolRegistrar();
   apply(ctx.ctx, CONFIG);
   assert.equal(registrar.tools.length, 0);
-  assert.equal(ctx.logs.filter((line) => /cTool 未就绪/u.test(line)).length, 1);
+  const warnings = ctx.logs.filter((line) => /cTool 未就绪/u.test(line));
+  assert.equal(warnings.length, 1);
+  assert.match(
+    warnings[0] ?? "",
+    /^\[c-channel\] warn: cTool 未就绪/u,
+    "宿主 logger 下只保留一个 [c-channel] 前缀",
+  );
 
   ctx.services.set("cTool", registrar);
   ctx.emit("ready");
@@ -151,6 +157,13 @@ test("配置非法: 装配期告警并回退缺省", async () => {
   } as never);
   const warnings = ctx.logs.filter((line) => /配置项/u.test(line));
   assert.equal(warnings.length, 3);
+  for (const line of warnings) {
+    assert.match(
+      line,
+      /^\[c-channel\] warn: 配置项/u,
+      "宿主 logger 下只保留一个 [c-channel] 前缀",
+    );
+  }
   await disposeAll(ctx);
 });
 

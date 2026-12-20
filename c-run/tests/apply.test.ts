@@ -226,12 +226,12 @@ test("告警出口: 对象形态 logger 兼容, 不写 stderr", () => {
   dispose();
 });
 
-test("告警出口: 无 logger 回落 stderr, 保留现有 [c-run] 前缀与行格式", () => {
+test("告警出口: 无 logger 回落 stderr, 只保留一个 [c-run] 前缀与行格式", () => {
   const { ctx, dispose, stderr } = applyWithBadConfig("none");
   assert.deepEqual(ctx.logs, []);
   assert.equal(
     stderr,
-    '[c-run] [c-run] warn: 配置项 approval 非法(收到 "always"), 已回退缺省值 "never"\n',
+    '[c-run] warn: 配置项 approval 非法(收到 "always"), 已回退缺省值 "never"\n',
   );
   dispose();
 });
@@ -241,7 +241,7 @@ test("告警出口: logger.warn 抛错时回落 stderr", () => {
   assert.deepEqual(ctx.logs, []);
   assert.equal(
     stderr,
-    '[c-run] [c-run] warn: 配置项 approval 非法(收到 "always"), 已回退缺省值 "never"\n',
+    '[c-run] warn: 配置项 approval 非法(收到 "always"), 已回退缺省值 "never"\n',
   );
   dispose();
 });

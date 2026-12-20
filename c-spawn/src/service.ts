@@ -93,7 +93,11 @@ export class CSpawnService implements CSpawn {
     this.#warn =
       deps.warn ??
       ((message: string): void => {
-        process.stderr.write(`[c-spawn] warn: ${message}\n`);
+        // 带 `[c-spawn] ` 的文案原样写出, 其余补 `[c-spawn] warn: `
+        const line = message.startsWith("[c-spawn] ")
+          ? message
+          : `[c-spawn] warn: ${message}`;
+        process.stderr.write(`${line}\n`);
       });
     this.#getSync = deps.getSync;
   }

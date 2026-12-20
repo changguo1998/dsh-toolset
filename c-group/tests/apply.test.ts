@@ -87,10 +87,12 @@ test("缺 cTool: 只告警一次、不登记工具, 卸载函数仍可用", () =
   const host = makeHost({ tool: false });
   const dispose = apply(host.ctx);
   assert.equal(host.registrar.tools.length, 0);
-  assert.equal(
-    host.logs.filter((line) => /cTool 未就绪/u.test(line)).length,
-    1,
-    "缺 cTool 只告警一次",
+  const warnings = host.logs.filter((line) => /cTool 未就绪/u.test(line));
+  assert.equal(warnings.length, 1, "缺 cTool 只告警一次");
+  assert.match(
+    warnings[0] ?? "",
+    /^\[c-group\] warn: cTool 未就绪/u,
+    "宿主 logger 下只保留一个 [c-group] 前缀",
   );
   assert.doesNotThrow(() => {
     dispose();
@@ -104,10 +106,9 @@ test("cTool 拒绝登记: 告警一次, 不抛到宿主", () => {
   assert.doesNotThrow(() => {
     apply(host.ctx);
   });
-  assert.equal(
-    host.logs.filter((line) => /c_group 登记失败/u.test(line)).length,
-    1,
-  );
+  const warnings = host.logs.filter((line) => /c_group 登记失败/u.test(line));
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0] ?? "", /^\[c-group\] warn: c_group 登记失败/u);
 });
 
 test("缺 cSync / cChannel: 工具照常登记, 执行时回明确错误回执", async () => {

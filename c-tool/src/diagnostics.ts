@@ -130,7 +130,8 @@ export function createDiagnostics(
       return;
     }
     try {
-      loggerWarn(`[${WARN_SCOPE}] ${message}`);
+      // 宿主 logger 的 scope 已输出 `[c-tool] `, 消息不再自加前缀
+      loggerWarn(message);
     } catch {
       writer(message);
     }

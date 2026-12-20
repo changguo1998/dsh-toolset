@@ -74,6 +74,14 @@ export function pickWarn(
   ctx: unknown,
   scope: string,
 ): (message: string) => void {
+  const ownPrefix = `[${scope}] `;
+  const writeStderr = (message: string): void => {
+    // 消息已带 `[scope] ` 则原样写出, 缺失补 `[scope] warn: `
+    const line = message.startsWith(ownPrefix)
+      ? message
+      : `${ownPrefix}warn: ${message}`;
+    process.stderr.write(`${line}\n`);
+  };
   if (ctx !== null && typeof ctx === "object") {
     const loggerFactory = (ctx as Record<string, unknown>)["logger"];
     if (typeof loggerFactory === "function") {
@@ -85,13 +93,14 @@ export function pickWarn(
         const warn = (logger as { warn?: unknown } | undefined)?.warn;
         if (typeof warn === "function") {
           return (message: string): void => {
+            // 宿主 logger 的 scope 已输出 `[scope] `, 剥离消息自带的前缀避免双前缀
+            const hostMessage = message.startsWith(ownPrefix)
+              ? message.slice(ownPrefix.length)
+              : message;
             try {
-              (warn as (line: string) => void).call(
-                logger,
-                `[${scope}] ${message}`,
-              );
+              (warn as (line: string) => void).call(logger, hostMessage);
             } catch {
-              process.stderr.write(`[${scope}] warn: ${message}\n`);
+              writeStderr(message);
             }
           };
         }
@@ -100,9 +109,7 @@ export function pickWarn(
       }
     }
   }
-  return (message: string): void => {
-    process.stderr.write(`[${scope}] warn: ${message}\n`);
-  };
+  return writeStderr;
 }
 
 /** 同一 key 只告警一次（装配期缺面/兼容降级用，避免刷屏）。 */

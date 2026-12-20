@@ -141,7 +141,8 @@ function makeWarn(ctx: Record<string, unknown>): (message: string) => void {
   if (hostWarn === undefined) return fallback;
   return (message: string): void => {
     try {
-      hostWarn(`[${WARN_SCOPE}] ${message}`);
+      // 宿主 logger 的 scope 已输出 `[c-boundary] `, 消息不再自加前缀
+      hostWarn(message);
     } catch {
       fallback(message);
     }

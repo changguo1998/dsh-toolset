@@ -51,7 +51,7 @@ export class FakeCtx {
   readonly handlers = new Map<string, FakeHandlerEntry[]>();
   /** 服务面表（`provide` 写入, `get` 读取）。 */
   readonly services = new Map<string, unknown>();
-  /** `logger.warn` / `logger(scope).warn` 收到的行。 */
+  /** `logger.warn` / `logger(scope).warn` 收到的行（按真宿主输出补 `[scope] ` 前缀）。 */
   readonly logs: string[] = [];
   /** 可调用 logger 工厂收到的 scope（验证按包名取具名 logger）。 */
   readonly loggerScopes: string[] = [];
@@ -142,9 +142,11 @@ function makeLogger(
   mode: FakeLoggerMode,
 ): FakeLogger | undefined {
   if (mode === "none") return undefined;
-  const log = (line: string): void => {
-    ctx.logs.push(line);
-  };
+  const scopedLog =
+    (scope: string) =>
+    (line: string): void => {
+      ctx.logs.push(`[${scope}] ${line}`);
+    };
   if (mode === "throwing") {
     return {
       warn: (): void => {
@@ -155,16 +157,16 @@ function makeLogger(
   if (mode === "callable") {
     const callable: FakeCallableLogger = (scope) => {
       ctx.loggerScopes.push(scope);
-      return { warn: log };
+      return { warn: scopedLog(scope) };
     };
-    callable.warn = log;
+    callable.warn = scopedLog("c-boundary");
     return callable;
   }
   if (mode === "callable-factory-throws") {
     const callable: FakeCallableLogger = () => {
       throw new Error("fake: logger(scope) 抛错（用例造）");
     };
-    callable.warn = log;
+    callable.warn = scopedLog("c-boundary");
     return callable;
   }
   if (mode === "callable-empty-scoped") {
@@ -172,8 +174,8 @@ function makeLogger(
       ctx.loggerScopes.push(scope);
       return {};
     };
-    callable.warn = log;
+    callable.warn = scopedLog("c-boundary");
     return callable;
   }
-  return { warn: log };
+  return { warn: scopedLog("c-boundary") };
 }

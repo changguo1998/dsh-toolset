@@ -73,8 +73,12 @@ function resolveLoggerWarn(
 
 /** 告警出口: 优先宿主 logger（`logger(scope).warn` 或 `logger.warn`）, 否则写 stderr。 */
 export function pickWarn(ctx: unknown, scope = "c-run"): WarnSink {
+  const ownPrefix = `[${scope}] `;
+  /** stderr 行: 消息已带 `[scope] ` 则原样写出, 缺失补 `[scope] warn: `。 */
+  const forStderr = (message: string): string =>
+    message.startsWith(ownPrefix) ? message : `${ownPrefix}warn: ${message}`;
   const fallback = (message: string): void => {
-    process.stderr.write(`[${scope}] ${message}\n`);
+    process.stderr.write(`${forStderr(message)}\n`);
   };
   if (ctx === null || typeof ctx !== "object") return fallback;
   let logger: unknown;
@@ -86,8 +90,12 @@ export function pickWarn(ctx: unknown, scope = "c-run"): WarnSink {
   const hostWarn = resolveLoggerWarn(logger, ctx, scope);
   if (hostWarn === undefined) return fallback;
   return (message: string) => {
+    // 宿主 logger 的 scope 已带 `[scope] `, 剥离消息自带的前缀避免双前缀
+    const hostMessage = message.startsWith(ownPrefix)
+      ? message.slice(ownPrefix.length)
+      : message;
     try {
-      hostWarn(message);
+      hostWarn(hostMessage);
     } catch {
       fallback(message);
     }

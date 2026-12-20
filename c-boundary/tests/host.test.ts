@@ -709,7 +709,9 @@ test("告警出口: 真宿主可调用 logger(scope).warn 优先, 不写 stderr"
   assert.ok(
     ctx.logs.every(
       (line) =>
-        line.startsWith("[c-boundary] ") && line.includes("ctx.on 不可用"),
+        line.startsWith("[c-boundary] ") &&
+        !line.startsWith("[c-boundary] [c-boundary]") &&
+        line.includes("ctx.on 不可用"),
     ),
     ctx.logs.join(" | "),
   );
@@ -733,7 +735,14 @@ test("告警出口: 可调用 logger 工厂抛错或返回无 warn 时回退函�
 test("告警出口: 对象形态 logger 兼容, 不写 stderr", () => {
   const { ctx, dispose, stderr } = applyWithoutOn();
   assert.equal(ctx.logs.length, 4);
-  assert.ok(ctx.logs.every((line) => line.includes("ctx.on 不可用")));
+  assert.ok(
+    ctx.logs.every(
+      (line) =>
+        line.startsWith("[c-boundary] ") &&
+        !line.startsWith("[c-boundary] [c-boundary]") &&
+        line.includes("ctx.on 不可用"),
+    ),
+  );
   assert.equal(stderr, "", "对象形态 logger 生效时不写 stderr");
   dispose();
 });

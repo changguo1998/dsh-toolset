@@ -203,6 +203,11 @@ test("告警出口: 真宿主可调用 logger(scope).warn 优先, 不写 stderr"
   assert.deepEqual(ctx.loggerScopes, ["c-constrain"], "scope 用包名");
   assert.equal(ctx.logs.length, 1);
   assert.match(ctx.logs[0] ?? "", /^\[c-constrain\] cBoundary 判别面不可用/);
+  assert.equal(
+    ctx.logs[0]?.includes("[c-constrain] [c-constrain]"),
+    false,
+    "宿主 logger 下只保留一个 [c-constrain] 前缀",
+  );
   assert.equal(stderr, "", "走宿主 logger 时不写 stderr");
   dispose();
 });
@@ -223,6 +228,8 @@ test("告警出口: 可调用 logger 工厂抛错或返回无 warn 时回退函�
 test("告警出口: 对象形态 logger 兼容, 不写 stderr", () => {
   const { ctx, dispose, stderr } = setupWithoutBoundary();
   assert.equal(ctx.logs.length, 1);
+  assert.match(ctx.logs[0] ?? "", /^\[c-constrain\] cBoundary 判别面不可用/);
+  assert.equal(ctx.logs[0]?.includes("[c-constrain] [c-constrain]"), false);
   assert.equal(stderr, "", "对象形态 logger 生效时不写 stderr");
   dispose();
 });

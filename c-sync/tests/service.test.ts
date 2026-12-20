@@ -66,7 +66,9 @@ function makeCtx(
     disposers,
     handlers,
     warnings,
-    logger: () => ({ info: (message: string) => warnings.push(message) }),
+    logger: (scope: string) => ({
+      info: (message: string) => warnings.push(`[${scope}] ${message}`),
+    }),
     // cordis 语义：立即执行回调，保存其返回值作为撤销函数
     effect: (execute: () => () => void) => {
       disposers.push(execute());
@@ -210,7 +212,13 @@ test("命令登记：cCommand 缺面只告警, ready 事件后重试", () => {
     keyPrefix: uniquePrefix("service-nocmd"),
     connectTimeoutMs: 200,
   });
-  assert.ok(ctx.warnings.some((line) => line.includes("cCommand 未就绪")));
+  const warning = ctx.warnings.find((line) => line.includes("cCommand 未就绪"));
+  assert.ok(warning !== undefined, ctx.warnings.join(" | "));
+  assert.match(
+    warning,
+    /^\[c-sync\] warn: cCommand 未就绪/u,
+    "宿主 logger 下只保留一个 [c-sync] 前缀",
+  );
   const ready = ctx.handlers.get("ready") ?? [];
   assert.equal(ready.length, 1, "应挂一个 ready 重试");
 

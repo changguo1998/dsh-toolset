@@ -72,6 +72,13 @@ export type { SpawnRecord, RecordState } from "./registry.ts";
 
 /** 告警出口：优先宿主 logger, 否则写 stderr。 */
 function pickWarn(ctx: Record<string, unknown>): (message: string) => void {
+  const ownPrefix = `[${name}] `;
+  const writeStderr = (message: string): void => {
+    const line = message.startsWith(ownPrefix)
+      ? message
+      : `${ownPrefix}warn: ${message}`;
+    process.stderr.write(`${line}\n`);
+  };
   const loggerFactory = ctx["logger"];
   if (typeof loggerFactory === "function") {
     try {
@@ -84,14 +91,19 @@ function pickWarn(ctx: Record<string, unknown>): (message: string) => void {
           ? (logger as Record<string, unknown>)["info"]
           : undefined;
       if (typeof info === "function") {
-        return (message: string) =>
-          (info as (text: string) => void).call(logger, message);
+        return (message: string) => {
+          // 宿主 logger 的 scope 已输出 `[scope] `, 剥离消息文案里重复的前缀
+          const hostMessage = message.startsWith(ownPrefix)
+            ? message.slice(ownPrefix.length)
+            : message;
+          (info as (text: string) => void).call(logger, hostMessage);
+        };
       }
     } catch {
       // Fall through to stderr.
     }
   }
-  return (message: string) => process.stderr.write(`${message}\n`);
+  return writeStderr;
 }
 
 /** 把撤销动作挂到 `ctx.effect` 上（无 effect 时由调用方保留 disposer）。 */

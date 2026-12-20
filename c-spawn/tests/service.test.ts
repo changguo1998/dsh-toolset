@@ -602,7 +602,9 @@ test("apply 接线: 挂 cSpawn、经 cTool 登记 coagent、撤销挂 ctx.effect
     effect: (execute: () => () => void): void => {
       effects.push(execute());
     },
-    logger: () => ({ info: (message: string) => messages.push(message) }),
+    logger: (scope: string) => ({
+      info: (message: string) => messages.push(`[${scope}] ${message}`),
+    }),
     get: (key: string): unknown => {
       if (key === "cSync") return makeSyncStub();
       if (key === "cTool") {
@@ -656,7 +658,9 @@ test("apply 接线: cTool 晚到时经 ready 事件补登记一次", () => {
   const ctx: Record<string, unknown> = {
     provide: (): void => undefined,
     effect: (): void => undefined,
-    logger: () => ({ info: (message: string) => messages.push(message) }),
+    logger: (scope: string) => ({
+      info: (message: string) => messages.push(`[${scope}] ${message}`),
+    }),
     on: (event: string, handler: () => void): void => {
       handlers.set(event, handler);
     },
@@ -681,9 +685,12 @@ test("apply 接线: cTool 晚到时经 ready 事件补登记一次", () => {
     herdrSocketPath: "/tmp/herdr-test.sock",
   });
   assert.equal(tools.length, 0);
-  assert.equal(
-    messages.some((message) => message.includes("cTool 未就绪")),
-    true,
+  const warning = messages.find((message) => message.includes("cTool 未就绪"));
+  assert.ok(warning !== undefined, messages.join(" | "));
+  assert.match(
+    warning,
+    /^\[c-spawn\] warn: cTool 未就绪/u,
+    "宿主 logger 下只保留一个 [c-spawn] 前缀",
   );
 
   toolReady = true;
@@ -694,4 +701,84 @@ test("apply 接线: cTool 晚到时经 ready 事件补登记一次", () => {
 test("apply 接线: ctx 不是对象时只告警, 不抛错", () => {
   assert.doesNotThrow(() => apply(null));
   assert.doesNotThrow(() => apply(42));
+});
+
+test("apply 告警出口: 无前缀配置文案在宿主 logger 下只带一个 [c-spawn]", () => {
+  const messages: string[] = [];
+  const ctx: Record<string, unknown> = {
+    logger: (scope: string) => ({
+      info: (message: string) => messages.push(`[${scope}] ${message}`),
+    }),
+  };
+  apply(ctx, {
+    herdrBinPath: "/opt/herdr/bin/herdr",
+    herdrSocketPath: "/tmp/herdr-test.sock",
+    maxLive: 0,
+  });
+  const warning = messages.find((message) => message.includes("maxLive"));
+  assert.ok(warning !== undefined, messages.join(" | "));
+  assert.match(warning, /^\[c-spawn\] 配置 maxLive 非法/u);
+  assert.equal(warning.startsWith("[c-spawn] [c-spawn]"), false);
+});
+
+test("apply 告警出口: 无 logger 回落 stderr, 为无前缀文案补 [c-spawn] warn:", () => {
+  const chunks: string[] = [];
+  const original = process.stderr.write;
+  process.stderr.write = ((chunk: string | Uint8Array): boolean => {
+    chunks.push(
+      typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"),
+    );
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    apply(
+      {},
+      {
+        herdrBinPath: "/opt/herdr/bin/herdr",
+        herdrSocketPath: "/tmp/herdr-test.sock",
+        maxLive: 0,
+      },
+    );
+  } finally {
+    process.stderr.write = original;
+  }
+  const lines = chunks.join("").trimEnd().split("\n");
+  const configLine = lines.find((line) => line.includes("maxLive"));
+  assert.ok(configLine !== undefined, lines.join(" | "));
+  assert.match(configLine, /^\[c-spawn\] warn: 配置 maxLive 非法/u);
+  for (const line of lines) {
+    assert.equal(
+      line.startsWith("[c-spawn] [c-spawn]"),
+      false,
+      `不应双前缀: ${line}`,
+    );
+  }
+});
+
+test("service 默认告警兜底: 带前缀文案不重复 [c-spawn]", async () => {
+  const { channel } = makeFakeChannel({ promptReady: false });
+  const service = new CSpawnService({
+    config: makeConfig(),
+    channel,
+    clock: makeClock().clock,
+    env: () => ({}),
+    getSync: () => makeFakeSync().face,
+  });
+  const chunks: string[] = [];
+  const original = process.stderr.write;
+  process.stderr.write = ((chunk: string | Uint8Array): boolean => {
+    chunks.push(
+      typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"),
+    );
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    await service.spawn({ prompt: "开始" });
+  } finally {
+    process.stderr.write = original;
+  }
+  const line = chunks.join("").trim();
+  assert.match(line, /^\[c-spawn\] warn: 等首条指令就绪超时/u);
+  assert.equal(line.startsWith("[c-spawn] warn: [c-spawn]"), false);
+  await service.settle();
 });

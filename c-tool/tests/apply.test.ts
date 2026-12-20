@@ -432,6 +432,11 @@ test("告警出口: 真宿主可调用 logger(scope).warn 优先, 不写 stderr"
   assert.deepEqual(ctx.loggerScopes, ["c-tool"], "scope 用包名");
   assert.equal(ctx.logs.length, 1);
   assert.match(ctx.logs[0] ?? "", /^\[c-tool\] cBoundary 服务面不可用/);
+  assert.equal(
+    ctx.logs[0]?.includes("[c-tool] [c-tool]"),
+    false,
+    "宿主 logger 下只保留一个 [c-tool] 前缀",
+  );
   assert.equal(stderr, "", "走宿主 logger 时不写 stderr");
   dispose();
 });
@@ -453,6 +458,7 @@ test("告警出口: 对象形态 logger 兼容, 不写 stderr", () => {
   const { ctx, dispose, stderr } = applyWithoutBoundary();
   assert.equal(ctx.logs.length, 1);
   assert.match(ctx.logs[0] ?? "", /^\[c-tool\] cBoundary 服务面不可用/);
+  assert.equal(ctx.logs[0]?.includes("[c-tool] [c-tool]"), false);
   assert.equal(stderr, "", "对象形态 logger 生效时不写 stderr");
   dispose();
 });

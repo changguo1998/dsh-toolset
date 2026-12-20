@@ -471,7 +471,8 @@ export function makeCtx(
   if (signature.logger !== false) {
     ctx["logger"] = (scope: string) => ({
       info: (message: string) => {
-        logs.push(`${scope}: ${message}`);
+        // 模拟宿主 exporter: 输出行前加 `[scope] `
+        logs.push(`[${scope}] ${message}`);
       },
     });
   }
