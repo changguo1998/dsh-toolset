@@ -166,6 +166,8 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
   高亮在「自定义回答」兜底项时可打印字符就地编辑，caret 由渲染层 `questionCaretFor` 定位。
   模型侧 `ask_user_question` 由本包 bundle 的 `cordis.patch.yml` 显式插入宿主
   `tool-ask-user`（`@deepseek-ai/dsh-tool-ask-user`）；宿主 `user-questions` 服务由 `dsh-base` 挂载。
+  `time-context`（`@deepseek-ai/dsh-time-context`）同样由本包 bundle 显式插入，使用默认配置
+  （每 10 分钟最多注入一次、进程时区），实时与历史统一折叠为一行 notice「时间上下文已更新」。
 - **模型选择面板**（`/model` `/provider` `/effort`）：三列 provider / model / effort；`↑/↓` 移动、
   `←/→` 或 `Tab` 切列、空格预选、可打印字符与 `Backspace` 编辑当前列筛选词（effort 列不筛）、
   `Enter` 提交、`Esc` 两段（先清筛选词再关面板）。目录与推理等级来自宿主 `llm`
