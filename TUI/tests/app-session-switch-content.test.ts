@@ -123,6 +123,47 @@ test("/new：旧会话正文不留在节缓存与画面上", async () => {
   app.dispose({ exit: false });
 });
 
+test("/new：新会话首条输入按回合 1 预测（回合分隔线在输入上方）", async () => {
+  const { app, renderer, press, flush } = createTestApp({
+    sessionId: "s-cur",
+    sessionQuery: sessionQuery(),
+    agents,
+  });
+  await flush();
+  seedTurn(app as never); // 旧会话跑过第 1 回合：事件桥作用域停在 1
+  await flush();
+  await settle();
+
+  await runCommand(press, flush, "/new");
+  const id = app.state.activeSessionId;
+  assert.ok(id !== null && id !== "s-cur", "已切到新会话");
+
+  typeLine(press, "新问题");
+  press("enter");
+  await flush();
+  let seq = 1;
+  const send = (type: string, data: unknown): void => {
+    app.onSessionEvent({ id }, { type, seq: seq++, time: 2000, data });
+  };
+  send("turn/start", { turn: 1 });
+  send("step/start", { turn: 1, step: 1 });
+  send("assistant/message", {
+    message: { content: [{ type: "text", text: "新答复" }] },
+  });
+  send("turn/end", { turn: 1, reason: { kind: "completed" } });
+  await flush();
+
+  const rows = renderer.frameTexts();
+  const sep = rows.findIndex((row) => row.includes("⇆1"));
+  const user = rows.findIndex((row) => row.includes("新问题"));
+  assert.ok(sep >= 0, `新会话应画 ⇆1 分隔线：${JSON.stringify(rows)}`);
+  assert.ok(
+    user > sep,
+    `新输入应在回合分隔线下方：sep=${sep} user=${user}\n${rows.join("\n")}`,
+  );
+  app.dispose({ exit: false });
+});
+
 test("/session 切换：旧会话正文不留在画面上", async () => {
   const { app, renderer, press, flush, contentText } = createTestApp({
     sessionId: "s-cur",

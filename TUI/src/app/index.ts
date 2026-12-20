@@ -131,7 +131,7 @@ import {
 } from "./controller/session-switch.ts";
 import { appendShellRecord } from "./adapter/shell-log.ts";
 import { frameGeometry } from "./layout/geometry.ts";
-import { sectionsFromBuffer } from "./layout/pipeline/replay.ts";
+import { lastHostTurn, sectionsFromBuffer } from "./layout/pipeline/replay.ts";
 import {
   allSections,
   applyDelivery,
@@ -828,6 +828,8 @@ export class App {
       // `#applyDelivery`）会把它原样写回 `state.pipeline`，旧正文留在会话区。
       // 恢复路径（`history-resume-ok` / `history-restore`）随后按历史行重放覆盖。
       this.#sections = createSections();
+      // 会话换了：事件桥的本地回合预测起点复位（恢复路径随后按重放历史对齐宿主末回合号）
+      this.#bridge.syncTurn(0);
       this.#state = reduceState(this.#state, {
         type: "pipeline-state",
         pipeline: this.#sections,
@@ -1841,6 +1843,12 @@ export class App {
     const pipeline = sectionsFromBuffer(rows, { history: true });
     this.#sections = pipeline;
     this.dispatch({ type: "pipeline-state", pipeline });
+    // 恢复历史的宿主末回合号同步给事件桥：否则恢复后的下一次输入按 1 预测回合号，
+    // 与宿主真实回合号错位，回放路径的回合分隔线会排到用户块之后（会话区错序）
+    const lastTurn = lastHostTurn(pipeline);
+    // 取单调上界：重放期间若有宿主事件抢先到达并推进了作用域，不回退它
+    if (lastTurn !== undefined)
+      this.#bridge.syncTurn(Math.max(lastTurn, this.#bridge.scope.turn));
   }
 
   /**

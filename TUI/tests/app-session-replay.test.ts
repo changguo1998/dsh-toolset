@@ -9,6 +9,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestApp } from "./helpers/appHarness.ts";
 
+const SESSION = { id: "session-1" };
+
 /** 宿主会话日志样本（真机形制：正文在 message.content[]，工具结果在 message.content[].text）。 */
 function sampleEvents(): Record<string, unknown>[] {
   return [
@@ -48,6 +50,72 @@ function sampleEvents(): Record<string, unknown>[] {
     },
     { type: "turn/end", data: { turn: 1, reason: "completed" } },
   ];
+}
+
+/** 恢复会话的历史事件：按给定宿主回合号各造一问一答（含 turn/start、step、user/message、turn/end）。 */
+function oldTurnEvents(turns: readonly number[]): Record<string, unknown>[] {
+  const events: Record<string, unknown>[] = [];
+  for (const turn of turns) {
+    events.push(
+      { type: "turn/start", data: { turn } },
+      { type: "step/start", data: { turn, step: 1 } },
+      {
+        type: "user/message",
+        data: {
+          id: `u${turn}`,
+          role: "user",
+          content: [{ type: "text", text: `旧问题${turn}` }],
+          source: { kind: "user" },
+        },
+      },
+      {
+        type: "assistant/message",
+        data: {
+          message: { content: [{ type: "text", text: `旧答复${turn}` }] },
+        },
+      },
+      { type: "turn/end", data: { turn, reason: "completed" } },
+    );
+  }
+  return events.map((event, seq) => ({ ...event, seq, time: 1000 + seq }));
+}
+
+/** 恢复后提交一条输入并由宿主开下一回合：取末帧里「新回合分隔线」与「新输入」的先后。 */
+async function newInputRows(
+  oldTurns: readonly number[],
+  hostTurn: number,
+): Promise<string[]> {
+  const { app, renderer, press, flush } = createTestApp({
+    resumedAtLaunch: true,
+    size: { cols: 80, rows: 40 },
+    sessionQuery: queryFace({
+      readSurface: async (id: string) => ({
+        session: { id },
+        events: oldTurnEvents(oldTurns),
+      }),
+    }),
+  });
+  await flush();
+  await flush();
+  press("新");
+  press("问");
+  press("题");
+  press("enter");
+  await flush();
+  let seq = 100;
+  const send = (type: string, data: Record<string, unknown>): void => {
+    app.onSessionEvent(SESSION, { type, seq: seq++, time: 2000 + seq, data });
+  };
+  send("turn/start", { turn: hostTurn });
+  send("step/start", { turn: hostTurn, step: 1 });
+  send("assistant/message", {
+    message: { content: [{ type: "text", text: "新答复" }] },
+  });
+  send("turn/end", { turn: hostTurn, reason: "completed" });
+  await flush();
+  const rows = renderer.frameTexts();
+  app.dispose({ exit: false });
+  return rows;
 }
 
 /** 只挂会话查询面（不挂 sessions：禁用 live 内存事件分支，走 persisted 读取链）。 */
@@ -106,6 +174,35 @@ test("启动即恢复：既有消息与工具记录逐条重放到会话区（th
     "历史节带 history 标记",
   );
   app.dispose({ exit: false });
+});
+
+test("启动即恢复：恢复旧会话后新输入位于宿主回合分隔线下方（回合预测与宿主对齐）", async () => {
+  // 真实旧会话从第 1 回合开始且末回合号较大：修复前本地预测回合号=1 被 firstTurn 守卫吞掉，
+  // 宿主回合分隔线（⇆3）只会在用户块之后出现（输入在分隔线上方）。
+  const rows = await newInputRows([1, 2], 3);
+  const sep = rows.findIndex((row) => row.includes("⇆3"));
+  const user = rows.findIndex((row) => row.includes("新问题"));
+  assert.ok(sep >= 0, `应出现宿主回合分隔线 ⇆3：${JSON.stringify(rows)}`);
+  assert.ok(
+    user > sep,
+    `新输入应在回合分隔线下方：sep=${sep} user=${user}\n${rows.join("\n")}`,
+  );
+  assert.equal(
+    rows.filter((row) => row.includes("⇆3")).length,
+    1,
+    "同一回合只画一条分隔线",
+  );
+});
+
+test("启动即恢复：旧会话末回合号 > 1 时新输入仍落在 ⇆N 分隔线下方", async () => {
+  const rows = await newInputRows([74, 75], 76);
+  const sep = rows.findIndex((row) => row.includes("⇆76"));
+  const user = rows.findIndex((row) => row.includes("新问题"));
+  assert.ok(sep >= 0, `应出现宿主回合分隔线 ⇆76：${JSON.stringify(rows)}`);
+  assert.ok(
+    user > sep,
+    `新输入应在回合分隔线下方：sep=${sep} user=${user}\n${rows.join("\n")}`,
+  );
 });
 
 test("启动即恢复：无恢复标记时不读历史（新会话保持空会话区）", async () => {

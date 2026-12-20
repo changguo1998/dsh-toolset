@@ -333,3 +333,24 @@ test("事件桥：用户提交预测回合号并开新回合", () => {
     { type: "input-status", status: "running" },
   ]);
 });
+
+test("事件桥：syncTurn 对齐恢复历史的宿主末回合号，下一次提交按 +1 预测", () => {
+  const deliveries: BlockDelivery[] = [];
+  const bridge = createEventBridge({
+    dispatch: () => {},
+    applyDelivery: (delivery) => deliveries.push(delivery),
+    now: () => 42,
+  });
+  bridge.syncTurn(75);
+  assert.equal(bridge.scope.turn, 75, "作用域同步到宿主末回合号");
+  bridge.onUserSubmit("续问");
+  assert.equal(bridge.scope.turn, 76, "下一次提交预测为宿主末回合号 + 1");
+  assert.deepEqual(deliveries.slice(-2), [
+    { kind: "turn-start", turn: 76, time: 42 },
+    { kind: "user", turn: 76, step: 0, text: "续问" },
+  ]);
+  bridge.syncTurn(0);
+  assert.equal(bridge.scope.turn, 0, "复位后无已知回合");
+  bridge.onUserSubmit("新会话首问");
+  assert.equal(bridge.scope.turn, 1, "新会话首次提交预测为 1");
+});

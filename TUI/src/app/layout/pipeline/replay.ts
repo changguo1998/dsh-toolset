@@ -16,6 +16,7 @@
 import type { HistoryRow } from "../../state.ts";
 import { isToolCall } from "../content-rules.ts";
 import {
+  allSections,
   createSections,
   applyDelivery,
   type SectionsState,
@@ -329,4 +330,21 @@ export function sectionsFromBuffer(
     };
   }
   return state;
+}
+
+/**
+ * 重放状态里的宿主末回合号（`turnMeta` 最大编号；无回合元数据时回退节序最大回合）。
+ * 无内容 / 无回合 → `undefined`。恢复后据此把事件桥的本地预测起点对齐到宿主回合号。
+ */
+export function lastHostTurn(state: SectionsState): number | undefined {
+  let max = 0;
+  for (const key of state.turnMeta.keys()) {
+    const turn = Number(key);
+    if (Number.isInteger(turn) && turn > max) max = turn;
+  }
+  if (max > 0) return max;
+  for (const section of allSections(state)) {
+    if (section.turn > max) max = section.turn;
+  }
+  return max > 0 ? max : undefined;
 }

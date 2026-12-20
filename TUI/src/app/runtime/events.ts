@@ -730,6 +730,9 @@ function claimTargetOf(event: DshEvent): "next-turn" | "next-step" | undefined {
 /** 事件桥：持有作用域与块身份，把事件展开成两条出口。 */
 export interface EventBridge {
   get scope(): { readonly turn: number; readonly step: number };
+  /** 同步宿主末回合号（历史重放 / 会话切换后）：`onUserSubmit` 的本地预测从该号 +1 起算。
+   *  `turn = 0` 表示尚无已知回合（新会话；下一次提交预测为 1）。 */
+  syncTurn(turn: number): void;
   onEvent(event: DshEvent): void;
   /** 用户提交（本地预测回合号）：开新回合 + 用户块交付 + 状态事实。
    *  `echoText` 是本地回显文本（缺省同发送文本）：`/init` 回显 `/init` 而发送初始化指令。 */
@@ -767,6 +770,9 @@ export function createEventBridge(options: EventBridgeOptions): EventBridge {
   return {
     get scope(): { readonly turn: number; readonly step: number } {
       return scope;
+    },
+    syncTurn(turn: number): void {
+      scope = { turn: Math.max(0, Math.trunc(turn)), step: 0 };
     },
     onEvent(event: DshEvent): void {
       if (event.type === "step" && event.phase === "start") {
