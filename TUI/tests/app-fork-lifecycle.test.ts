@@ -1,8 +1,9 @@
 // TUI/tests/app-fork-lifecycle.test.ts — /fork 子 Agent 句柄生命周期
 //
-// 覆盖：/fork 成功后子句柄在册且不切换活跃；切换会话（/new 与 /session 切换成功）后释放
-// 全部在册子句柄、旧活跃句柄照常释放；退出 / 卸载（dispose）时释放子句柄；切换失败时
-// 不释放子句柄（留待退出释放）；重复 dispose 不重复释放。
+// 覆盖：/fork 成功后子句柄在册且不切换活跃；切换会话（/new、/session 切到非 live 会话，
+// 以及 /session 选中在册 fork 子会话直接采纳切换）后释放其余在册子句柄、旧活跃句柄照常释放；
+// 退出 / 卸载（dispose）时释放子句柄；切换失败时不释放子句柄（留待退出释放）；重复 dispose
+// 不重复释放。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -150,6 +151,54 @@ function makeHistoryQuery(): () => unknown {
   });
 }
 
+/** `/session` 列表替身（带动态 fork 子会话）：在册子会话按创建顺序排最前，均为 live。 */
+function makeHistoryQueryWithForkChildren(
+  trace: LifecycleTrace,
+): () => unknown {
+  return () => ({
+    listSessions: async (): Promise<readonly unknown[]> => [
+      ...trace.forkChildIds.map((id, index) => ({
+        header: { id, createdAt: 9_000 - index, cwd: process.cwd() },
+        live: true,
+        persisted: true,
+      })),
+      {
+        header: { id: "session-1", createdAt: 1_000, cwd: process.cwd() },
+        live: true,
+        persisted: true,
+      },
+      {
+        header: { id: "s-old", createdAt: 2_000, cwd: process.cwd() },
+        live: false,
+        persisted: true,
+      },
+    ],
+    listEvents: async (id: string): Promise<readonly unknown[]> => {
+      const index = trace.forkChildIds.indexOf(id);
+      if (index >= 0) return [{ time: 9_000 - index }];
+      return id === "s-old" ? [{ time: 5_000 }] : [{ time: 1_000 }];
+    },
+    readTitle: async (): Promise<undefined> => undefined,
+    readSurface: async (id: string): Promise<unknown> => ({
+      session: { id },
+      events: [
+        { type: "turn/start", seq: 1, time: 9_000, data: { turn: 1 } },
+        {
+          type: "user/message",
+          seq: 2,
+          time: 9_001,
+          data: {
+            turn: 1,
+            id: "m1",
+            source: { kind: "user" },
+            content: [{ type: "text", text: "分叉子会话第一句" }],
+          },
+        },
+      ],
+    }),
+  });
+}
+
 test("/fork 子句柄：/new 切换后释放全部子句柄，旧活跃句柄照常释放", async () => {
   const trace = makeTrace();
   const source = makeForkSessions();
@@ -243,6 +292,52 @@ test("/fork 子句柄：/session 切换成功后释放子句柄", async () => {
     ["fork", "resume", "dispose-active", "dispose-child"],
   );
   app.dispose({ exit: false });
+});
+
+test("/fork 子句柄：/session 选中在册子会话直接采纳切换，释放旧活跃与其余子句柄", async () => {
+  const trace = makeTrace();
+  const source = makeForkSessions();
+  const { app, press, flush } = createTestApp({
+    sessionId: "session-1",
+    sessions: source.sessions,
+    agents: makeLifecycleAgents(trace),
+    initialHandle: makeInitialHandle(trace),
+    sessionQuery: makeHistoryQueryWithForkChildren(trace),
+  });
+  await runCommand(press, flush, "/fork");
+  await runCommand(press, flush, "/fork");
+  const [first, second] = trace.forkChildIds;
+  assert.ok(first !== undefined && second !== undefined);
+  assert.deepEqual(trace.childDisposes, [], "在册期不释放子句柄");
+
+  await runCommand(press, flush, "/session");
+  assert.equal(app.state.history?.records[0]?.id, first);
+  press("enter");
+  await flush();
+  await settle();
+  await flush();
+
+  assert.equal(
+    app.state.activeSessionId,
+    first,
+    "采纳在册 fork 子句柄成为活跃会话",
+  );
+  assert.equal(app.state.history, null);
+  assert.equal(app.state.sessionTitle, "分叉子会话第一句");
+  assert.deepEqual(
+    trace.childDisposes,
+    [second],
+    "其余在册子句柄释放；采纳的句柄不释放",
+  );
+  assert.deepEqual(trace.activeDisposes, ["session-1"], "旧活跃句柄释放");
+  assert.equal(trace.events.includes("resume"), false, "不调用 agents.resume");
+
+  app.dispose({ exit: false });
+  assert.deepEqual(
+    trace.childDisposes,
+    [second, first],
+    "退出释放活跃子句柄一次，不重复释放已释放的其余子句柄",
+  );
 });
 
 test("/fork 子句柄：切换失败不释放，留待退出时释放", async () => {

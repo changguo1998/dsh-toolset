@@ -52,7 +52,7 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 - 本地命令与宿主同名时保留宿主命令（`c-command` 侧告警 `host-name-conflict`）。
 - 补全候选来自命令目录：`cCommand.completions()` 投影（本仓插件登记）与宿主 `commands.list(undefined)` 全局视图（宿主原生命令 `/compact` / `/feedback` / `/goal`，不经 `cCommand`）按序合并，同名只留先到者；本地界面命令在两侧都优先；`@` 文件提及走宿主 `fileReferences`（60ms 去抖 + 在途取消），服务缺失即整特性关闭。
 - 配置命令：`/settings` 只读 `settings.describe()`（secret 脱敏）；`/config` 解析 `/config [list|show <id>|set <id> <key>=<value>|unset <id> <key>]`，经 `configEditor.edit` 写 profile patch，写入前按 `CONFIG_KEY_TYPES` 校验已知键（宿主无运行时 schema 的键由 TUI 侧兜底），失败 / 无服务只提示。
-- `/fork` 走 rc.4 路线 A：活跃会话 live 数据的 `readonlyView()` → `sessionData.fork`（`at` 取最后事件 seq，空会话不可分叉）→ `agents.createFromData`（`mode:"create"`，沿用当前模型路由），不切换活跃；子 Agent 句柄登记在 `App.#forkHandles`，切换 / 退出 / 卸载时释放；在册期间 `/session` 仅可查看，切走释放后可 resume；错误码按 rc.4 契约中文映射。`/clean` 与 `/cleanquit` 等价，仅打开退出确认面板；`/symbol-unify` 保留开关 / 标题图标 / 快照，当前仓未承接 `symbol-normalizer` 时开启会提示输出原文透传。
+- `/fork` 走 rc.4 路线 A：活跃会话 live 数据的 `readonlyView()` → `sessionData.fork`（`at` 取最后事件 seq，空会话不可分叉）→ `agents.createFromData`（`mode:"create"`，沿用当前模型路由），不切换活跃；子 Agent 句柄登记在 `App.#forkHandles`，切换 / 退出 / 卸载时释放；在册期间 `/session` 选中该子会话时采纳其已持有句柄直接切换（其余子句柄一并释放），外部 live 会话仍不可切；错误码按 rc.4 契约中文映射。`/clean` 与 `/cleanquit` 等价，仅打开退出确认面板；`/symbol-unify` 保留开关 / 标题图标 / 快照，当前仓未承接 `symbol-normalizer` 时开启会提示输出原文透传。
 
 ### 4.1 模型面工具 `c_log`
 

@@ -203,10 +203,10 @@ test("/fork：成功走 sessionData.fork + agents.createFromData，参数/顺序
     ),
     "原 agent 仍在接收输入",
   );
-  // notice 含新会话 id 与 /session 指引（口径与在册期实际能力一致）
+  // notice 含新会话 id 与 /session 指引（在册期可直接经 /session 切换）
   const text = contentText();
   assert.ok(text.includes(`已分叉新会话 ${forkCall.childId}`));
-  assert.ok(text.includes("切换其它会话后可在 /session 中切回"));
+  assert.ok(text.includes("可用 /session 查看或切换"));
   // 子句柄登记在册，未随 fork 结束释放；退出时释放一次
   assert.deepEqual(fixture.trace.childDisposes, []);
   app.dispose({ exit: false });

@@ -135,6 +135,8 @@ export interface PanelDeps {
   readonly agentOptions?: Record<string, unknown> | undefined;
   /** 登记 `/fork` 产出的 live 子 Agent 句柄（控制器在切换 / 退出 / 卸载时统一释放）。 */
   registerForkHandle(handle: AgentSessionHandle, sessionId: string): void;
+  /** 该会话是否由本 TUI 持有在册 `/fork` 子句柄（`/session` 可直接采纳切换）。 */
+  hasForkHandle(id: string): boolean;
   getState(): AppState;
   dispatch(action: StateAction): void;
   notice(text: string, tone?: NoticeTone): void;
@@ -283,8 +285,9 @@ export function localCommandHost(deps: PanelDeps): LocalCommandHost {
  * `agents.createFromData(child, { mode: 'create', agentOptions })`。
  *
  * 旧语义：只创建并登记 live 子会话，不切换活跃；子 Agent 句柄交控制器在切换会话 /
- * 退出 / 卸载时释放。`at` 必填，取源最后事件 seq（`seq - 1`）；空会话没有合法 `at`，
- * 明确提示并失败。所有错误映射为中文提示，不抛穿宿主错误对象。
+ * 退出 / 卸载时释放；在册期间 `/session` 选中该子会话时由控制器采纳其句柄直接切换。
+ * `at` 必填，取源最后事件 seq（`seq - 1`）；空会话没有合法 `at`，明确提示并失败。
+ * 所有错误映射为中文提示，不抛穿宿主错误对象。
  */
 export async function forkCurrentSession(deps: PanelDeps): Promise<void> {
   const sessionId = deps.getState().activeSessionId;
@@ -356,10 +359,7 @@ export async function forkCurrentSession(deps: PanelDeps): Promise<void> {
   }
   const newId = agentSessionIdOf(handle.agent) ?? childId;
   deps.registerForkHandle(handle, newId);
-  deps.notice(
-    `已分叉新会话 ${newId}（切换其它会话后可在 /session 中切回）`,
-    "success",
-  );
+  deps.notice(`已分叉新会话 ${newId}（可用 /session 查看或切换）`, "success");
 }
 
 /** 从 live 会话句柄读只读分叉源数据（rc.4 `Session.readonlyView()`；不读 `events`）。 */
@@ -729,6 +729,7 @@ export function historyPanelHost(deps: PanelDeps): HistoryPanelHost {
         throw error;
       }
     },
+    canAdoptLive: (id) => deps.hasForkHandle(id),
     newSession: () => deps.createHostSession(),
     deleteSession: async (id) => {
       const state = deps.getState();

@@ -50,8 +50,10 @@ export interface HistoryPanelHost {
   readMessages(id: string): Promise<HistoryMessage[]>;
   /** 官方标题（缺失回 undefined，调用方本地兜底） */
   readTitle(id: string): Promise<string | undefined>;
-  /** 切到持久化会话（先取新句柄 → 采纳 → 释放旧句柄）；会话忙时回 `false`，其余失败抛错 */
+  /** 切到目标会话（在册 fork 子句柄直接采纳，否则 `agents.resume`；均释放旧句柄）；忙时回 `false`，其余失败抛错 */
   resumeTo(id: string): Promise<boolean>;
+  /** 该 live 会话是否可由本 TUI 采纳在册 `/fork` 子句柄直接切换 */
+  canAdoptLive(id: string): boolean;
   /** 新建会话（释放旧句柄 → agents.create → 采纳新 agent）；失败抛错 */
   newSession(): Promise<{ id: string }>;
   /** 删除一个持久化会话目录 */
@@ -419,12 +421,18 @@ export function handleHistoryPanelKey(
           const rec = historyVisibleRecords(host.getState())[h.index];
           if (rec === undefined) return;
           if (rec.live) {
-            historyNotice(
-              host,
-              "live 会话不可切换（已是当前活跃或仍在内存在线）",
-              "warn",
-            );
-            return;
+            if (rec.current === true) {
+              historyNotice(host, "已是当前活跃会话", "info");
+              return;
+            }
+            if (!host.canAdoptLive(rec.id)) {
+              historyNotice(
+                host,
+                "live 会话不可切换（仍由其它进程或本 TUI 之外持有）",
+                "warn",
+              );
+              return;
+            }
           }
           void resumeToSession(host, rec.id);
           return;

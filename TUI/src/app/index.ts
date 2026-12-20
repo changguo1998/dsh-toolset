@@ -124,6 +124,7 @@ import {
   type RestoreDeps,
 } from "./controller/restore.ts";
 import {
+  adoptForkHostSession,
   createHostSession,
   resumeHostSession,
   type SessionSwitchDeps,
@@ -1650,6 +1651,15 @@ export class App {
       setHandle: (handle) => {
         this.#handle = handle;
       },
+      takeForkHandle: (id) => {
+        const handle = this.#forkHandles.get(id);
+        if (handle === undefined) return undefined;
+        this.#forkHandles.delete(id);
+        return handle;
+      },
+      putForkHandle: (id, handle) => {
+        this.#forkHandles.set(id, handle);
+      },
       releaseForkHandles: () => this.#releaseForkHandles(),
       adopt: (handle) => {
         this.#handle = handle;
@@ -1699,6 +1709,7 @@ export class App {
       registerForkHandle: (handle, sessionId) => {
         this.#forkHandles.set(sessionId, handle);
       },
+      hasForkHandle: (id) => this.#forkHandles.has(id),
       getState: () => this.#state,
       dispatch: (action) => this.dispatch(action),
       notice: (text, tone) => this.#notice(text, tone),
@@ -1851,9 +1862,13 @@ export class App {
     }
   }
 
-  /** 切到持久化会话（`controller/session-switch.ts`）。 */
+  /** 切到持久化会话（`/session` 切换 / `/continue`；在册 fork 子会话走句柄采纳）。 */
   async #resumeHostSession(id: string): Promise<void> {
-    await resumeHostSession(this.#sessionSwitchDeps(), id);
+    if (this.#forkHandles.has(id)) {
+      await adoptForkHostSession(this.#sessionSwitchDeps(), id);
+    } else {
+      await resumeHostSession(this.#sessionSwitchDeps(), id);
+    }
     this.#cleanAfterSwitch();
   }
 

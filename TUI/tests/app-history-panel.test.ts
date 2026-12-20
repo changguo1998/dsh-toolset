@@ -41,7 +41,11 @@ async function runCommand(
  * （真宿主同口径；不这样让替身跟着变，删后的「重拉列表」会把已删记录带回来）。
  */
 function sessionQuery(
-  options: { empty?: boolean; dirs?: Record<string, string> } = {},
+  options: {
+    empty?: boolean;
+    dirs?: Record<string, string>;
+    extraLive?: boolean;
+  } = {},
 ): () => unknown {
   const rows = [
     {
@@ -54,6 +58,15 @@ function sessionQuery(
       live: false,
       persisted: true,
     },
+    ...(options.extraLive === true
+      ? [
+          {
+            header: { id: "s-live-ext", createdAt: 2_000, cwd: CWD },
+            live: true,
+            persisted: true,
+          },
+        ]
+      : []),
   ];
   return () => ({
     listSessions: async () =>
@@ -68,7 +81,11 @@ function sessionQuery(
           ? { title: "旧会话标题" }
           : undefined,
     listEvents: async (id: string) =>
-      id === "s-old" ? [{ time: 5_000 }] : [{ time: 4_000 }],
+      id === "s-old"
+        ? [{ time: 5_000 }]
+        : id === "s-live-ext"
+          ? [{ time: 6_000 }]
+          : [{ time: 4_000 }],
     readSurface: async (id: string) =>
       options.empty === true
         ? { session: { id }, events: [] }
@@ -151,6 +168,46 @@ test("/session：面板态按键不落输入区（列表阶段吞键，Esc 关�
   assert.notEqual(app.state.history, null);
   press("escape");
   assert.equal(app.state.history, null);
+  app.dispose({ exit: false });
+});
+
+test("/session：选中当前活跃 live 会话只提示，不切换也不报错", async () => {
+  const { app, press, flush } = createTestApp({
+    sessionId: "s-cur",
+    sessionQuery: sessionQuery(),
+    agents,
+  });
+  await runCommand(press, flush, "/session");
+  assert.equal(app.state.history?.records.length, 2);
+  // 列表顺序 s-old、s-cur；下移到当前活跃行
+  press("down");
+  assert.equal(app.state.history?.index, 1);
+  press("enter");
+  await flush();
+  await settle();
+  assert.equal(app.state.activeSessionId, "s-cur");
+  assert.equal(app.state.history?.phase, "list");
+  assert.match(app.state.history?.result ?? "", /已是当前活跃会话/);
+  app.dispose({ exit: false });
+});
+
+test("/session：非本 TUI 在册的外部 live 会话仍不可切换", async () => {
+  const { app, press, flush } = createTestApp({
+    sessionId: "s-cur",
+    sessionQuery: sessionQuery({ extraLive: true }),
+    agents,
+  });
+  await runCommand(press, flush, "/session");
+  assert.equal(app.state.history?.records[0]?.id, "s-live-ext");
+  press("enter");
+  await flush();
+  await settle();
+  assert.equal(app.state.activeSessionId, "s-cur");
+  assert.equal(app.state.history?.phase, "list");
+  assert.match(
+    app.state.history?.result ?? "",
+    /live 会话不可切换（仍由其它进程或本 TUI 之外持有）/u,
+  );
   app.dispose({ exit: false });
 });
 
