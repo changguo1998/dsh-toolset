@@ -1,16 +1,12 @@
 // TUI/tests/app-session-switch-backfill.test.ts — 切换会话后的宿主日志末态回填与退出清理上屏
 //
 // 覆盖：① 切到另一个会话后立刻按该会话日志末条重填模型段（不等第一条事件）；
-// ② 退出确认「退出」时先把空会话清理进度渲染到回合区，再释放句柄退出。
+// ② Ctrl+D 退出确认「退出」时先把空会话清理进度渲染到回合区，再释放句柄退出。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestApp } from "./helpers/appHarness.ts";
 import { EXIT_CONFIRM_PANEL_ID } from "../src/app/adapter/exit-guards.ts";
-
-function typeLine(press: (key: string) => void, line: string): void {
-  for (const ch of line) press(ch);
-}
 
 function settle(ms = 10): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -117,7 +113,7 @@ test("切换会话：日志里的 goal/change clear 走 clear 分支（被清 go
   app.dispose({ exit: false });
 });
 
-test("退出确认「退出」：清理进度进回合区，随后退出", async () => {
+test("Ctrl+D 退出确认「退出」：清理进度进回合区，随后退出", async () => {
   const exits: number[] = [];
   // 宿主原始记录形状（`isEmpty` 由适配层探针算出，这里给「只有系统事件」的回执）
   const records = [
@@ -135,8 +131,7 @@ test("退出确认「退出」：清理进度进回合区，随后退出", async
       readSurface: async () => ({ events: [] }),
     }),
   });
-  typeLine(press, "/cleanquit");
-  press("enter");
+  press("d", { ctrl: true });
   await settle();
   assert.equal(app.state.question?.id, EXIT_CONFIRM_PANEL_ID);
   // 退出确认面板的选项顺序：取消 / 退出 / 清理并退出（/restart 仅在交接文件声明时）

@@ -1,15 +1,21 @@
 // TUI/tests/app-exit-commands.test.ts — 退出链命令（批次 C）：/cleanquit 与 /restart
 //
-// 覆盖：`/cleanquit` 打开退出确认面板（不直接删会话）；确认「清理并退出」走删除 + 退出；
+// 覆盖：`/cleanquit` 直接清理并退出（不弹面板）；
 // `/restart` 在启动器声明交接文件时写入会话 id 并以退出码 75 退出，未声明时只提示不退出。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestApp } from "./helpers/appHarness.ts";
-import { EXIT_CONFIRM_PANEL_ID } from "../src/app/adapter/exit-guards.ts";
 
 function typeLine(press: (key: string) => void, line: string): void {
   for (const ch of line) press(ch);
@@ -37,15 +43,31 @@ function clearRestartEnv(): () => void {
   };
 }
 
-test("/cleanquit 打开退出确认面板，不直接退出", async () => {
-  const exits: number[] = [];
-  const { app, press } = createTestApp({ exit: (code) => exits.push(code) });
-  typeLine(press, "/cleanquit");
-  press("enter");
-  await settle();
-  assert.equal(app.state.question?.id, EXIT_CONFIRM_PANEL_ID);
-  assert.deepEqual(exits, []);
-  app.dispose({ exit: false });
+test("/cleanquit 直接清理并退出，不弹退出确认面板", async () => {
+  const root = mkdtempSync(join(tmpdir(), "tui-cleanquit-"));
+  const sessionDir = join(root, "proj", "session-1");
+  mkdirSync(sessionDir, { recursive: true });
+  writeFileSync(join(sessionDir, "session.v3.jsonl.zstd"), "x");
+  const prev = process.env["DSH_TUI_SESSION_ROOT"];
+  process.env["DSH_TUI_SESSION_ROOT"] = root;
+  try {
+    const exits: number[] = [];
+    const { app, press } = createTestApp({
+      sessionId: "session-1",
+      exit: (code) => exits.push(code),
+    });
+    typeLine(press, "/cleanquit");
+    press("enter");
+    await settle();
+    assert.equal(app.state.question, null, "不弹退出确认面板");
+    assert.deepEqual(exits, [0]);
+    assert.equal(existsSync(sessionDir), false, "本会话目录已删除");
+    app.dispose({ exit: false });
+  } finally {
+    if (prev === undefined) delete process.env["DSH_TUI_SESSION_ROOT"];
+    else process.env["DSH_TUI_SESSION_ROOT"] = prev;
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("/restart 未声明交接文件时只提示、不退出", async () => {

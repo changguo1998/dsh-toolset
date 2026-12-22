@@ -1,7 +1,7 @@
 // TUI/tests/exit-flow.test.ts — 退出链（清理并退出 / 空会话清理 / 超时 / 初始句柄托管）
 //
-// 覆盖：#2/#3/#5/#6/#8 相关行为——/cleanquit 删本会话后退出、初始句柄由 App 释放、
-// 退出空会话清理进度与结果提示、清理超时兜底、清理失败提示。
+// 覆盖：#2/#3/#5/#6/#8 相关行为——Ctrl+D 确认面板「清理并退出」删本会话后退出、
+// 初始句柄由 App 释放、退出空会话清理进度与结果提示、清理超时兜底、清理失败提示。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestApp } from "./helpers/appHarness.ts";
+import { EXIT_CONFIRM_PANEL_ID } from "../src/app/adapter/exit-guards.ts";
 
 function settle(ms = 10): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -47,7 +48,7 @@ test("初始句柄归 App 托管：dispose 时释放一次", () => {
   assert.equal(disposed, 1, "初始句柄释放一次");
 });
 
-test("/cleanquit 确认「清理并退出」：删本会话目录后以 0 退出", async () => {
+test("Ctrl+D 打开退出确认面板，选「清理并退出」：删本会话目录后以 0 退出", async () => {
   const dirs = makeRoot();
   const prev = process.env["DSH_TUI_SESSION_ROOT"];
   process.env["DSH_TUI_SESSION_ROOT"] = dirs.root;
@@ -57,9 +58,9 @@ test("/cleanquit 确认「清理并退出」：删本会话目录后以 0 退出
       sessionId: "session-1",
       exit: (code) => exits.push(code),
     });
-    typeLine(press, "/cleanquit");
-    press("enter");
+    press("d", { ctrl: true });
     await settle();
+    assert.equal(app.state.question?.id, EXIT_CONFIRM_PANEL_ID);
     // 选项：取消（0）/ 退出（1）/ 清理并退出（2）→ 下移两次后 Enter
     press("down");
     press("down");

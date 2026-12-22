@@ -1,7 +1,7 @@
 // TUI/src/app/controller/lifecycle.ts — 运行期节拍、命令目录同步、空会话清理与退出链（自 App 控制器搬出, 行为不变）
 //
 // 职责: 运行中闪烁一拍、宿主命令目录同步、启动/退出阶段的空会话清理、审批面板答复、
-//   以及 Ctrl+C 双击 → 退出确认面板 → 完成退出 / 重启的动作链。
+//   以及 Ctrl+C 双击 / Ctrl+D → 退出确认面板 → 完成退出 / 重启的动作链。
 // 边界: 启动装配（`#start`）与收尾释放（`#stop`）留在控制器 —— 它们直接接 renderer / frameLoop /
 //   各探针与定时器, 属装配面; 本文件只经 `LifecycleDeps` 的结构面做事。
 
@@ -367,7 +367,7 @@ export function requestExit(deps: LifecycleDeps): void {
   requestExitConfirm(deps);
 }
 
-/** 退出确认面板（合成问答面板）：取消 / 退出 / 清理并退出 / [重启]（旧代同序同文案） */
+/** 退出确认面板（Ctrl+C 双击 / Ctrl+D 触发；合成问答面板）：取消 / 退出 / 清理并退出 / [重启]（旧代同序同文案） */
 export function requestExitConfirm(deps: LifecycleDeps): void {
   if (deps.getState().question !== null) return;
   const options = [
@@ -428,7 +428,7 @@ export function answerExitConfirm(
 }
 
 /**
- * 退出流程（旧代同口径）：先跑退出阶段空会话清理并**把进度渲染到回合区**（不是裸写
+ * 退出流程（/quit、/cleanquit 与退出确认面板选项共用；旧代同口径）：先跑退出阶段空会话清理并**把进度渲染到回合区**（不是裸写
  * stderr），清理完成后再释放句柄与渲染器；`cleanCurrent` 时在句柄释放后、渲染器关闭前
  * 删本会话目录，最后退出。
  *

@@ -490,12 +490,12 @@ export const LOCAL_COMMANDS: readonly {
   {
     name: "cleanquit",
     route: "quit-clean",
-    desc: "删本会话记录与历史后退出（弹确认面板，不可恢复）",
+    desc: "删本会话记录与历史后直接退出（不可恢复）",
   },
   {
     name: "clean",
     route: "quit-clean",
-    desc: "同 /cleanquit（清理本会话并退出，需确认）",
+    desc: "同 /cleanquit（清理本会话并直接退出）",
   },
   {
     name: "restart",

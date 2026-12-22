@@ -2,14 +2,22 @@
 //
 // 覆盖：/fork 经 rc.4 路线 A（live 会话 readonlyView → sessionData.fork → agents.createFromData）
 // 成功 / 不切换活跃 / 不依赖 Session.events / 错误码映射 / 缺服务 / 缺会话 / 空会话；
-// /clean 等价 /cleanquit；`/memory <子命令>` 交宿主 c-memory 命令（无参才开本地面板）；
+// /clean 等价 /cleanquit（均直接清理并退出）；`/memory <子命令>` 交宿主 c-memory 命令（无参才开本地面板）；
 // /agents /jobs 提示行语义。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createTestApp } from "./helpers/appHarness.ts";
 import { commandPanelHint } from "../src/app/layout/hints.ts";
-import { EXIT_CONFIRM_PANEL_ID } from "../src/app/adapter/exit-guards.ts";
 import { forkErrorMessage } from "../src/app/adapter/session-records.ts";
 
 function settle(ms = 10): Promise<void> {
@@ -424,18 +432,32 @@ test("/fork：错误码映射覆盖 rc.4 四码、持久化错误与旧 OPEN_TUR
   );
 });
 
-test("/clean：等价 /cleanquit，打开退出确认面板而不直接退出", async () => {
-  const exits: number[] = [];
-  const { app, press, flush } = createTestApp({
-    exit: (code) => exits.push(code),
-  });
-  typeLine(press, "/clean");
-  press("enter");
-  await settle();
-  await flush();
-  assert.equal(app.state.question?.id, EXIT_CONFIRM_PANEL_ID);
-  assert.deepEqual(exits, []);
-  app.dispose({ exit: false });
+test("/clean：等价 /cleanquit，直接清理本会话并退出", async () => {
+  const root = mkdtempSync(join(tmpdir(), "tui-clean-"));
+  const sessionDir = join(root, "proj", "session-1");
+  mkdirSync(sessionDir, { recursive: true });
+  writeFileSync(join(sessionDir, "session.v3.jsonl.zstd"), "x");
+  const prev = process.env["DSH_TUI_SESSION_ROOT"];
+  process.env["DSH_TUI_SESSION_ROOT"] = root;
+  try {
+    const exits: number[] = [];
+    const { app, press, flush } = createTestApp({
+      sessionId: "session-1",
+      exit: (code) => exits.push(code),
+    });
+    typeLine(press, "/clean");
+    press("enter");
+    await settle(20);
+    await flush();
+    assert.equal(app.state.question, null, "不弹退出确认面板");
+    assert.deepEqual(exits, [0]);
+    assert.equal(existsSync(sessionDir), false, "本会话目录已删除");
+    app.dispose({ exit: false });
+  } finally {
+    if (prev === undefined) delete process.env["DSH_TUI_SESSION_ROOT"];
+    else process.env["DSH_TUI_SESSION_ROOT"] = prev;
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("/memory：带参转发宿主 c-memory 命令；无参开本地面板", async () => {

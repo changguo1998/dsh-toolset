@@ -121,11 +121,12 @@ test("/help：宿主命令表的原生命令也列进命令表", async () => {
   app.dispose({ exit: false });
 });
 
-test("/quit：收尾后按退出码 0 退出进程", () => {
+test("/quit：直接收尾后按退出码 0 退出进程（不弹面板）", () => {
   const codes: number[] = [];
   const { app, press } = createTestApp({ exit: (code) => codes.push(code) });
   typeLine(press, "/quit");
   press("enter");
+  assert.equal(app.state.question, null, "不弹退出确认面板");
   assert.deepEqual(codes, [0]);
   app.dispose({ exit: false });
 });

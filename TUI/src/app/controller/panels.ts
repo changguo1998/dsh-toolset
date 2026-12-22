@@ -162,10 +162,9 @@ export interface PanelDeps {
   selectModelSpec(spec: string): void;
   selectProvider(provider: string): void;
   selectEffort(level: string): void;
-  requestExitConfirm(): void;
   quitRestart(): void;
-  /** 退出：先 dispose 再 exit（控制器实现）。 */
-  quit(): void;
+  /** 退出：先 dispose 再 exit；`cleanCurrent` 为真时同时删本会话记录（控制器实现）。 */
+  quit(options?: { cleanCurrent?: boolean }): void;
   exit(code: number): void;
   stopPanelKeepalive(): void;
   /** 起一份面板保鲜定时（控制器持有句柄）。 */
@@ -251,9 +250,9 @@ export function localCommandHost(deps: PanelDeps): LocalCommandHost {
         deps.startKeepalive(command, query, listPanelHost(deps));
       }
     },
-    quit: () => {
-      // `/quit` 与退出确认面板「退出」共用清理链（finishExit 内部负责 dispose 与 exit）
-      deps.quit();
+    quit: (options) => {
+      // `/quit` 与 `/cleanquit` 共用清理链（finishExit 内部负责 dispose 与 exit）
+      deps.quit(options);
     },
     copyLastReply: () => deps.copyLastReply(),
     sendInitPrompt: () => deps.sendInitPrompt(),
@@ -265,7 +264,6 @@ export function localCommandHost(deps: PanelDeps): LocalCommandHost {
     selectModelSpec: (spec) => deps.selectModelSpec(spec),
     selectProvider: (provider) => deps.selectProvider(provider),
     selectEffort: (level) => deps.selectEffort(level),
-    requestExitConfirm: () => deps.requestExitConfirm(),
     requestRestart: () => {
       // 无启动器声明交接文件时只提示、不退出（旧代 /restart 口径；退出确认面板不列该项）
       if (restartHandoffPath() === undefined) {

@@ -1736,11 +1736,12 @@ export class App {
       selectModelSpec: (spec) => this.#actions.selectModelSpec(spec),
       selectProvider: (provider) => this.#actions.selectProvider(provider),
       selectEffort: (level) => this.#actions.selectEffort(level),
-      requestExitConfirm: () => this.#requestExitConfirm(),
       quitRestart: () => this.#quitRestart(),
-      // `/quit` 走统一收尾清理链（clean empty → 释放 → exit 0）
-      quit: () => {
-        void finishExit(this.#lifecycleDeps(), { cleanCurrent: false });
+      // `/quit` 与 `/cleanquit` 走统一收尾清理链（clean empty → 释放 → [删本会话] → exit 0）
+      quit: (options) => {
+        void finishExit(this.#lifecycleDeps(), {
+          cleanCurrent: options?.cleanCurrent === true,
+        });
       },
       exit: (code) => this.#exit(code),
       stopPanelKeepalive: () => this.#actions.stopPanelKeepalive(),
@@ -2062,7 +2063,7 @@ export class App {
     requestExit(this.#lifecycleDeps());
   }
 
-  /** 退出确认面板（合成问答面板）：取消 / 退出 / 清理并退出 / [重启]（旧代同序同文案） */
+  /** 退出确认面板（Ctrl+C 双击 / Ctrl+D 触发）：取消 / 退出 / 清理并退出 / [重启]（旧代同序同文案） */
   #requestExitConfirm(): void {
     requestExitConfirm(this.#lifecycleDeps());
   }

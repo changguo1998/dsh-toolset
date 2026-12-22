@@ -81,12 +81,10 @@ export interface LocalCommandHost {
   selectProvider(provider: string): void;
   /** /effort <level>：只改思考等级 */
   selectEffort(level: string): void;
-  /** 打开退出确认面板（/cleanquit 与退出键共用） */
-  requestExitConfirm(): void;
   /** 直接重启（/restart：写交接文件 + 退出码 75） */
   requestRestart(): void;
-  /** 收尾后退出进程 */
-  quit(): void;
+  /** 收尾后退出进程；`cleanCurrent` 为真时同时删本会话记录（/cleanquit） */
+  quit(options?: { cleanCurrent?: boolean }): void;
 }
 
 /** 把「某几类设为 on / 某几类设为 off」拆成两次 `activity-show`（action 只收一个布尔）。 */
@@ -449,8 +447,8 @@ export function runLocalCommand(
     case "detect-char-width":
       return runDetectCharWidth(host);
     case "quit-clean":
-      // 旧代 /cleanquit：先弹退出确认面板（默认高亮取消），由面板驱动删除与退出
-      host.requestExitConfirm();
+      // /cleanquit：直接走清理并退出流程，不再弹退出确认面板
+      host.quit({ cleanCurrent: true });
       return { kind: "success" };
     case "quit-restart":
       host.requestRestart();
