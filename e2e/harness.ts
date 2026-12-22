@@ -158,6 +158,18 @@ function shq(value: string): string {
 }
 
 /**
+ * e2e 子进程环境：在 `process.env` 之上叠加覆盖，并清掉 herdr 握手变量。
+ * 否则在 herdr 面板内跑 e2e 时，被测 TUI 会继承当前 pane 的握手信息并把状态上报到真实面板。
+ */
+function e2eChildEnv(overrides: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...overrides };
+  for (const key of ["HERDR_ENV", "HERDR_SOCKET_PATH", "HERDR_PANE_ID"]) {
+    delete env[key];
+  }
+  return env;
+}
+
+/**
  * 起一次 TUI 并捕获屏幕文本。
  *
  * 输入按 `steps` 的分秒投递到 PTY 的 stdin；`totalMs` 到点后杀掉进程。
@@ -212,8 +224,7 @@ export function runTui(options: RunTuiOptions): {
     {
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
-      env: {
-        ...process.env,
+      env: e2eChildEnv({
         // 本地网关不走代理：宿主把 all_proxy 当 SOCKS 时会拒绝并把请求发不出去
         ALL_PROXY: "",
         all_proxy: "",
@@ -226,7 +237,7 @@ export function runTui(options: RunTuiOptions): {
         TERM: "xterm-256color",
         COLUMNS: "120",
         LINES: "30",
-      },
+      }),
     },
   );
   const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;

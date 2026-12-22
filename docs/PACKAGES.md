@@ -12,7 +12,7 @@
 
 ## TUI
 
-`TUI/src/app/` 状态与纯函数层（state/layout），`TUI/src/app/controller/` 控制器可拆件（panels / lifecycle / restore / session-switch / command-actions，各自只经结构面工作），`TUI/src/renderer/` 终端渲染层，`TUI/src/app/adapter/` 插拔适配层。
+`TUI/src/app/` 状态与纯函数层（state/layout），`TUI/src/app/controller/` 控制器可拆件（panels / lifecycle / restore / session-switch / command-actions，各自只经结构面工作），`TUI/src/renderer/` 终端渲染层，`TUI/src/app/adapter/` 插拔适配层（含宿主事件适配与 herdr 面板状态上报）。
 
 ## 插件（20 个）
 

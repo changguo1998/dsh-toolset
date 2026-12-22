@@ -32,6 +32,11 @@ import {
 import { asAgentSessionHandle } from "./app/adapter/host-agents.ts";
 import { isSideSessionDir } from "./app/adapter/session-paths.ts";
 import {
+  createHerdrStatusReporter,
+  type HerdrStatusReporter,
+  type TuiHerdrConfig,
+} from "./app/adapter/herdr-status.ts";
+import {
   attachEffect,
   createWarner,
   onHostEvent,
@@ -79,6 +84,8 @@ export interface TuiPluginConfig extends TuiConfigPatch {
   theme?: ThemeId | undefined;
   /** 用户块左缘/回复右缘对称留空（列数 0..20，缺省 4；非法回退默认并告警） */
   messageGutter?: number | undefined;
+  /** herdr 面板状态上报配置（旧版 `herdr-integration` 口径；未在 herdr 内时整段空转） */
+  herdr?: TuiHerdrConfig | undefined;
 }
 
 /** `ctx.agents` 的结构面（只取 7a 需要的两项）。 */
@@ -153,6 +160,8 @@ export interface AssembleOptions {
   config?: TuiPluginConfig | undefined;
   /** 测试注入：替代真实终端 renderer */
   renderer?: Renderer | undefined;
+  /** 测试注入：herdr 握手环境变量（缺省 `process.env`；用例传空对象隔离环境） */
+  env?: NodeJS.ProcessEnv | undefined;
 }
 
 /** 装配结果。 */
@@ -358,6 +367,8 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     mergedConfig.approval?.timeoutMs,
     config.approvalTimeoutMs,
   );
+  // herdr 上报器在 App 建成后创建；App 的会话切换回调经此闭包转交（切换 / 新建成功即同步）
+  let herdr: HerdrStatusReporter | undefined;
   const app = new App({
     renderer,
     agent,
@@ -378,6 +389,7 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     // 空会话自动清理（旧代缺省开启：未配置即 true）
     autoCleanEmpty: mergedConfig.session?.autoCleanEmpty ?? true,
     ...(sessionId === undefined ? {} : { sessionId }),
+    onSessionChange: (id) => herdr?.onActiveSession(id),
     // /new 与 /session 切换也走 agents.create / agents.resume：沿用同一模型路由
     ...(Object.keys(agentOptions).length === 0 ? {} : { agentOptions }),
     boundary: () => readService<unknown>(ctx, "cBoundary"),
@@ -437,8 +449,20 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
   });
 
   const unbinds: (() => void)[] = [];
+  // herdr 面板状态上报（旧版 `herdr-integration` 语义）：握手变量齐全才启用，否则空转；
+  // 审批 / 问答应答处包住 `trackBlocked`，不认领请求、不影响面板与真实裁定。
+  const reporter = createHerdrStatusReporter({
+    ctx,
+    config: config.herdr,
+    env: options.env,
+    activeSessionId: () => app.state.activeSessionId,
+    warn: (message: string): void => warnOnce(`herdr:${message}`, message),
+  });
+  herdr = reporter;
+  if (sessionId !== undefined) reporter.onActiveSession(sessionId);
   unbinds.push(
     onHostEvent(ctx, "session/event", (session, event) => {
+      reporter.onSessionEvent(session, event);
       app.onSessionEvent(session, event);
     }),
   );
@@ -449,6 +473,7 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
   );
   unbinds.push(
     onHostEvent(ctx, "agent/status", (payload) => {
+      reporter.onAgentStatus(payload);
       app.onAgentStatus(payload);
     }),
   );
@@ -470,18 +495,22 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
   // 审批应答链：waterfall 应答者（返回裁定词即裁定；无人应答由宿主 fail-closed）
   unbinds.push(
     onHostEvent(ctx, "approval/request", (request, next) =>
-      app.approvalAnswerer(
-        request,
-        next as () => Promise<
-          "allowed-once" | "rejected" | "cancelled" | "unavailable"
-        >,
+      reporter.trackBlocked("approval", "waiting for approval", () =>
+        app.approvalAnswerer(
+          request,
+          next as () => Promise<
+            "allowed-once" | "rejected" | "cancelled" | "unavailable"
+          >,
+        ),
       ),
     ),
   );
   // 问答应答链：waterfall 应答者（返回整批答案即占用请求；无人应答由宿主报 NO_PROVIDER）
   unbinds.push(
     onHostEvent(ctx, "user-questions/request", (request, next) =>
-      app.questionAnswerer(request, next as () => Promise<QuestionAnswer>),
+      reporter.trackBlocked("ask-user", "waiting for user", () =>
+        app.questionAnswerer(request, next as () => Promise<QuestionAnswer>),
+      ),
     ),
   );
 
@@ -555,6 +584,8 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     disposed = true;
     disposeCLogTool();
     for (const unbind of unbinds) unbind();
+    // 上报器收尾：移除 process exit 监听并异步 release（退出路径的同步 release 在 exit 监听里）
+    reporter.dispose();
     // 句柄（含初始句柄）由 App 托管释放；不再在此重复释放
     app.dispose(teardown);
   };

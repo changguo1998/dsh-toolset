@@ -31,6 +31,13 @@
   # 本文件未重述的键沿用 tui.config.json 的值，两边都没有才用插件默认。
   config:
     theme: dark
+    # herdr 面板状态上报（旧版 herdr-integration，已并入 TUI；仅在 herdr 内由握手环境变量
+    # 启用，缺省即可，需覆盖时取消注释；键说明见 TUI/README.md）
+    # herdr:
+    #   source: dsh
+    #   agent: dsh
+    #   attemptTimeoutMs: 500
+    #   refreshIntervalMs: 20000
     # 布局：回合区高分母 / 分隔行锚定（half = 屏幕中线）/ 排列方式（auto = 按黄金比自动选
     # 上下或左右）/ 状态列宽分母
     layout:
@@ -247,7 +254,7 @@
 # ── 从旧代 fff 用户层迁移时的对照（2026-12-13）────────────────────────────────
 # 旧代 profile 里下面这些条目在新代**没有对应插件**，迁移时删掉即可（新代由 bundles 加载的
 # 21 个包承担，勿在用户层手写）：
-#   herdr-integration（新代由 c-spawn 拉起 herdr 会话）
+#   herdr-integration（状态上报已并入 TUI，见 TUI/README.md；拉起会话仍由 c-spawn 承担）
 #   memory-base（→ c-memory）、coagent（→ c-spawn）、security-guard（→ c-boundary /
 #   c-constrain / c-guide 三包分工）
 #   ast-tools / fs-digest / hash-edit / code-map（新代工具面是 c-file / c-parse / c-run 等

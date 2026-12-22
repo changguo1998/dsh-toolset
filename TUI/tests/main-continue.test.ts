@@ -22,6 +22,11 @@ import { isSideSessionDir } from "../src/app/adapter/session-paths.ts";
 import { createFakeRenderer } from "./helpers/fakeRenderer.ts";
 import { createFakeAgent } from "./helpers/appHarness.ts";
 
+// 隔离宿主环境里的 herdr 握手变量：本文件不测 herdr 上报，避免在 herdr 面板内跑测时外发状态
+for (const key of ["HERDR_ENV", "HERDR_SOCKET_PATH", "HERDR_PANE_ID"]) {
+  delete process.env[key];
+}
+
 interface Recorded {
   created: unknown[];
   resumed: unknown[];

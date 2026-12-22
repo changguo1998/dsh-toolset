@@ -49,7 +49,7 @@ dsh --profile <profile> --model <provider>/<model>:high   # 启动即切模型�
 配置三源，优先级 **profile patch > 包内 `TUI/tui.config.json` > 内置默认**（段内逐键浅合并，
 见 `src/app/config.ts` 的 `mergeTuiConfig`）。profile patch 指 `cordis.patch.yml` 里 `- id: tui`
 的 `config` 段；可覆盖 TUI 配置段（主题段在 patch 里叫 `colorschema`，文件名 `theme`），另加本插件运行项
-（`resume` / `continueLatest` / `cwd` / `approvalTimeoutMs` / `frameIntervalMs` / `theme` / `messageGutter`，见上表）。
+（`resume` / `continueLatest` / `cwd` / `approvalTimeoutMs` / `frameIntervalMs` / `theme` / `messageGutter` / `herdr`，见上表与下一节）。
 旧 `localLog` 段与旧模型回落键已移除（裁定 16C/17C）；`/config` 仍为兼容保留旧键类型表，但运行期不消费。
 
 配置热更新（`internal/update` 钩子，`src/app/config-hot-update.ts`）：**一律不重建 fiber**，避免连带退出会话；
@@ -78,6 +78,56 @@ dsh --profile <profile> --model <provider>/<model>:high   # 启动即切模型�
 `/settings`（只读，`ns：value` 每行，secret 脱敏）与 `/config [list|show <id>|set <id> <key>=<value>|unset <id> <key>]`
 （经宿主 `configEditor.edit` 写配置 patch：一般写 profile patch，条目被 home patch 覆盖时写 home patch；失败 / 无服务只提示）分属两个命令面；`/config` 写入后由宿主 HMR
 触发 `internal/update`，按上述热更新口径处理。
+
+## herdr 面板状态显示（旧版 herdr-integration）
+
+TUI 同时承担旧版 `herdr-integration` 的面板桥：dsh 在 herdr 面板内运行时，向当前 herdr pane 上报 agent 状态与会话引用，供 herdr 面板显示 working / blocked / idle。**只有握手环境变量齐全才启用**，否则整段空转（不订阅事件、不连 socket、不挂定时器）：
+
+| 编号 | 环境变量            | 作用                         |
+| ---- | ------------------- | ---------------------------- |
+| 1    | `HERDR_ENV`         | 必须为 `1`                   |
+| 2    | `HERDR_SOCKET_PATH` | herdr unix socket 路径，非空 |
+| 3    | `HERDR_PANE_ID`     | 当前 pane id，非空           |
+
+能力与旧版对齐：
+
+1. **状态上报**：订阅 `agent/status`，按根 agent（`ctx.agents.list()` 中排除 `session.header.origin === "subagent"` 与 `delegationDepth > 0` 的会话；`side` / `rewind` 子会话与普通会话均算根；兼容旧宿主 `roots()`）的实时状态推导并上报 `working` / `blocked` / `idle`；启动时同步既有根 agent 并强制上报一次；同状态 + 同 message 不重复发送。
+2. **blocked 事件桥**：三类来源各自计数，任一 pending 即上报 `blocked`，全部解除才回落：
+
+| 编号 | 来源                     | 触发                                                               | message                |
+| ---- | ------------------------ | ------------------------------------------------------------------ | ---------------------- |
+| 1    | `approval/request`       | 审批请求 pending                                                   | `waiting for approval` |
+| 2    | `user-questions/request` | ask_user_question 提问 pending                                     | `waiting for user`     |
+| 3    | `session/event`          | `turn/end` 且 `reason` 为 `blocked`（字符串或 `{kind:'blocked'}`） | `waiting for input`    |
+
+前两者以观察者身份包住 TUI 自己的应答者调用（begin → await 面板应答 → finally 解除），不认领请求、不影响裁决；第三类由下一次 `turn/start` 解除。三类来源都带各自的 message。
+3. **压缩期工作中**：`compaction/start` 到配对 `compaction/end` 之间上报 `working`（message `compacting context`）；只认当前根会话的压缩，`end` 带 `error` 也照常回落，blocked 优先级不变。
+4. **会话上报与切换**：启动、`--resume`、`/session`、`/continue`、`/new` 与在册 `/fork` 采纳时即时发 `pane.report_agent_session`（首次带 `session_start_source: "startup"`，之后省略）；切换时清掉上一会话遗留的 turn 阻塞与在途压缩，并按当前根列表重算活跃状态；只认 TUI 当前活跃会话，旧会话迟到的事件不会把会话引用切回。
+5. **退出释放**：进程 `exit` 时同步子进程尽力发 `pane.release_agent`；插件卸载 / HMR 走异步 `release`，保证面板不残留本 agent。
+6. **协议与自愈**：三个 method（`pane.report_agent_session` / `pane.report_agent` / `pane.release_agent`）走换行分隔 JSON 的短连接；`seq` 逐条取 `max(上一条 + 1, Date.now() * 1000)`；首档等响应超时 `attemptTimeoutMs`（缺省 500ms）失败后立即补发一次（上限 1500ms）；状态串行排队、同刻多条只留最新；按 `refreshIntervalMs`（缺省 20s）周期原样重发以夺回 herdr 侧丢失的 pane 归属。
+
+配置（`- id: tui` 下 `config.herdr`，四项均可选；仅需覆盖缺省时写）：
+
+```yaml
+- id: tui
+  name: "@dsh-toolset/tui"
+  config:
+    herdr:
+      source: dsh # 面板来源标识（默认 dsh；不得以 herdr: 开头，该前缀为 herdr 保留）
+      agent: dsh # agent 标识（默认 dsh）
+      attemptTimeoutMs: 500 # 首档发送等待响应超时 ms（默认 500）
+      refreshIntervalMs: 20000 # 周期补发间隔 ms（默认 20000；0 关闭）
+```
+
+非法配置值（空串、`herdr:` 前缀、非正数、负数 / 非有限数）在握手启用时告警一次并回退缺省；四项均不在 `tui.config.json` 中，只读 profile patch。
+
+边界：
+
+1. 只跟踪根 agent：子 agent（`origin: "subagent"` 或 `delegationDepth > 0`，含 subagent / jobs）的状态不翻转面板展示；子会话压缩被忽略；`side` / `rewind` 作为当前活跃会话时可正常跟踪。
+2. 观察者而非应答者：不认领 `approval/request` / `user-questions/request`，不改变 TUI 面板的裁定结果。
+3. 单 pane、无跨进程同步、无长连接：状态只报给握手得到的 `HERDR_PANE_ID`；多个 dsh 进程 / 多个 pane 各自独立上报。
+4. 协议按 herdr 0.9.5（protocol 22）schema 核对，三个 method 与旧版一致；不启用 `resume_argv`、`pane.report_metadata`、`pane.clear_agent_authority` 等旧版未用字段 / method，也不上报 `done` 状态。
+5. 旧版要求把 `herdr-integration` bundle 排在 TUI 之前；并入 TUI 后不再有 bundle 顺序要求。
 
 ## 命令面
 
@@ -354,7 +404,8 @@ src/app/adapter/         宿主事件归一化、审批与问答应答链、审�
                          显式模型目录与策略写路径、设置与配置编辑面（host-config）、退出守卫与
                          重启交接（exit-guards）、提交通道（followup / steer / cancel）、
                          会话标题写面、命令表与文件提及的结构面、列表面板与历史会话的数据面、
-                         `$` 输出落文件（会话目录内 shell.log，1 MiB 轮转）
+                         `$` 输出落文件（会话目录内 shell.log，1 MiB 轮转）、
+                         herdr 面板桥（herdr-client 协议 / herdr-state 状态推导 / herdr-status 上报装配）
                          （任务 / 守卫 / 编组 / 记忆 / 文件 / 会话记录 / 作业 / 子代理）
 src/app/state/           纯状态层（types / actions / reducer / updates）
 src/app/layout/          排版与帧组装（算法规格见 docs/SPEC.md）

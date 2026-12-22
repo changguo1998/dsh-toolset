@@ -279,6 +279,8 @@ export interface AppDependencies {
   cleanTimeoutMs?: number | undefined;
   /** 会话 id（装配完成后不会再变，7a 单会话） */
   sessionId?: string | undefined;
+  /** 活跃会话变化回调（herdr 面板状态上报等旁路观察者；切换 / 新建成功后触发） */
+  onSessionChange?: ((sessionId: string | null) => void) | undefined;
   /** `cBoundary` 服务惰读（缺失时审批面板照常，只是无历史上下文缓存） */
   boundary?: (() => unknown) | undefined;
   /** 审批超时时长（ms，缺省 60s） */
@@ -496,6 +498,8 @@ export class App {
   #steerFallbackNoticed = false;
   /** 启动即恢复（`-c` / `--resume`）：`#start` 后补一次历史重放 */
   readonly #resumedAtLaunch: boolean;
+  /** 活跃会话变化回调（可选；异常不影响界面与切换） */
+  readonly #onSessionChange: ((sessionId: string | null) => void) | undefined;
   /** 启动恢复重放期间挂起的块交付（旧代 bootLogPending 同口径：重放会替换节缓存，
    *  期间到达的 notice / 提示先缓存，重放落定后按序补发，避免被清掉）。 */
   #bootLogPending: BlockDelivery[] | null = null;
@@ -506,6 +510,7 @@ export class App {
     this.#renderer = deps.renderer;
     this.#now = deps.now ?? ((): number => Date.now());
     this.#exit = deps.exit ?? ((code: number): void => void process.exit(code));
+    this.#onSessionChange = deps.onSessionChange;
     this.#agent = deps.agent;
     this.#handle = deps.initialHandle;
     this.#cwd = deps.cwd ?? process.cwd();
@@ -850,6 +855,12 @@ export class App {
       // 切换后按配置清一次空会话（启动与退出之外的第三个时机；启动识别那一次不算切换）
       if (this.#autoCleanEmpty && prev.activeSessionId !== null) {
         this.#cleanAfterSwitch();
+      }
+      // 活跃会话变化通知（旁路观察者如 herdr 面板桥）：切换 / 新建成功后触发
+      try {
+        this.#onSessionChange?.(next.activeSessionId);
+      } catch {
+        // 旁路回调失败不影响界面与切换
       }
     } else if (
       !this.#restoring &&
