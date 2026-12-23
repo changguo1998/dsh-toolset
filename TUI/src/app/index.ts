@@ -24,6 +24,10 @@ import {
 } from "./adapter/host-alias.ts";
 import { canExitOnCtrlD, CTRL_C_DOUBLE_MS } from "./adapter/exit-guards.ts";
 import { formatNoticeLine } from "./adapter/notice-format.ts";
+import type {
+  LocalNoticeRecorder,
+  LocalNoticeSource,
+} from "./adapter/local-notices.ts";
 import { workSummary } from "./adapter/history-normalize.ts";
 import {
   installStderrBridge,
@@ -279,6 +283,8 @@ export interface AppDependencies {
   cleanTimeoutMs?: number | undefined;
   /** 会话 id（装配完成后不会再变，7a 单会话） */
   sessionId?: string | undefined;
+  /** 本地提示与外部日志行的共享缓冲（main.ts 创建并传给 App 与 c_log；缺省不记录） */
+  localNotices?: LocalNoticeRecorder | undefined;
   /** 活跃会话变化回调（herdr 面板状态上报等旁路观察者；切换 / 新建成功后触发） */
   onSessionChange?: ((sessionId: string | null) => void) | undefined;
   /** `cBoundary` 服务惰读（缺失时审批面板照常，只是无历史上下文缓存） */
@@ -451,6 +457,8 @@ export class App {
   readonly #bell: Bell;
   /** 运行期 stderr 桥（启动时装、收尾时还原） */
   #stderrBridge: StderrBridge | undefined;
+  /** 本地提示与外部日志行的共享缓冲（缺省不记录） */
+  readonly #localNotices: LocalNoticeRecorder | undefined;
   /** jobs 事件订阅注销（旧代 jobs.events.subscribe 同口径；切换会话时重订） */
   #jobsUnsub: (() => void) | undefined;
   /** 命令动作面（`controller/command-actions.ts`；控制器只做装配与派发） */
@@ -513,6 +521,7 @@ export class App {
     this.#onSessionChange = deps.onSessionChange;
     this.#agent = deps.agent;
     this.#handle = deps.initialHandle;
+    this.#localNotices = deps.localNotices;
     this.#cwd = deps.cwd ?? process.cwd();
     this.#cleanTimeoutMs = deps.cleanTimeoutMs ?? 5000;
     this.#cCommand = deps.cCommand;
@@ -1560,10 +1569,24 @@ export class App {
     });
   }
 
-  /** 一条提示：状态层（输入区上方）+ 会话区 notice 双写（与旧代 shortNotice 同口径）。 */
-  #notice(text: string, tone?: NoticeTone): void {
+  /**
+   * 一条提示：状态层（输入区上方）+ 会话区 notice 双写（与旧代 shortNotice 同口径）。
+   * `source` 只决定本地提示缓冲的归属：TUI 自造提示记 `tui`，stderr 桥接行传 `runtime`。
+   */
+  #notice(
+    text: string,
+    tone?: NoticeTone,
+    source: LocalNoticeSource = "tui",
+  ): void {
+    const ts = this.#now();
+    this.#localNotices?.record({
+      source,
+      text,
+      ts,
+      ...(tone === undefined ? {} : { tone }),
+    });
     // 统一时间与来源前缀（旧代口径）：多行 / 已带前缀 / 空白行原样保留
-    const line = formatNoticeLine(text, this.#now());
+    const line = formatNoticeLine(text, ts);
     this.dispatch({
       type: "notice",
       text: line,
@@ -1579,6 +1602,12 @@ export class App {
   /** 多行提示（/help 双列表格）：悬挂缩进随交付进节模型，紧凑模式豁免。 */
   #noticeLines(lines: readonly NoticeLine[], tone?: NoticeTone): void {
     if (lines.length === 0) return;
+    this.#localNotices?.record({
+      source: "tui",
+      text: lines.map((line) => line.text).join("\n"),
+      ts: this.#now(),
+      ...(tone === undefined ? {} : { tone }),
+    });
     this.dispatch({
       type: "notice",
       text: lines.map((line) => line.text).join("\n"),
@@ -1968,7 +1997,8 @@ export class App {
     void this.#probePendingWidths();
     // 运行期 stderr 桥：宿主/插件的裸写按行进回合区（旧代 stderr-bridge 同口径）
     this.#stderrBridge = installStderrBridge((line, tone) => {
-      this.#notice(line, tone);
+      // 外部日志行进 runtime 来源；不记 tui，避免同一条重复记两份
+      this.#notice(line, tone, "runtime");
     });
   }
 

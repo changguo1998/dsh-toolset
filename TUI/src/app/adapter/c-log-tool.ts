@@ -1,29 +1,33 @@
-// TUI/src/app/adapter/c-log-tool.ts — 模型面工具 `c_log`（读日志原文：shell / notice）
+// TUI/src/app/adapter/c-log-tool.ts — 模型面工具 `c_log`（读日志原文：shell / notice / tui / runtime）
 //
-// 职责: 工具声明（名称、说明、参数 schema）、参数归一化、把调用分派到 `c-log.ts` 的两条
-//   数据面, 并在装配期经 `cTool.register` 登记（与 c-file 等包同一入口, 带 catalog 与揭示）。
-// 边界: 薄壳 —— 不做文件读取与事件解析; 缺 `cTool` 只告警一次且不登记工具, 缺
-//   `sessionQuery` 时 notice 来源回明确失败（shell 来源照常可用）。
+// 职责: 工具声明（名称、说明、参数 schema）、参数归一化、把调用分派到 `c-log.ts` 的数据面,
+//   并在装配期经 `cTool.register` 登记（与 c-file 等包同一入口, 带 catalog 与揭示）。
+// 边界: 薄壳 —— 不做文件读取、事件解析与缓冲实现; 缺 `cTool` 只告警一次且不登记工具; 缺
+//   `sessionQuery` 时 notice 来源、缺 `localNotices` 时 tui / runtime 来源回明确失败。
 // 口径: 参数只有来源 / 条数 / 起始时间三项（IMPLEMENTATION.md 5.21）; 非法参数与执行失败
 //   都不抛错, 统一回 `{ ok: false, source, error, text }`。会话 id 取执行上下文的会话,
 //   缺省回落装配时拿到的会话（`context.sessionId` 优先）。
 //
 // 取代关系（2026-12-12 用户裁定）: 旧代两个工具 `tui_local_log`（读 `tui-local.jsonl`）与
-// `notice_history`（读 notice 原文）合并为本工具的两个来源。
+// `notice_history`（读 notice 原文）合并为本工具的两个来源；2026-12-23 新增 tui / runtime
+// 两个进程内缓冲来源。
 
 import {
   CLOG_DEFAULT_LIMIT,
   CLOG_MAX_LIMIT,
+  CLOG_SOURCES,
   normalizeLimit,
   parseNoticeEvents,
   parseSince,
   readSessionEventLog,
   readShellLog,
+  renderLocalNoticeLog,
   renderNoticeLog,
   renderShellLog,
   takeRecent,
   type CLogSource,
 } from "./c-log.ts";
+import type { LocalNoticeReader } from "./local-notices.ts";
 import { readService } from "../runtime/context.ts";
 import type { SessionQueryLike, SessionStoreLike } from "./types.ts";
 
@@ -32,15 +36,17 @@ export const CLOG_TOOL_NAME = "c_log";
 
 /** 模型面短说明。 */
 export const CLOG_SHORT_DESCRIPTION =
-  "读日志原文：shell（$ 模式的命令与输出）或 notice（宿主 notice 历史）";
+  "读日志原文：shell（$ 命令与输出）/ notice（宿主 notice 历史）/ tui（TUI 本地提示）/ runtime（stderr 外部日志）";
 
 /** 完整说明（收进 catalog）。 */
 export const CLOG_DESCRIPTION = [
   "读日志原文。source=shell 取本会话 $ 模式执行过的命令与输出（会话目录 shell.log，含轮转副本）；",
   "source=notice 取宿主 notice 历史原文，即已被压缩折叠出上下文、会话日志里仍在的一次性事件交代",
-  "（subagent 收尾 / 后台任务 / 模型切换等）。",
+  "（subagent 收尾 / 后台任务 / 模型切换等）；",
+  "source=tui 取 TUI 本地提示（操作回执、/help、配置告警等）；source=runtime 取运行期 stderr 桥接的外部日志行；",
+  "tui 与 runtime 只保留在当前进程（不落盘、不写 shell.log），重启即清空，空结果注明“仅当前进程”。",
   "limit 为返回最近 N 条（缺省 20，上限 200）；since 只取该时刻之后的记录（ISO 8601 或 epoch 毫秒）。",
-  "只读，不写任何库；shell 与 notice 是两条互不重叠的来源。",
+  "只读，不写任何库；四个来源互不重叠。",
 ].join("");
 
 /** 参数 schema（完整版，收进 catalog 供派发前严格校验）。 */
@@ -49,9 +55,9 @@ export const CLOG_PARAMETERS: Record<string, unknown> = Object.freeze({
   properties: {
     source: {
       type: "string",
-      enum: ["shell", "notice"],
+      enum: [...CLOG_SOURCES],
       description:
-        "日志来源：shell = $ 模式的命令与输出（会话目录 shell.log）；notice = 宿主 notice 历史原文",
+        "日志来源：shell = $ 模式命令与输出（会话目录 shell.log）；notice = 宿主 notice 历史原文；tui = TUI 本地提示（内存缓冲，仅当前进程）；runtime = stderr 外部日志行（内存缓冲，仅当前进程）",
     },
     limit: {
       type: "number",
@@ -151,6 +157,8 @@ export interface CLogDeps {
   readonly sessionId?: string | undefined;
   /** 会话根（测试注入；缺省走 `session-paths.ts` 的 `sessionRoots()`）。 */
   readonly sessionRoots?: (() => readonly string[]) | undefined;
+  /** 本地提示缓冲读面（`tui` / `runtime` 来源；由 main.ts 传入共享实例）。 */
+  readonly localNotices?: LocalNoticeReader | undefined;
 }
 
 /** 读服务：优先测试替身，否则经 ctx.get。 */
@@ -179,13 +187,17 @@ export async function executeCLog(
   const rawSource = params["source"];
   const sourceText =
     typeof rawSource === "string" ? rawSource : String(rawSource);
-  if (rawSource !== "shell" && rawSource !== "notice") {
+  const source: CLogSource | undefined =
+    typeof rawSource === "string" &&
+    (CLOG_SOURCES as readonly string[]).includes(rawSource)
+      ? (rawSource as CLogSource)
+      : undefined;
+  if (source === undefined) {
     return failure({
       source: sourceText,
-      error: "来源必填，且只能是 shell 或 notice",
+      error: `来源必填，且只能是 ${CLOG_SOURCES.join(" / ")}`,
     });
   }
-  const source: CLogSource = rawSource;
   const since = parseSince(params["since"]);
   if (!since.ok) return failure({ source, error: since.error });
   const limit = normalizeLimit(params["limit"]);
@@ -232,24 +244,49 @@ export async function executeCLog(
     };
   }
 
-  const log = await readSessionEventLog({
-    sessionId,
-    sessionQuery: readDep<SessionQueryLike>(deps, "sessionQuery"),
-    sessionStore: readDep<SessionStoreLike>(deps, "sessions"),
-  });
-  if (!log.ok) return failure({ source, sessionId, error: log.error });
-  const entries = takeRecent(
-    parseNoticeEvents(log.events),
+  if (source === "notice") {
+    const log = await readSessionEventLog({
+      sessionId,
+      sessionQuery: readDep<SessionQueryLike>(deps, "sessionQuery"),
+      sessionStore: readDep<SessionStoreLike>(deps, "sessions"),
+    });
+    if (!log.ok) return failure({ source, sessionId, error: log.error });
+    const entries = takeRecent(
+      parseNoticeEvents(log.events),
+      limit,
+      (entry) => entry.ts,
+      since.value,
+    );
+    return {
+      ok: true,
+      source,
+      sessionId,
+      count: entries.length,
+      text: renderNoticeLog(sessionId, entries),
+    };
+  }
+
+  // tui / runtime：只读进程内缓冲（仅当前进程；重启清空）
+  const reader = deps.localNotices;
+  if (reader === undefined) {
+    return failure({
+      source,
+      sessionId,
+      error: `本地提示缓冲不可用，无法读取 ${source} 来源`,
+    });
+  }
+  const matched = takeRecent(
+    reader.read().filter((record) => record.source === source),
     limit,
-    (entry) => entry.ts,
+    (record) => record.ts,
     since.value,
   );
   return {
     ok: true,
     source,
     sessionId,
-    count: entries.length,
-    text: renderNoticeLog(sessionId, entries),
+    count: matched.length,
+    text: renderLocalNoticeLog(sessionId, source, matched),
   };
 }
 
@@ -279,6 +316,8 @@ export function registerCLogTool(options: {
   service?: (<T>(name: string) => T | undefined) | undefined;
   /** 会话根替身（测试注入）。 */
   sessionRoots?: (() => readonly string[]) | undefined;
+  /** 本地提示缓冲读面（与 App 共用 main.ts 创建的实例；测试可注入替身）。 */
+  localNotices?: LocalNoticeReader | undefined;
 }): () => void {
   const warn = options.warn ?? defaultWarn();
   const face = readService<ToolFaceLike>(options.ctx, "cTool");
@@ -295,6 +334,9 @@ export function registerCLogTool(options: {
     ...(options.sessionRoots === undefined
       ? {}
       : { sessionRoots: options.sessionRoots }),
+    ...(options.localNotices === undefined
+      ? {}
+      : { localNotices: options.localNotices }),
   };
   let handle: ToolHandleLike;
   try {

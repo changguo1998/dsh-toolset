@@ -57,7 +57,8 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 
 ### 4.1 模型面工具 `c_log`
 
-- 单个工具按来源读日志：`shell`（会话目录 `shell.log` 与 `.1` 轮转副本，`adapter/c-log.ts` 的 `parseShellLogBlocks`）与 `notice`（宿主会话事件里 `source.form='notice'` 的消息，`parseNoticeEvents` 去重后按时间取最近 N 条）。
+- 单个工具按来源读日志：`shell`（会话目录 `shell.log` 与 `.1` 轮转副本，`adapter/c-log.ts` 的 `parseShellLogBlocks`）、`notice`（宿主会话事件里 `source.form='notice'` 的消息，`parseNoticeEvents` 去重后按时间取最近 N 条）、`tui`（TUI 本地提示：`#notice` / `#noticeLines`，读 `adapter/local-notices.ts` 的内存缓冲）与 `runtime`（运行期 stderr 桥接的宿主或插件外部日志行，同一内存缓冲）；`tui` / `runtime` 仅当前进程、不落盘、不写 `shell.log`，重启清空，空结果注明“仅当前进程”。
+- 本地提示缓冲（`adapter/local-notices.ts`）：`main.ts` 创建共享实例并传给 App 与 `registerCLogTool`；记录 `{ ts, source, tone, text }`，按条数 500 / 总字节 256 KiB 双上限淘汰最旧（单条超字节上限保留最新一条）；`#notice` / `#noticeLines` 记 `tui`，stderr 桥接行记 `runtime` 且不重复记 `tui`；`executeCLog` 读缓冲、按来源过滤后经 `since` / `limit` 截取并用 `renderLocalNoticeLog` 渲染，缺缓冲时 `tui` / `runtime` 回明确失败。
 - 登记走 `cTool.register`（`adapter/c-log-tool.ts`，`source: "TUI"`）；缺 `cTool` 只告警一次、不登记，TUI 其余功能不受影响。参数只有 `source` / `limit` / `since` 三项，非法值回明确失败回执，不抛错。
 - notice 不直读 zstd 日志：读取链与历史面板同源（live `sessions.get` → `sessionQuery.readSession` → `readSurface`），因此本包仍无第三方运行时依赖。
 
@@ -85,7 +86,7 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 1. 控制器 `src/app/index.ts` 约 2050 行：面板层、生命周期与退出链、会话恢复、会话切换与新建、命令动作组五块已搬出到 `controller/` 下五个模块；剩下的装配面（起停、按键与提交入口、`#runHostCommand`、各 deps 构造器等）仍在 `index.ts`。
 2. 旧代适配层已于 2026-12-13 删除（`dsh.ts` 旧工厂与 10 个分面文件、4 份旧用例；`adapter/types.ts` 保留为纯类型桶）；`adapter/session-ui-state.ts` 是活代码，读写 `tui-state.json`。
 3. 状态列接 Goal、Todo、Jobs、Agents、Task 五块与 Memory 块（C 级保持项）；Pin、Daemon、Group 三块因新代无对应服务面整块省略。Todo 与 Task 同取 `cFlow.status({ sessionId })`：Todo 列「当前节点 + 同父兄弟」，Task 列「根 → 当前节点」路径。
-4. `c_log` 的两个来源按需读取：shell 依赖会话目录已落盘（会话尚未持久化时回明确失败），notice 依赖宿主读取面可用（缺失时回明确失败）。
+4. `c_log` 的四个来源按需读取：shell 依赖会话目录已落盘（会话尚未持久化时回明确失败），notice 依赖宿主读取面可用（缺失时回明确失败），`tui` / `runtime` 依赖 `main.ts` 注入的进程内缓冲（缺失时回明确失败；仅当前进程、重启清空）。
 5. `localLog` 段与旧 `config.provider` / `config.model` / `config.reasoningEffort` 回落不承接（`shell.log` + `c_log` 与宿主 `agentDefaultModel` 基线替代）；`config-edit.ts` 的旧键类型表仅用于 `/config` 编辑校验，运行期不消费。
 6. `symbol-normalizer` 待实现（已登记条目）：`/symbol-unify` 只记录偏好并显示标题图标，开启时提示输出原文透传；审批倒计时沿用状态行 1s 节拍，不另设定时器。
 7. 空会话清理的 live 集合判定在 rc.4 下有已知缺陷：`controller/lifecycle.ts` 读 `entry.sessionId`，而宿主 `sessions.list()` 返回的 Session 用 `id` / `header.id`，live 集合恒空，可能把 live 会话算进待删清单；对照 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §3.3 第 3 条，待修。

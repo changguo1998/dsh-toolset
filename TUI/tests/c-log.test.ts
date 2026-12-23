@@ -1,7 +1,8 @@
-// TUI/tests/c-log.test.ts — 模型面工具 `c_log`（shell / notice 两来源）
+// TUI/tests/c-log.test.ts — 模型面工具 `c_log`（shell / notice / tui / runtime 四来源）
 //
-// 口径：来源必填（shell / notice）；条数缺省 20 上限 200；起始时间收 ISO 8601 或 epoch 毫秒；
-// shell 读会话目录 shell.log（含 .1 轮转副本），notice 从会话事件抽 source.form='notice'。
+// 口径：来源必填（shell / notice / tui / runtime）；条数缺省 20 上限 200；起始时间收 ISO 8601 或 epoch 毫秒；
+// shell 读会话目录 shell.log（含 .1 轮转副本），notice 从会话事件抽 source.form='notice'，
+// tui / runtime 读进程内 LocalNoticeBuffer（仅当前进程、重启清空）。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,6 +12,7 @@ import { join } from "node:path";
 import {
   CLOG_DEFAULT_LIMIT,
   CLOG_MAX_LIMIT,
+  CLOG_SOURCES,
   clock,
   normalizeLimit,
   parseNoticeEvents,
@@ -18,6 +20,7 @@ import {
   parseSince,
   readSessionEventLog,
   readShellLog,
+  renderLocalNoticeLog,
   renderNoticeLog,
   renderShellLog,
   takeRecent,
@@ -29,6 +32,7 @@ import {
   executeCLog,
   registerCLogTool,
 } from "../src/app/adapter/c-log-tool.ts";
+import { LocalNoticeBuffer } from "../src/app/adapter/local-notices.ts";
 
 const SESSION_ID = "tui-abc123";
 const T0 = Date.UTC(2026, 11, 9, 10, 0, 0);
@@ -238,6 +242,30 @@ test("renderNoticeLog：无记录与有记录两种文案", () => {
   assert.match(text, /原文/);
 });
 
+// ---------------------------------------------------------------------------
+// tui / runtime 来源（进程内缓冲）
+// ---------------------------------------------------------------------------
+
+test("CLOG_SOURCES 与 renderLocalNoticeLog：四来源与本地提示文案", () => {
+  assert.deepEqual([...CLOG_SOURCES], ["shell", "notice", "tui", "runtime"]);
+  const emptyTui = renderLocalNoticeLog(SESSION_ID, "tui", []);
+  assert.match(emptyTui, /无 tui 记录/);
+  assert.match(emptyTui, /仅当前进程/);
+  const emptyRuntime = renderLocalNoticeLog(SESSION_ID, "runtime", []);
+  assert.match(emptyRuntime, /无 runtime 记录/);
+  assert.match(emptyRuntime, /仅当前进程/);
+  const text = renderLocalNoticeLog(SESSION_ID, "tui", [
+    { ts: T0, source: "tui", tone: "warn", text: "第一行\n第二行" },
+    { ts: T0 + 1000, source: "tui", tone: "info", text: "第二条" },
+  ]);
+  assert.match(text, /最近 2 条 tui 记录/);
+  assert.match(text, /仅当前进程/);
+  assert.match(text, /#1 \[.+\] tone=warn/);
+  assert.match(text, /第一行\n第二行/);
+  assert.match(text, /#2 \[.+\] tone=info/);
+  assert.match(text, /第二条/);
+});
+
 test("readSessionEventLog：live 走 readEvents，readSession 抛错回落 readSurface，全缺回失败", async () => {
   const liveEvents = [{ type: "user/message", seq: 1, data: {} }];
   const live = await readSessionEventLog({
@@ -340,11 +368,15 @@ test("readSessionEventLog：live readEvents 为空/抛错/缺失时回落持久�
 
 test("executeCLog：来源非法 / 起始时间非法 / 会话不可定位都回明确失败", async () => {
   const badSource = await executeCLog(
-    { source: "tui" },
+    { source: "local" },
     { sessionId: SESSION_ID },
   );
   assert.equal(badSource.ok, false);
-  assert.match(badSource.error ?? "", /shell 或 notice/);
+  assert.match(badSource.error ?? "", /shell \/ notice \/ tui \/ runtime/);
+
+  const missingSource = await executeCLog({}, { sessionId: SESSION_ID });
+  assert.equal(missingSource.ok, false);
+  assert.match(missingSource.error ?? "", /来源必填/);
 
   const badSince = await executeCLog(
     { source: "shell", since: "昨天" },
@@ -420,21 +452,129 @@ test("executeCLog：notice 来源经 sessionQuery 读取并渲染原文", async 
   assert.match(receipt.text, /subagent-settled/);
 });
 
+test("executeCLog：tui / runtime 读内存缓冲，按来源过滤并按 since / limit 截取", async () => {
+  const buffer = new LocalNoticeBuffer();
+  buffer.record({ source: "tui", text: "tui-1", tone: "info", ts: T0 });
+  buffer.record({ source: "runtime", text: "rt-1", tone: "log", ts: T0 + 500 });
+  buffer.record({ source: "tui", text: "tui-2", tone: "warn", ts: T0 + 1000 });
+  buffer.record({
+    source: "runtime",
+    text: "rt-2",
+    tone: "error",
+    ts: T0 + 1500,
+  });
+  buffer.record({
+    source: "tui",
+    text: "tui-3",
+    tone: "success",
+    ts: T0 + 2000,
+  });
+
+  const tui = await executeCLog(
+    { source: "tui" },
+    { sessionId: SESSION_ID },
+    { localNotices: buffer },
+  );
+  assert.equal(tui.ok, true);
+  assert.equal(tui.count, 3);
+  assert.match(tui.text, /tui-1/);
+  assert.match(tui.text, /tui-3/);
+  assert.doesNotMatch(tui.text, /rt-1|rt-2/);
+
+  // 来源过滤先于 limit：runtime 记录不占 tui 的条数
+  const tuiLatest = await executeCLog(
+    { source: "tui", limit: 1 },
+    { sessionId: SESSION_ID },
+    { localNotices: buffer },
+  );
+  assert.equal(tuiLatest.ok, true);
+  assert.equal(tuiLatest.count, 1);
+  assert.match(tuiLatest.text, /tui-3/);
+  assert.doesNotMatch(tuiLatest.text, /tui-2/);
+
+  // since / limit 同时生效
+  const runtime = await executeCLog(
+    { source: "runtime", since: T0 + 600, limit: 1 },
+    { sessionId: SESSION_ID },
+    { localNotices: buffer },
+  );
+  assert.equal(runtime.ok, true);
+  assert.equal(runtime.count, 1);
+  assert.match(runtime.text, /rt-2/);
+  assert.match(runtime.text, /tone=error/);
+  assert.doesNotMatch(runtime.text, /rt-1/);
+  assert.doesNotMatch(runtime.text, /tui-1|tui-2|tui-3/);
+
+  const tuiSince = await executeCLog(
+    { source: "tui", since: T0 + 900, limit: 2 },
+    { sessionId: SESSION_ID },
+    { localNotices: buffer },
+  );
+  assert.equal(tuiSince.ok, true);
+  assert.equal(tuiSince.count, 2);
+  assert.match(tuiSince.text, /tui-2/);
+  assert.match(tuiSince.text, /tui-3/);
+  assert.doesNotMatch(tuiSince.text, /tui-1/);
+});
+
+test("executeCLog：tui / runtime 空结果注明“仅当前进程”，缺缓冲回明确失败", async () => {
+  const empty = await executeCLog(
+    { source: "tui" },
+    { sessionId: SESSION_ID },
+    { localNotices: new LocalNoticeBuffer() },
+  );
+  assert.equal(empty.ok, true);
+  assert.equal(empty.count, 0);
+  assert.match(empty.text, /无 tui 记录/);
+  assert.match(empty.text, /仅当前进程/);
+
+  // 只有 runtime 记录时查 tui 也是空，仍注明“仅当前进程”
+  const buffer = new LocalNoticeBuffer();
+  buffer.record({ source: "runtime", text: "rt-only", tone: "log", ts: T0 });
+  const filtered = await executeCLog(
+    { source: "tui" },
+    { sessionId: SESSION_ID },
+    { localNotices: buffer },
+  );
+  assert.equal(filtered.ok, true);
+  assert.equal(filtered.count, 0);
+  assert.match(filtered.text, /仅当前进程/);
+
+  const missing = await executeCLog(
+    { source: "runtime" },
+    { sessionId: SESSION_ID },
+    {},
+  );
+  assert.equal(missing.ok, false);
+  assert.match(missing.error ?? "", /本地提示缓冲不可用/);
+  assert.match(missing.text, /本地提示缓冲不可用/);
+});
+
 test("buildCLogRegistration：工具名、来源与参数 schema 就位", () => {
   const registration = buildCLogRegistration() as {
     name: string;
     source: string;
     shortDescription: string;
+    description: string;
     parameters: Record<string, unknown>;
   };
   assert.equal(registration.name, CLOG_TOOL_NAME);
   assert.equal(registration.source, "TUI");
   assert.match(registration.shortDescription, /shell/);
+  assert.match(registration.shortDescription, /tui/);
+  assert.match(registration.shortDescription, /runtime/);
+  assert.match(registration.description, /仅当前进程/);
+  assert.match(registration.description, /runtime/);
   const properties = registration.parameters["properties"] as Record<
     string,
     { enum?: readonly string[] }
   >;
-  assert.deepEqual(properties["source"]?.enum, ["shell", "notice"]);
+  assert.deepEqual(properties["source"]?.enum, [
+    "shell",
+    "notice",
+    "tui",
+    "runtime",
+  ]);
   assert.deepEqual(registration.parameters["required"], ["source"]);
   assert.equal(CLOG_PARAMETERS === registration.parameters, true);
 });
@@ -486,4 +626,37 @@ test("registerCLogTool：经 cTool 登记，注销时释放句柄", async () => 
   assert.equal(receipt.count, 1);
   dispose();
   assert.equal(disposed, 1);
+});
+
+test("registerCLogTool：localNotices 透传给 c_log 执行", async () => {
+  let captured: {
+    execute?: (input: unknown, context?: unknown) => Promise<unknown>;
+  } = {};
+  const ctx = {
+    get: (name: string): unknown =>
+      name === "cTool"
+        ? {
+            register: (registration: unknown) => {
+              captured = registration as typeof captured;
+              return { dispose: () => {} };
+            },
+          }
+        : undefined,
+  };
+  const buffer = new LocalNoticeBuffer();
+  buffer.record({ source: "runtime", text: "stderr 行", tone: "warn", ts: T0 });
+  const dispose = registerCLogTool({
+    ctx,
+    sessionId: SESSION_ID,
+    warn: () => {},
+    localNotices: buffer,
+  });
+  const receipt = (await captured.execute?.(
+    { source: "runtime" },
+    { sessionId: SESSION_ID },
+  )) as { ok: boolean; count: number; text: string };
+  assert.equal(receipt.ok, true);
+  assert.equal(receipt.count, 1);
+  assert.match(receipt.text, /stderr 行/);
+  dispose();
 });

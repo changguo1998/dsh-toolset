@@ -7,6 +7,7 @@
 
 import { App } from "./app/index.ts";
 import { registerCLogTool } from "./app/adapter/c-log-tool.ts";
+import { LocalNoticeBuffer } from "./app/adapter/local-notices.ts";
 import type { QuestionAnswer } from "./app/adapter/types/session-events.ts";
 import {
   CommitCutoffTracker,
@@ -369,9 +370,12 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
   );
   // herdr 上报器在 App 建成后创建；App 的会话切换回调经此闭包转交（切换 / 新建成功即同步）
   let herdr: HerdrStatusReporter | undefined;
+  // 本地提示与外部日志行的共享缓冲：App 写入 tui / runtime，c_log 读同一实例（仅当前进程）
+  const localNotices = new LocalNoticeBuffer();
   const app = new App({
     renderer,
     agent,
+    localNotices,
     ...(initialHandle === undefined ? {} : { initialHandle }),
     themeId: startupTheme,
     ...(mergedConfig.notify?.enabled === undefined
@@ -524,11 +528,12 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
       ...(startupPinned === undefined ? {} : { pinned: startupPinned }),
     });
   }
-  // 模型面工具 `c_log`（$ 命令记录 / 宿主 notice 历史）：经 cTool 登记，缺面只告警一次
+  // 模型面工具 `c_log`（$ 命令记录 / 宿主 notice 历史 / 本地提示缓冲）：经 cTool 登记，缺面只告警一次
   const disposeCLogTool = registerCLogTool({
     ctx,
     ...(sessionId === undefined ? {} : { sessionId }),
     warn: warnOnce,
+    localNotices,
   });
   let disposed = false;
   // 自动会话标题（旧代 `session-title-cutoff` 语义收进 TUI）：记账单开一条 `session/event`

@@ -372,13 +372,15 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
 
 本包向模型面提供一个工具 `c_log`，经 `cTool.register` 登记（catalog + 揭示由 c-tool 管；缺 `cTool` 只告警一次、不登记）。
 
-| 编号 | 来源     | 数据                 | 说明                                                                                     |
-| ---- | -------- | -------------------- | ---------------------------------------------------------------------------------------- |
-| 1    | `shell`  | 会话目录 `shell.log` | `$` 模式的命令与输出，含轮转副本 `.1`；每条记录带起止时间戳与退出摘要                    |
-| 2    | `notice` | 宿主会话事件         | `source.form='notice'` 的消息原文（subagent 收尾 / 后台任务 / 模型切换等一次性事件交代） |
+| 编号 | 来源      | 数据                 | 说明                                                                                            |
+| ---- | --------- | -------------------- | ----------------------------------------------------------------------------------------------- |
+| 1    | `shell`   | 会话目录 `shell.log` | `$` 模式的命令与输出，含轮转副本 `.1`；每条记录带起止时间戳与退出摘要                           |
+| 2    | `notice`  | 宿主会话事件         | `source.form='notice'` 的消息原文（subagent 收尾 / 后台任务 / 模型切换等一次性事件交代）        |
+| 3    | `tui`     | 进程内内存缓冲       | TUI 本地提示（`#notice` / `#noticeLines`：操作回执、`/help`、配置告警等）；仅当前进程，重启清空 |
+| 4    | `runtime` | 进程内内存缓冲       | 运行期 stderr 桥接的宿主或插件外部日志行；仅当前进程，重启清空                                  |
 
-参数：`source` 必填（`shell` / `notice`），`limit` 缺省 20 上限 200，`since` 为 ISO 8601 或 epoch 毫秒（只取该时刻之后）。
-读取面：shell 走 `session-paths.ts` 定位会话目录后读文件；notice 走宿主读取链（live `Session.readEvents()` → `sessionQuery.readSession` → `readSurface`），不直读 zstd 日志。
+参数：`source` 必填（`shell` / `notice` / `tui` / `runtime`），`limit` 缺省 20 上限 200，`since` 为 ISO 8601 或 epoch 毫秒（只取该时刻之后）。
+读取面：shell 走 `session-paths.ts` 定位会话目录后读文件；notice 走宿主读取链（live `Session.readEvents()` → `sessionQuery.readSession` → `readSurface`），不直读 zstd 日志；`tui` / `runtime` 读 `adapter/local-notices.ts` 的共享内存缓冲（条数 500、总字节 256 KiB 双上限淘汰最旧，单条超限保留最新），不落盘、不写 `shell.log`，空结果注明“仅当前进程”，重启即清空。
 只读、不写库；非法参数与读取失败一律回 `{ ok: false, error, text }`，不抛错。
 
 ## 目录
@@ -404,7 +406,7 @@ src/app/adapter/         宿主事件归一化、审批与问答应答链、审�
                          显式模型目录与策略写路径、设置与配置编辑面（host-config）、退出守卫与
                          重启交接（exit-guards）、提交通道（followup / steer / cancel）、
                          会话标题写面、命令表与文件提及的结构面、列表面板与历史会话的数据面、
-                         `$` 输出落文件（会话目录内 shell.log，1 MiB 轮转）、
+                         `$` 输出落文件（会话目录内 shell.log，1 MiB 轮转）、本地提示内存缓冲（local-notices）、
                          herdr 面板桥（herdr-client 协议 / herdr-state 状态推导 / herdr-status 上报装配）
                          （任务 / 守卫 / 编组 / 记忆 / 文件 / 会话记录 / 作业 / 子代理）
 src/app/state/           纯状态层（types / actions / reducer / updates）

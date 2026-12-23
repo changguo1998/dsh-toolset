@@ -1,22 +1,24 @@
-// TUI/src/app/adapter/c-log.ts — 模型面工具 `c_log` 的数据面（shell / notice 两来源）
+// TUI/src/app/adapter/c-log.ts — 模型面工具 `c_log` 的数据面（shell / notice / tui / runtime 四来源）
 //
 // 职责: 按来源取日志原文 —— `shell` 读会话目录下 `shell.log`（`$` 模式的命令与输出，
 //   1 MiB 轮转副本为 `.1`），`notice` 从宿主会话事件里抽 `source.form:'notice'` 消息
-//   （被 compaction 折叠出上下文、日志里仍在的一次性事件交代）。
+//   （被 compaction 折叠出上下文、日志里仍在的一次性事件交代）；`tui` / `runtime` 读
+//   `local-notices.ts` 的进程内缓冲（TUI 本地提示 / stderr 桥接的外部日志行）。
 // 边界: 只读; 不写任何自有库; 不改 `shell.log` 的写入格式与轮转口径（那在 `shell-log.ts`）。
 //   notice 一律走宿主读取面（live `Session.readEvents()` → `sessionQuery.readSession` →
-//   `readSurface`），不直读 zstd 日志、不新增依赖。
+//   `readSurface`），不直读 zstd 日志、不新增依赖；`tui` / `runtime` 只读内存缓冲，不落盘。
 // 口径: 参数只有来源 / 条数 / 起始时间三项（`IMPLEMENTATION.md` 5.21）；非法值在工具层
 //   归一化并回明确失败，本文件只做数据读取与解析。
 
 import { existsSync, readFileSync } from "node:fs";
+import type { LocalNoticeRecord, LocalNoticeSource } from "./local-notices.ts";
 import { SHELL_LOG_NAME, shellLogDir } from "./shell-log.ts";
 import type { SessionQueryLike, SessionStoreLike } from "./types.ts";
 
 /** 允许的日志来源。 */
-export const CLOG_SOURCES = ["shell", "notice"] as const;
+export const CLOG_SOURCES = ["shell", "notice", "tui", "runtime"] as const;
 
-/** 日志来源（`shell` = `$` 模式落盘，`notice` = 宿主 notice 历史）。 */
+/** 日志来源（`shell` = `$` 模式落盘，`notice` = 宿主 notice 历史，`tui` / `runtime` = 进程内缓冲）。 */
 export type CLogSource = (typeof CLOG_SOURCES)[number];
 
 /** 条数缺省 / 上限（沿用旧代口径）。 */
@@ -373,6 +375,28 @@ export function renderNoticeLog(
       "",
       `#${index + 1} [${clock(entry.ts)}] kind=${entry.kind} (${entry.id})${summary}`,
       entry.content,
+    );
+  });
+  return lines.join("\n");
+}
+
+/** 本地提示来源（`tui` / `runtime`：仅当前进程）的文本回执。 */
+export function renderLocalNoticeLog(
+  sessionId: string,
+  source: LocalNoticeSource,
+  records: readonly LocalNoticeRecord[],
+): string {
+  if (records.length === 0) {
+    return `会话 ${sessionId}: 无 ${source} 记录（仅当前进程，重启后清空）`;
+  }
+  const lines = [
+    `会话 ${sessionId}: 最近 ${records.length} 条 ${source} 记录（仅当前进程）`,
+  ];
+  records.forEach((record, index) => {
+    lines.push(
+      "",
+      `#${index + 1} [${clock(record.ts)}] tone=${record.tone}`,
+      record.text,
     );
   });
   return lines.join("\n");
