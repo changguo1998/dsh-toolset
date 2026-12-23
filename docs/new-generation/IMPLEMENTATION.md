@@ -1,6 +1,8 @@
 # 实现方案(新代)
 
-> 落地状态（2026-12-18 注记）: 本文件是规划期方案存档; 批次 0–8 已于 2026-12-05 至 2026-12-12 完成（登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`）。文中「工作树隔离」「主分支保持原样」「本分支不预写」等为规划期约定; 现状以各包代码、`README.md` 与 `docs/` 为准。已知未做项（`preference-analysis` 功能暂缓、组 5 规则包与 `output-compress` 不承接等）见第 8 节风险与 `docs/BACKLOG.md` 挂起项; 规划期计数与部分口径已被后续实现更新（TUI 本地命令 40 条、c-tool 接管后请求头工具面 39 个、TUI 接管唯一标题 provider；批次 7 当时的两项未达已在批次 8 / 2026-12-12 修复）。
+> 落地状态（2026-12-18 注记）: 本文件是规划期方案存档; 批次 0–8 已于 2026-12-05 至 2026-12-12 完成（登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`）。文中「工作树隔离」「主分支保持原样」「本分支不预写」等为规划期约定; 现状以各包代码、`README.md` 与 `docs/` 为准。已知未做项见下方 2026-12-23 注记与第 8 节风险; 规划期计数与部分口径已被后续实现更新（TUI 本地命令 40 条、c-tool 接管后请求头工具面 39 个、TUI 接管唯一标题 provider；批次 7 当时的两项未达已在批次 8 / 2026-12-12 修复）。
+>
+> 2026-12-23 待办整理注记: `preference-analysis` 骨架包已删除（本仓 20 包 = TUI + 19 插件）；组 5 规则包最终处理——`auto-approve` / `term-check` / `symbol-normalizer` 已登记 `docs/BACKLOG.md` §1，`behavior-correction` / `escalation-hint` / `md-table-check` 与旧代 `command-template` 模板体系、`code-map` callees、`md-logic` 按节替换、`md-map` 断链检查、`fs-digest` pruned 头尾裁剪、`ast-tools` AST 替换均不再承接；`output-compress` 改为新包条目挂起于 `docs/BACKLOG.md` §5；`c_file_refs` 的 `doc` / `anchor` 已登记最小口径条目；TUI 批次 B 余项不做。本文历史正文保留规划期 21 包口径。
 
 ## 目的
 

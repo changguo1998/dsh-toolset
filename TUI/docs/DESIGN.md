@@ -53,7 +53,7 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 - 本地命令与宿主同名时保留宿主命令（`c-command` 侧告警 `host-name-conflict`）。
 - 补全候选来自命令目录：`cCommand.completions()` 投影（本仓插件登记）与宿主 `commands.list(undefined)` 全局视图（宿主原生命令 `/compact` / `/feedback` / `/goal`，不经 `cCommand`）按序合并，同名只留先到者；本地界面命令在两侧都优先；`@` 文件提及走宿主 `fileReferences`（60ms 去抖 + 在途取消），服务缺失即整特性关闭。
 - 配置命令：`/settings` 只读 `settings.describe()`（secret 脱敏）；`/config` 解析 `/config [list|show <id>|set <id> <key>=<value>|unset <id> <key>]`，经 `configEditor.edit` 写 profile patch，写入前按 `CONFIG_KEY_TYPES` 校验已知键（宿主无运行时 schema 的键由 TUI 侧兜底），失败 / 无服务只提示。
-- `/fork` 走 rc.4 路线 A：活跃会话 live 数据的 `readonlyView()` → `sessionData.fork`（`at` 取最后事件 seq，空会话不可分叉）→ `agents.createFromData`（`mode:"create"`，沿用当前模型路由），不切换活跃；子 Agent 句柄登记在 `App.#forkHandles`，切换 / 退出 / 卸载时释放；在册期间 `/session` 选中该子会话时采纳其已持有句柄直接切换（其余子句柄一并释放），外部 live 会话仍不可切；错误码按 rc.4 契约中文映射。`/clean` 与 `/cleanquit` 等价，直接走清理并退出流程（不弹确认面板）；`/symbol-unify` 保留开关 / 标题图标 / 快照，当前仓未承接 `symbol-normalizer` 时开启会提示输出原文透传。
+- `/fork` 走 rc.4 路线 A：活跃会话 live 数据的 `readonlyView()` → `sessionData.fork`（`at` 取最后事件 seq，空会话不可分叉）→ `agents.createFromData`（`mode:"create"`，沿用当前模型路由），不切换活跃；子 Agent 句柄登记在 `App.#forkHandles`，切换 / 退出 / 卸载时释放；在册期间 `/session` 选中该子会话时采纳其已持有句柄直接切换（其余子句柄一并释放），外部 live 会话仍不可切；错误码按 rc.4 契约中文映射。`/clean` 与 `/cleanquit` 等价，直接走清理并退出流程（不弹确认面板）；`/symbol-unify` 保留开关 / 标题图标 / 快照，`symbol-normalizer` 待实现（已登记条目），开启会提示输出原文透传。
 
 ### 4.1 模型面工具 `c_log`
 
@@ -87,7 +87,7 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 3. 状态列接 Goal、Todo、Jobs、Agents、Task 五块与 Memory 块（C 级保持项）；Pin、Daemon、Group 三块因新代无对应服务面整块省略。Todo 与 Task 同取 `cFlow.status({ sessionId })`：Todo 列「当前节点 + 同父兄弟」，Task 列「根 → 当前节点」路径。
 4. `c_log` 的两个来源按需读取：shell 依赖会话目录已落盘（会话尚未持久化时回明确失败），notice 依赖宿主读取面可用（缺失时回明确失败）。
 5. `localLog` 段与旧 `config.provider` / `config.model` / `config.reasoningEffort` 回落不承接（`shell.log` + `c_log` 与宿主 `agentDefaultModel` 基线替代）；`config-edit.ts` 的旧键类型表仅用于 `/config` 编辑校验，运行期不消费。
-6. `symbol-normalizer` 规则包未承接：`/symbol-unify` 只记录偏好并显示标题图标，开启时提示输出原文透传；审批倒计时沿用状态行 1s 节拍，不另设定时器。
+6. `symbol-normalizer` 待实现（已登记条目）：`/symbol-unify` 只记录偏好并显示标题图标，开启时提示输出原文透传；审批倒计时沿用状态行 1s 节拍，不另设定时器。
 7. 空会话清理的 live 集合判定在 rc.4 下有已知缺陷：`controller/lifecycle.ts` 读 `entry.sessionId`，而宿主 `sessions.list()` 返回的 Session 用 `id` / `header.id`，live 集合恒空，可能把 live 会话算进待删清单；对照 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md` §3.3 第 3 条，待修。
 8. 词条与取舍的由来见 `docs/archived/2026-12-07-new-gen-batch7.md`（批次 7 追踪文档）与 `docs/archived/2026-12-16-tui-parity-repair.md`。
 9. herdr 状态上报的 `turn/end{blocked}` 与 `turn/start` 沿用旧版不按会话过滤（只对压缩按当前根会话过滤；切换会话时由 `onActiveSession` 清一次 turn-blocked）；旧会话或子代理迟到的 turn 事件仍可能影响 turn 阻塞计数。根代理按 rc.4 `origin` / `delegationDepth` 判定，子代理状态不翻转面板。

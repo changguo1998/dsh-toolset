@@ -1,7 +1,7 @@
 {
   "name": "dsh-profile-new-gen-batch7",
   "private": true,
-  "description": "新代批次 7 的临时冒烟 profile：21 个包（TUI + 20 个插件）全部挂载，用于实机冒烟验收",
+  "description": "新代批次 7 的临时冒烟 profile：20 个包（TUI + 19 个插件）全部挂载，用于实机冒烟验收",
   "dependencies": {
     "@dsh-toolset/c-parse": "link:../../c-parse",
     "@dsh-toolset/c-command": "link:../../c-command",
@@ -22,7 +22,6 @@
     "@dsh-toolset/c-flow-pipeline8": "link:../../c-flow-pipeline8",
     "@dsh-toolset/c-file": "link:../../c-file",
     "@dsh-toolset/c-group": "link:../../c-group",
-    "@dsh-toolset/preference-analysis": "link:../../preference-analysis",
     "@dsh-toolset/tui": "link:../../TUI"
   },
   "dsh": {
@@ -48,7 +47,6 @@
         "@dsh-toolset/c-flow-pipeline8",
         "@dsh-toolset/c-file",
         "@dsh-toolset/c-group",
-        "@dsh-toolset/preference-analysis",
         "@dsh-toolset/tui"
       ]
     }

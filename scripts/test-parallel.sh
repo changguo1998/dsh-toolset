@@ -25,7 +25,7 @@
 set -u
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-default_pkgs="c-parse c-command c-path c-cascade c-boundary c-sync c-tool c-memory c-spawn c-constrain c-run c-channel c-guide c-push c-flow c-flow-plan c-flow-pipeline8 c-file c-group preference-analysis TUI"
+default_pkgs="c-parse c-command c-path c-cascade c-boundary c-sync c-tool c-memory c-spawn c-constrain c-run c-channel c-guide c-push c-flow c-flow-plan c-flow-pipeline8 c-file c-group TUI"
 pkgs="${*:-$default_pkgs}"
 target="${TEST_SCRIPT:-test}"
 

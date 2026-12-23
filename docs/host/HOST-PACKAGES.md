@@ -1114,10 +1114,10 @@ working-directory-context workspace workspace-changes
 
 ## 5. 对本项目的落点
 
-- **本项目 21 个包不在这 388 个里**：`@dsh-toolset/*`（TUI + 19 个 `c-*` 插件 + `preference-analysis`）以 `link:` 依赖 + bundle 行挂进 profile（`package.json` 的 `dsh.profile.bundles` 共 **22** 个 = dsh-base + 21 个本仓包），与官方「已装但未挂载」的形态不同。
-- **本仓在 fff 的挂载面**：21 行本仓行（19 个 `c-*` + `preference-analysis` + `tui`）；TUI bundle 另插入官方 `tool-ask-user` 行。rc.4 接管后请求头工具面 **39** 个（22 初始完整 + 17 短说明 / 占位，D4 后 `apply_patch` 默认开启并计入初始集），本仓登记模型面工具 14 个；实测与适配见 `HOST-UPGRADE-0.3.0-rc.4.md` §5.3 与 `docs/archived/2026-12-18-c-tool-rc4-takeover.md`。
+- **本项目 20 个包不在这 388 个里**：`@dsh-toolset/*`（TUI + 19 个 `c-*` 插件，2026-12-23 删除 `preference-analysis` 骨架包）以 `link:` 依赖 + bundle 行挂进 profile（`package.json` 的 `dsh.profile.bundles` 共 **21** 个 = dsh-base + 20 个本仓包），与官方「已装但未挂载」的形态不同。
+- **本仓在 fff 的挂载面**：20 行本仓行（19 个 `c-*` + `tui`）；TUI bundle 另插入官方 `tool-ask-user` 行。rc.4 接管后请求头工具面 **39** 个（22 初始完整 + 17 短说明 / 占位，D4 后 `apply_patch` 默认开启并计入初始集），本仓登记模型面工具 14 个；实测与适配见 `HOST-UPGRADE-0.3.0-rc.4.md` §5.3 与 `docs/archived/2026-12-18-c-tool-rc4-takeover.md`。真实 `fff` / `fff-test` 仍挂旧 21 包快照 / link，需重新同步后才与新清单一致。
 - **我们 inject / 读取的宿主服务**：
-  - 显式 `inject`：TUI 声明 `agents` / `cmdlineArgs` / `sessionTitle` / `llm`；`c-tool` 声明 `tools`；`c-command` 声明 `commands`；`c-guide` 声明 `agents`；其余 `inject` 主要为本仓服务（如 `c-run` 的 `cBoundary` / `cTool`）。`c-path` / `c-parse` / `c-boundary` / `c-cascade` / `preference-analysis` 不把宿主服务写进 `inject`（按惰读 / 可选面处理）。
+  - 显式 `inject`：TUI 声明 `agents` / `cmdlineArgs` / `sessionTitle` / `llm`；`c-tool` 声明 `tools`；`c-command` 声明 `commands`；`c-guide` 声明 `agents`；其余 `inject` 主要为本仓服务（如 `c-run` 的 `cBoundary` / `cTool`）。`c-path` / `c-parse` / `c-boundary` / `c-cascade` 不把宿主服务写进 `inject`（按惰读 / 可选面处理）。
   - 其余经 `ctx.get` / 惰读读取：`agentDefaultModel`、`agentPresets`、`agentTeams`、`approval`、`commands`、`configEditor`、`fileReferences`、`jobs`、`llm`、`permissionPresets`、`sessionQuery`、`sessionTitle`、`sessions`、`settings`、`skills`、`subagents`、`systemPrompt`（`c-memory` 注入上下文）、`tools`、`web`、`workflowEngine`；TUI 另读宿主 `profileContext`（profile 目录，不属服务清单）与 `cmdlineArgs`。`c-flow` 可选读 `subagents` / `workflowEngine`（缺面 `blocked`）；`c-run` 读 `approval`；`c-guide` 读 `agents`。
   - 旧代遗留名（`symbolNormalizer`、`cacheHitMonitor`、`guard`、`agentGroup`、`memory`、`metricLoop`、`taskEngine`、`goalContract`、`ruleEngine`、`sessionChannel`）在 TUI 适配层仍有只读结构 / 惰读槽位，均非 rc.4 官方服务，缺面走降级（如 `/guard` fail-open、`/loop` 不可用）；新代功能不依赖它们。
 - **启用未挂载的官方包不需要安装**：包已随 dsh 装在共享 `node_modules`，在 profile 的 `cordis.patch.yml` 加一行（或 `dsh plugin --profile <p> add <包名>`）即可。例外是 §4 的「源码有、安装树无」包——那些要自己装，且多数为非分发实验 / 连接器 / 测试支持包。

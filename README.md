@@ -4,15 +4,15 @@ English | [中文](README.zh.md)
 
 An in-process plugin toolset for DSH (DeepSeek Harness): a set of TypeScript plugins mounted into the DSH session process as cordis bundles. It ships the cross-session base layer (sync, memory, events, boundaries, tool and command registration), the composition and execution layer (channels, guidance, constraints, autonomous advance, script execution), a flow engine with fixed decomposition modes, the file/orchestration tool surfaces, and a homegrown terminal UI (TUI) — a third way to interact with DSH alongside the Web UI and the CLI.
 
-The current version is the **new generation**: the previous 41 packages were removed and 21 packages were rebuilt batch by batch from the empty tree. The plan of record lives in `docs/new-generation/` (`PACKAGES.md` = requirements, `IMPLEMENTATION.md` = interfaces and batches); this README describes the new generation as built.
+The current version is the **new generation**: the previous 41 packages were removed and 21 packages were rebuilt batch by batch from the empty tree; the deferred `preference-analysis` skeleton package was removed on 2026-12-23, leaving 20 packages. The plan of record lives in `docs/new-generation/` (`PACKAGES.md` = requirements, `IMPLEMENTATION.md` = interfaces and batches); this README describes the new generation as built.
 
-Progress: batches 0–8 are complete, all 21 packages exist today (seven layers below), and batch acceptance and documentation write-back have passed. Passed batches and completed follow-up items are listed in `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`. All recorded rc.4 follow-ups (including TUI `/tools` and `/fork`) are completed; open items are tracked in `docs/BACKLOG.md` §1.
+Progress: batches 0–8 are complete, all 20 packages exist today (seven layers below), and batch acceptance and documentation write-back have passed. Passed batches and completed follow-up items are listed in `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`. All recorded rc.4 follow-ups (including TUI `/tools` and `/fork`) are completed; open items are tracked in `docs/BACKLOG.md` §1.
 
 For agent-facing collaboration rules, see `AGENTS.md` in the repository root. For DSH contract notes shared across plugins, see `docs/host/DSH-CTX-API.md` (read-only reference; the latest comparison is `docs/host/HOST-UPGRADE-0.3.0-rc.4.md`).
 
 ## Composition
 
-The repository contains the `TUI/` terminal UI package and 20 in-process plugins (21 packages in total), all standalone npm packages (`@dsh-toolset/*`). Plugins are built bottom-up in seven layers (L1–L7) plus the UI package (TUI); a package only depends on packages below it or in the same layer.
+The repository contains the `TUI/` terminal UI package and 19 in-process plugins (20 packages in total), all standalone npm packages (`@dsh-toolset/*`). Plugins are built bottom-up in seven layers (L1–L7) plus the UI package (TUI); a package only depends on packages below it or in the same layer.
 
 | Layer | Package                              | What it does                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ----- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -36,7 +36,6 @@ The repository contains the `TUI/` terminal UI package and 20 in-process plugins
 | L5    | **c-flow-pipeline8**                 | Eight-stage fixed mode (goal / research / decision / planning / tasks / execute / accept / wrap-up, mode name `pipeline8`)                                                                                                                                                                                                                                                                                                   |
 | L6    | **c-file**                           | File semantics: structure, search and reference tools on top of c-parse (host `read` / `edit` stay unwrapped, so plain reads and edits keep the host names and behaviour)                                                                                                                                                                                                                                                    |
 | L6    | **c-group**                          | Multi-agent group orchestration in one tool: create, add member, connect, instruct with wait, broadcast, settle, remove, close                                                                                                                                                                                                                                                                                               |
-| L7    | **preference-analysis**              | Preference extraction from user input analysed in the background (skeleton only at present, feature deferred)                                                                                                                                                                                                                                                                                                                |
 
 Every package's `package.json` carries the `dsh.bundle` integration contract along with a `cordis.patch.yml`; see each package's `README.md` for feature details and `docs/PACKAGES.md` for the full catalog.
 
@@ -45,7 +44,7 @@ Every package's `package.json` carries the `dsh.bundle` integration contract alo
 ```
 dsh-toolset/
 ├── TUI/                        # terminal UI package (render layer, layout pipeline, state layer, host adapters)
-├── c-sync/ c-boundary/ ...     # 20 plugin packages, one directory each (see docs/PACKAGES.md)
+├── c-sync/ c-boundary/ ...     # 19 plugin packages, one directory each (see docs/PACKAGES.md)
 ├── profiles/                   # profile config examples (example: manifest + user-layer patch + pnpm config)
 ├── scripts/                    # install.sh (one-shot install); test scheduler; pkg-order.sh (topological build order)
 ├── e2e/                        # real-host end-to-end cases (subprocess-based, see e2e/README.md)
@@ -73,7 +72,7 @@ Build order is derived from each package's `package.json` `@dsh-toolset/*` depen
 
 ## Wiring into a DSH profile
 
-One-shot install on a new machine (install dsh → build all plugins → create a profile mounting 21 packages):
+One-shot install on a new machine (install dsh → build all plugins → create a profile mounting 20 packages):
 
 ```sh
 git clone <this repo> && cd dsh-toolset
@@ -83,7 +82,7 @@ scripts/install.sh --help          # --profile/--profile-test/--no-test-profile/
 
 Requires Node `^24.22.3 || >=26.13.1` (same as the bundled dsh `0.3.0-rc.4`); `scripts/install.sh` defaults to `--dsh-version 0.3.0-rc.4` and exits early on older Node versions.
 
-All 21 packages are in place, so the default (`--plugins all`) is usable; `--plugins <列表>` still selects a subset for partial installs.
+All 20 packages are in place, so the default (`--plugins all`) is usable; `--plugins <列表>` still selects a subset for partial installs.
 
 One run produces **two** profiles that differ only in how plugins are linked:
 
@@ -108,14 +107,14 @@ Two change flows: `docs/WORKFLOW-STANDARD.md` (standard) and `docs/WORKFLOW-FAST
 
 **Project-level (`docs/`)**
 
-- `docs/new-generation/PACKAGES.md` — new-generation requirements: 21 packages by functional boundary, technical approach and interfaces.
+- `docs/new-generation/PACKAGES.md` — new-generation requirements: package boundaries, technical approach and interfaces (historical 21-package plan; current 20-package catalog in `docs/PACKAGES.md`).
 - `docs/new-generation/IMPLEMENTATION.md` — new-generation interfaces and batches: layering, batches, per-package contracts, risks and acceptance.
 - `docs/ROADMAP.md` — future development directions and completion criteria.
 - `docs/BACKLOG.md` — actionable items: cross-package features and defects (P0/P1/P2) + milestones + plugin roadmap.
 - `docs/WORKFLOW-STANDARD.md` / `docs/WORKFLOW-FAST.md` — content change policy · standard / fast flow.
 - `docs/GLOSSARY.md` — terminology: choices and replacement tables (packages / plugins, tracking documents, symbols, UI names).
 - `docs/DEVELOPMENT.md` — agent-facing development guide: full command list, one-shot install, building and deploying to profiles.
-- `docs/PACKAGES.md` — package catalog: one-line responsibility for all 21 packages, the TUI directory layout and the `DESIGN.md` policy.
+- `docs/PACKAGES.md` — package catalog: one-line responsibility for all 20 packages, the TUI directory layout and the `DESIGN.md` policy.
 - `docs/implementation/`, `docs/archived/` — tracking documents for cross-package items (in-progress documents go under `docs/implementation/`, created when a task starts; closed ones are archived in `docs/archived/`), plus the previous generation's snapshots and historical material (status table, reuse audit, roadmap progress, backlog index) kept for reference only.
 
 **Host surface (`docs/host/`, outside the change process — always re-check after a host upgrade)**

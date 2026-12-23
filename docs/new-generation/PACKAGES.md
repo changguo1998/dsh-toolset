@@ -1,6 +1,8 @@
 # 包规划(新代)
 
 > 落地状态（2026-12-18 注记）: 本文件是规划期需求存档; 批次 0–8 已于 2026-12-05 至 2026-12-12 完成（登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`）。现状以各包代码、`README.md`、`DESIGN.md` 与 `docs/` 为准; 文中规划期计数与部分口径已被后续实现更新（如 TUI 本地命令为 40 条、c-tool 接管后请求头工具面为 39 个、TUI 接管唯一标题 provider）。
+>
+> 2026-12-23 待办整理注记: `preference-analysis` 骨架包已删除（现行 20 包 = TUI + 19 插件）；组 5 所需 `auto-approve` / `term-check` / `symbol-normalizer` 已登记 `docs/BACKLOG.md` §1，`output-compress` 挂起为新包条目（§5）；本文第 20 节与 21 包规划保留历史口径。
 
 ## 目的
 

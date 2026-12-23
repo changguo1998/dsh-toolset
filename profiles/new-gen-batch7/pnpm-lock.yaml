@@ -65,9 +65,6 @@ importers:
       '@dsh-toolset/c-tool':
         specifier: link:../../c-tool
         version: link:../../c-tool
-      '@dsh-toolset/preference-analysis':
-        specifier: link:../../preference-analysis
-        version: link:../../preference-analysis
       '@dsh-toolset/tui':
         specifier: link:../../TUI
         version: link:../../TUI

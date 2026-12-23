@@ -178,7 +178,7 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
 | 29   | `/search <关键词>`                                                    | 网页搜索面板（宿主搜索服务；`Enter` 展示链接）                                                                                                                                                                                                                                          |
 | 30   | `/copy`                                                               | 最后一条模型回复经 OSC52 写入系统剪贴板（编码前剥离 ANSI）                                                                                                                                                                                                                              |
 | 31   | `/init`                                                               | 当前会话目录无 `AGENTS.md` 时直接发送初始化指令并回显 `/init`；已有则提示跳过                                                                                                                                                                                                           |
-| 32   | `/symbol-unify [on\|off]`                                             | 符号统一偏好开关（无参切换）；当前仓未含 symbol-normalizer，开启时提示「输出原文透传」                                                                                                                                                                                                  |
+| 32   | `/symbol-unify [on\|off]`                                             | 符号统一偏好开关（无参切换）；`symbol-normalizer` 待实现（已登记条目），开启时提示「输出原文透传」                                                                                                                                                                                      |
 | 33   | `/detect-char-width`                                                  | 重测已知宽度覆盖码点并整帧重绘（需终端支持 CPR 应答）                                                                                                                                                                                                                                   |
 | 34   | `/cleanquit`                                                          | 直接删本会话记录后退出（不可恢复），不弹确认面板                                                                                                                                                                                                                                        |
 | 35   | `/clean`                                                              | 同 `/cleanquit`（旧代别名，同样直接清理并退出）                                                                                                                                                                                                                                         |
@@ -364,7 +364,7 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
   审批策略快照按会话落 `<会话目录>/tui-state.json`（400ms 合并写，切换会话与 dispose 前 flush），
   启动与切换时回填。
 - 缺面说明：状态列的 Pin / Daemon / Group 三块在本仓暂无服务面，**数据面暂缺，整块省略**；`/symbol-unify`
-  偏好照常记账与显示标题图标，但当前仓未承接 `symbol-normalizer` 规则包，开启时提示输出原文透传。
+  偏好照常记账与显示标题图标，但 `symbol-normalizer` 待实现（已登记条目），开启时提示输出原文透传。
 
 按裁定不做：状态列 Pin / Daemon / Group 三块的数据面（本仓暂无服务面，整块省略）。
 

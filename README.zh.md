@@ -4,15 +4,15 @@
 
 DSH（DeepSeek Harness）进程内集成插件集: 一组以 cordis bundle 形式挂进 DSH 会话进程的 TypeScript 插件。它提供跨会话底座(同步、记忆、事件、边界、工具与命令注册)、组合与执行层(通信、注入引导、约束、自主推进、脚本执行)、带固定分解模式的流程引擎、文件与编排工具面, 以及自研终端界面(TUI)——Web UI 与命令行之外的第三种交互方式。
 
-当前版本是**新代**: 旧代 41 个包已删除, 21 个包已从空树按批次重建完成。方案来源是 `docs/new-generation/`(`PACKAGES.md` 定需求, `IMPLEMENTATION.md` 定接口与批次); 本文件按新代已建成的形态描述。
+当前版本是**新代**: 旧代 41 个包已删除, 21 个包已从空树按批次重建完成; 2026-12-23 删除暂缓的 `preference-analysis` 骨架包后现为 20 个包。方案来源是 `docs/new-generation/`(`PACKAGES.md` 定需求, `IMPLEMENTATION.md` 定接口与批次); 本文件按新代已建成的形态描述。
 
-进度: 批次 0 至 8 均已完成, 21 个包目录全部落地(即下文七个层), 批次验收与文档回写已通过。已通过批次与后续完成项见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`。已记录的 rc.4 后续项(含 TUI `/tools` 与 `/fork`)均已完成; 未完成项见 `docs/BACKLOG.md` §1。
+进度: 批次 0 至 8 均已完成, 20 个包目录全部落地(即下文七个层), 批次验收与文档回写已通过。已通过批次与后续完成项见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`。已记录的 rc.4 后续项(含 TUI `/tools` 与 `/fork`)均已完成; 未完成项见 `docs/BACKLOG.md` §1。
 
 面向 agent 的协作规范见根 `AGENTS.md`; DSH 契约对照见 `docs/host/DSH-CTX-API.md`(只读参考, 最新一次对照是 `docs/host/HOST-UPGRADE-0.3.0-rc.4.md`)。
 
 ## 组成
 
-本仓含 `TUI/` 终端界面包与 20 个进程内集成插件(共 21 个包), 全部是独立 npm 包(`@dsh-toolset/*`)。插件按七个层(L1–L7)自底向上构建, 另加界面包 TUI; 包只依赖下层或同层的包。
+本仓含 `TUI/` 终端界面包与 19 个进程内集成插件(共 20 个包), 全部是独立 npm 包(`@dsh-toolset/*`)。插件按七个层(L1–L7)自底向上构建, 另加界面包 TUI; 包只依赖下层或同层的包。
 
 | 层   | 包                                  | 一句话职责                                                                                                                                                                                                                                                                                  |
 | ---- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -36,7 +36,6 @@ DSH（DeepSeek Harness）进程内集成插件集: 一组以 cordis bundle 形�
 | L5   | **c-flow-pipeline8**                | 八段固定模式(目标 / 调研 / 决策 / 规划 / 任务 / 执行 / 验收 / 收尾, 模式名 `pipeline8`)                                                                                                                                                                                                     |
 | L6   | **c-file**                          | 文件语义: 结构、搜索与引用三类模型工具(经 c-parse); 宿主 `read` / `edit` 不包装, 原地读写仍走宿主原名与行为                                                                                                                                                                                 |
 | L6   | **c-group**                         | 多智仆群组编排的单工具入口: 建组、加成员、建连接、发指令与等待回报、广播、结算、移除与关闭                                                                                                                                                                                                  |
-| L7   | **preference-analysis**             | 从用户输入提取偏好的后台分析(当前只建骨架, 功能暂缓)                                                                                                                                                                                                                                        |
 
 各包 `package.json` 带 `dsh.bundle` 集成契约与 `cordis.patch.yml`; 各包详细用法见其 `README.md`, 全量清单见 `docs/PACKAGES.md`。
 
@@ -45,7 +44,7 @@ DSH（DeepSeek Harness）进程内集成插件集: 一组以 cordis bundle 形�
 ```
 dsh-toolset/
 ├── TUI/                        # 终端界面包(渲染层 / 排版管线 / 状态层 / 宿主适配层)
-├── c-sync/ c-boundary/ ...     # 20 个插件包, 一包一目录(见 docs/PACKAGES.md)
+├── c-sync/ c-boundary/ ...     # 19 个插件包, 一包一目录(见 docs/PACKAGES.md)
 ├── profiles/                   # profile 配置示例(example: 清单 + 用户层 patch + pnpm 配置)
 ├── scripts/                    # install.sh(一键安装); 测试调度; pkg-order.sh(拓扑构建序)
 ├── e2e/                        # 真宿主端到端用例(子进程形态, 见 e2e/README.md)
@@ -73,7 +72,7 @@ sh scripts/run-new-gen.sh  # 人工验收: 在临时 DSH_HOME + 临时 profile �
 
 ## 接入 DSH profile
 
-新机器一键安装(装 dsh → 构建全部插件 → 建挂载 21 个包的 profile):
+新机器一键安装(装 dsh → 构建全部插件 → 建挂载 20 个包的 profile):
 
 ```sh
 git clone <本仓> && cd dsh-toolset
@@ -83,7 +82,7 @@ scripts/install.sh --help          # --profile/--profile-test/--no-test-profile/
 
 需要 Node `^24.22.3 || >=26.13.1`(与随包宿主 `dsh 0.3.0-rc.4` 一致); `scripts/install.sh` 缺省 `--dsh-version 0.3.0-rc.4`, 低版本 Node 会直接退出。
 
-21 包已齐备, 缺省 `--plugins all` 可用; 只装子集时仍用 `--plugins <列表>`。
+20 包已齐备, 缺省 `--plugins all` 可用; 只装子集时仍用 `--plugins <列表>`。
 
 一次运行生成**两个** profile, 只有插件链接方式不同:
 
@@ -108,14 +107,14 @@ scripts/install.sh --help          # --profile/--profile-test/--no-test-profile/
 
 **项目级(`docs/`)**
 
-- `docs/new-generation/PACKAGES.md` — 新代需求: 21 个包按功能边界、技术方案、接口工具三组写。
+- `docs/new-generation/PACKAGES.md` — 新代需求: 功能边界、技术方案、接口工具(历史 21 包规划; 现行 20 包清单见 `docs/PACKAGES.md`)。
 - `docs/new-generation/IMPLEMENTATION.md` — 新代接口与批次: 分层、批次、逐包契约、风险与验收。
 - `docs/ROADMAP.md` — 后续方向与完成判据。
 - `docs/BACKLOG.md` — 可执行条目: 跨包功能与缺陷(P0/P1/P2) + 里程碑 + 插件规划。
 - `docs/WORKFLOW-STANDARD.md` / `docs/WORKFLOW-FAST.md` — 内容变更规范 · 标准 / 快速流程。
 - `docs/GLOSSARY.md` — 术语: 口径选择与替换表(包 / 插件、追踪文档、符号、界面名)。
 - `docs/DEVELOPMENT.md` — 面向 agent 的开发手册: 命令全量、一键安装、构建与部署到 profile。
-- `docs/PACKAGES.md` — 包清单: 21 个包的一句话职责、TUI 目录要点与 `DESIGN.md` 口径。
+- `docs/PACKAGES.md` — 包清单: 20 个包的一句话职责、TUI 目录要点与 `DESIGN.md` 口径。
 - `docs/implementation/`, `docs/archived/` — 跨包任务的追踪文档(开工时在 `docs/implementation/` 新建, 关闭后归档到 `docs/archived/`), 以及旧代快照与历史资料(状态表、复用审计、路线图进度、待办完成索引, 只作历史对照)。
 
 **宿主面(`docs/host/`, 不参与变更流程, 升宿主后必复核)**

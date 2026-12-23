@@ -120,38 +120,38 @@ function checkCounts(file, line, text) {
   if (text.includes("审计") || text.includes("快照") || isTermExemptFile(file))
     return;
   for (const match of text.matchAll(/(\d+)\s*个包（?TUI 与 (\d+)\s*个插件/g)) {
-    if (Number(match[1]) !== 21 || Number(match[2]) !== 20) {
+    if (Number(match[1]) !== 20 || Number(match[2]) !== 19) {
       report(
         "count.packages",
         "error",
         file,
         line,
-        `\`${match[0]}\` 应为 \`21 个包（TUI 与 20 个插件）\``,
+        `\`${match[0]}\` 应为 \`20 个包（TUI 与 19 个插件）\``,
       );
     }
   }
   for (const match of text.matchAll(
     /(?:本仓|本项目|仓库)(?:现有|现为|共有|有|的)?\s*(\d+)\s*个包(?!（?TUI)/g,
   )) {
-    if (Number(match[1]) !== 21)
+    if (Number(match[1]) !== 20)
       report(
         "count.packages",
         "error",
         file,
         line,
-        `\`${match[0]}\` 与实际的 21 个包不符`,
+        `\`${match[0]}\` 与实际的 20 个包不符`,
       );
   }
   for (const match of text.matchAll(
     /(?:本仓|本项目)(?:现有|现为|共有|有|的)?\s*(\d+)\s*个插件/g,
   )) {
-    if (Number(match[1]) !== 20)
+    if (Number(match[1]) !== 19)
       report(
         "count.plugins",
         "error",
         file,
         line,
-        `\`${match[0]}\` 与实际的 20 个插件不符`,
+        `\`${match[0]}\` 与实际的 19 个插件不符`,
       );
   }
 }

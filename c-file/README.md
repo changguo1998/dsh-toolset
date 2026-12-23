@@ -2,7 +2,7 @@
 
 ## 定位
 
-DSH（DeepSeek Harness）进程内插件：文件只读查询 —— 结构理解、搜索与引用查询三个模型工具。语言与格式一律交给 `c-parse` 的 `detectLanguage` / `structure` 判定，本包不按扩展名硬编码分支；不做文件级增删移动（归宿主 `bash` / `apply_patch` 等写面；宿主 0.3.0-rc.4 起 `apply_patch` 默认开启，是否保留待 D4 裁定），也不包装宿主 `read` / `edit` / `apply_patch`（保持宿主原样）。
+DSH（DeepSeek Harness）进程内插件：文件只读查询 —— 结构理解、搜索与引用查询三个模型工具。语言与格式一律交给 `c-parse` 的 `detectLanguage` / `structure` 判定，本包不按扩展名硬编码分支；不做文件级增删移动（归宿主 `bash` / `apply_patch` 等写面；宿主 0.3.0-rc.4 起 `apply_patch` 默认开启，D4 已裁定接受并加入 `c-tool` 初始工具集），也不包装宿主 `read` / `edit` / `apply_patch`（保持宿主原样）。
 
 ## 状态
 
@@ -46,7 +46,7 @@ profile 的 `cordis.patch.yml` 在本条目 `c-file` 下追加 `config`：
 
 1. 纯只读：只读文件，不写盘、不建索引、不改写原文；临时文件只出现在用例里（仓库根 `tmp/` 下，用例结束清理）。
 2. 不包装宿主 `read` / `edit` / `apply_patch`（写面归宿主），工具面只多出三个查询工具。
-3. 引用查询只做同名匹配（词形），不做作用域与类型推断，那是 `c-parse` 的边界；`target` 的 `doc` / `anchor` 本期未实现。
+3. 引用查询只做同名匹配（词形），不做作用域与类型推断，那是 `c-parse` 的边界；`target` 的 `doc` / `anchor` 当前回 `unsupported-target`，已登记最小口径实现条目（见 `docs/BACKLOG.md`「c_file_refs 支持 doc / anchor 目标（最小口径）」）。
 4. 遍历不跟随符号链接，目录深度上限固定为 12 层。
 
 ## 测试
@@ -63,7 +63,7 @@ pnpm -C c-file run test    # node --test（用例在 tests/）
 2. `tests/config.test.ts`：三个配置键的归一与非法值回退。
 3. `tests/structure.test.ts`：三种 `kind`、大纲两层折叠与截断、错误路径、缺解析面。
 4. `tests/search.test.ts`：文本与结构两类模式、上限截断、忽略目录、缺省根与回退。
-5. `tests/refs.test.ts`：单文件与目录、传递闭包与去重、命中上限、未实现的目标种类。
+5. `tests/refs.test.ts`：单文件与目录、传递闭包与去重、命中上限、当前不支持的 `doc` / `anchor` 目标。
 6. `tests/apply.test.ts`：登记三个工具、幂等卸载、缺 `cTool` 只告警一次、配置告警。
 
 ## 文档

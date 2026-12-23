@@ -285,7 +285,7 @@
 ### 7.13 装配、卸载与依赖边界
 
 - 结论：照已建成包的惯例 —— 入口导出 `name` / `provide = ["cFlow"]` / `apply(ctx, config)`，撤销动作挂 `ctx.effect`，缺面只告警不抛错，卸载幂等；不 import 依赖包源码，一律 `ctx.get` 加结构类型，只有类型可以 `import type`（跨包公共类型由提供方 `src/index.ts` 导出）。
-- 理由与得失：与本仓 20 个插件的装配口径一致，宿主启动不因单个面板缺失而掀翻；`import type` 只产生构建边上无运行时代码，c-flow 的拓扑序因此稳定。得失是结构类型要靠用例守住（假面字段与真实面同步），字段漂移只能靠联调暴露。
+- 理由与得失：与本仓 19 个插件的装配口径一致，宿主启动不因单个面板缺失而掀翻；`import type` 只产生构建边上无运行时代码，c-flow 的拓扑序因此稳定。得失是结构类型要靠用例守住（假面字段与真实面同步），字段漂移只能靠联调暴露。
 - 实现位置：`c-flow/src/index.ts` 的装配与卸载；依赖声明 `inject` 的 `required: []` 与 `optional` 八个面（cPush / cCascade / cGuide / cRun / cMemory / cBoundary / cTool / cCommand）。
 
 ### 7.14 配置键

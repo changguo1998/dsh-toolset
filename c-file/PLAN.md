@@ -53,7 +53,7 @@
 3. 大目录与病态输入：文件数、命中数、目录深度、节点深度、大纲条目数都有上限，超限只置 `truncated` 与原因；二进制与超大文件跳过并计入 `skipped`。
 4. 缺面：缺 `cTool` 不登记工具（告警一次）；缺 `cParse` 工具照常登记、执行回错误回执；缺 `cPath` / 缺会话 id / `projectCwd` 抛错回退 `process.cwd()`（各告警一次）。
 5. 引用准确性：只做同名匹配，跨文件现算，不做类型推断与作用域分析；传递闭包按「命中文件声明的符号」展开一层，层数用尽仍有待展开文件时置 `truncated` 与 `reason: "depth-limit"`（闭包不完整）。
-6. `target` 的 `doc` / `anchor`：本期未实现，回 `{ ok: false, reason: "unsupported-target" }`；缺什么参数来标识文档路径与锚点尚未裁定，见第 6 节第 4 条。
+6. `target` 的 `doc` / `anchor`：批次 6 时未实现，回 `{ ok: false, reason: "unsupported-target" }`；缺什么参数来标识文档路径与锚点当时尚未裁定，见第 6 节第 4 条。2026-12-23 已登记最小口径实现条目（`docs/BACKLOG.md`「c_file_refs 支持 doc / anchor 目标（最小口径）」），参数口径与实现待条目接取时定稿。
 
 ## 5. 验收口径
 
@@ -70,7 +70,7 @@
 
 1. `c_file_search` 增补可选参数 `kind`（`text` / `symbols` / `sections`）：5.0.2 第 7 条的速记只写了「语法模式或 YAML 规则」，而「结构类模式以 `symbols:` / `sections:` 前缀或 `kind` 明确指定」两者需要同一种承载方式，故同时支持前缀与 `kind`；需主线回写 `IMPLEMENTATION.md` 5.0.2 第 7 条。
 2. `c_file_search` 的「YAML 规则」写法不承接（5.0.2 第 7 条的旧描述）：改为「字面量 / 正则」两路加结构前缀，YAML 规则匹配需要另立规则引擎，超出本批范围；需主线回写 5.0.2 第 7 条。
-3. `c_file_refs` 的 `doc` / `anchor` 两种目标本期未实现，回明确错误回执：现有接口没有承载文档路径与锚点的参数（5.0.2 第 8 条只说「文档路径与锚点可选」却未给参数名），且 `c-parse` 只提供符号目标；待裁定后补参数与实现，需主线回写 5.0.2 第 8 条。
+3. `c_file_refs` 的 `doc` / `anchor` 两种目标批次 6 时未实现，回明确错误回执：现有接口没有承载文档路径与锚点的参数（5.0.2 第 8 条只说「文档路径与锚点可选」却未给参数名），且 `c-parse` 只提供符号目标。2026-12-23 已登记最小口径实现条目（`docs/BACKLOG.md`「c_file_refs 支持 doc / anchor 目标（最小口径）」）：只覆盖 Markdown 互链与行内代码路径引用，参数口径与实现待条目接取时定稿。
 4. 计划外的三处固定常量（不进配置）：目录深度上限 12（`walk.ts`）、大纲条目上限 200（`structure.ts`）、传递闭包层数上限 2 与单次展开符号数 20（`refs.ts`），均只影响截断判定，不新增配置键。
 5. `readService` / `createWarnOnce` / `describeError` 三个公共小件落在 `tools.ts`（计划未单列文件）：这样 `structure.ts` / `search.ts` / `refs.ts` 不需要反向引用 `tools.ts`，避免循环依赖。
 6. 结构回执的 `text` 一律是位置紧凑文本（`path:起行-止行`），节点名 / 种类另给字段；大纲条目的 `text` 是「缩进 + 名字 + 位置」的一行，便于模型直接读。
