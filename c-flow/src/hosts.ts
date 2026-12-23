@@ -137,7 +137,7 @@ export function isSideSession(session: unknown): boolean {
   return (header as Record<string, unknown>)["origin"] === "side";
 }
 
-/** 从 `turn/end` 实参取会话 id（`session.id` → `session.sessionId` → `event.sessionId`）。 */
+/** 从 `session/created` 实参或 `turn/end` 实参取会话 id（`session.id` → `session.sessionId` → `event.sessionId`）。 */
 export function sessionIdOf(args: readonly unknown[]): string | undefined {
   const session = args[0];
   const event = args[1];

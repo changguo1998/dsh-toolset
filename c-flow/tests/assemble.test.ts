@@ -89,6 +89,7 @@ test("卸载注销四段接线并幂等", async () => {
   assert.equal(app.command?.specs.length, 5);
   assert.equal(app.boundary?.registrations.length, 1);
   assert.equal(app.cascade?.count("turn/end"), 1);
+  assert.equal(app.cascade?.count("session/created"), 1);
 
   app.dispose();
   app.dispose();
@@ -96,6 +97,7 @@ test("卸载注销四段接线并幂等", async () => {
   assert.equal(app.command?.specs.length, 0);
   assert.equal(app.boundary?.registrations[0]?.disposed, true);
   assert.equal(app.cascade?.count("turn/end"), 0);
+  assert.equal(app.cascade?.count("session/created"), 0);
   // 卸载后不再推进
   app.turnEnd();
   await new Promise((resolve) => setImmediate(resolve));
@@ -110,6 +112,7 @@ test("宿主 fiber 卸载也走同一套清理", () => {
   assert.equal(app.tool?.specs.length, 0);
   assert.equal(app.command?.specs.length, 0);
   assert.equal(app.cascade?.count("turn/end"), 0);
+  assert.equal(app.cascade?.count("session/created"), 0);
 });
 
 test("重启恢复: 新装配不预读, 首个调用按会话读到同一棵树", async () => {

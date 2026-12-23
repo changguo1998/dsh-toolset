@@ -17,7 +17,11 @@
 
 import { acceptNode, stageNameOf } from "./accept.ts";
 import type { AcceptDeps, AcceptOutcome } from "./accept.ts";
-import { NODE_ORDER_LINE, refreshChecklist } from "./checklist.ts";
+import {
+  NODE_ORDER_LINE,
+  refreshChecklist,
+  refreshChecklistFor,
+} from "./checklist.ts";
 import type { RunFace } from "./executor.ts";
 import { runBackend } from "./executor.ts";
 import type { AgentsRegistryFace, HostFaces } from "./hosts.ts";
@@ -832,15 +836,24 @@ export function createEngine(deps: EngineDeps): FlowEngine {
         message = "推进任务正在跑，本次回合末跳过";
         return;
       }
+      // 暂停 / 缺面 / 取不到状态时不推进, 但按当前会话树刷新保持位, 覆盖恢复会话首回合
+      const refreshForSession = (): void => {
+        const store = deps.getStore();
+        if (store !== undefined) {
+          void refreshChecklistFor(store, sessionId, warner);
+        }
+      };
       // 推进状态归 c-push: 暂停态下心跳与回合末都不推进（裁定第 12 条）;
       // 面缺失按暂停处理（fail-closed）
       const push = deps.getPush();
       if (push === undefined) {
+        refreshForSession();
         message = "cPush 不可用，按暂停处理，本次回合末不推进";
         return;
       }
       try {
         if (push.status().mode === "paused") {
+          refreshForSession();
           message = "推进已暂停，本次回合末不推进";
           return;
         }
@@ -849,6 +862,7 @@ export function createEngine(deps: EngineDeps): FlowEngine {
           "cPush-status",
           `cPush.status 调用失败（按暂停处理）: ${String(error)}`,
         );
+        refreshForSession();
         message = "取不到推进状态，按暂停处理，本次回合末不推进";
         return;
       }

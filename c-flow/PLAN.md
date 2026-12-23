@@ -405,3 +405,8 @@
 1. **执行后端非正常结束归类**：`hosts.ts` 的 `awaitActivation` 增带 workflow 的 `error` / `value`（仅结果对象自有 `value` 字段时带出，保留 `null`）；`executor.ts` 的 `runSubagent` / `runWorkflow` 在 `stopReason` 存在且非 `completed` 时回 `failed`，失败摘要带 `stopReason` 与宿主 `error` / `diagnostic`（缺失回落回执文本）；workflow 成功摘要优先取 `WorkflowResult.value`（字符串原样、其他 JSON 序列化、`null` 记「（无返回值）」），无该字段回落回执文本。`engine.ts` 既有失败出口（阶段记录、日志、节点 `failed`、`cPush.pause()`、不进入验收）复用不变；语义验收 `accept.ts` 判词逻辑不变。第 7.7、7.8 节为 2026-12-06 定稿记录，本条为 2026-12-20 增补。
 2. **side 会话跳过**：`hosts.ts` 增 `isSideSession`（仅 `origin === "side"`，`rewind` 不算）；`engine.ts` 的回合末在子代理判定后、根会话锁定前跳过 side（不锁定根会话）。
 3. 用例：`executor.test.ts` 新增 8 例、`engine.test.ts` 新增 3 例（新增 11 例，全包 219 → 230 例）；同步 `README.md`、`DESIGN.md`、`TASKS.md`；追踪文档 `docs/archived/2026-12-20-cflow-logger-side-fixes.md`。
+
+## 12. 后续变更追记（2026-12-23）
+
+1. **保持位初始化触发点**：装配期 `cMemory` 可用时调 `refreshChecklist(store, undefined, warner)` 直接写 `NO_TREE_CHECKLIST`（缺面经 `ready` 补写一次）；`cCascade` 增 `session/created` 订阅，跳过子代理与 side 会话后按 `sessionId` 调 `refreshChecklistFor`；`onTurnEnd` 在 `cPush` 缺面、`status()` 抛错、`paused` 三条不推进分支返回前调 `refreshChecklistFor` 按当前会话树兜底刷新；口径见 `DESIGN.md` 第 4.2 节与 `README.md`。
+2. 用例：新增 `checklist-init.test.ts` 10 例、`assemble.test.ts` 补 `session/created` 订阅与注销断言（全包 230 → 240 例）；追踪文档 `docs/archived/2026-12-23-c-flow-retain-init.md`。

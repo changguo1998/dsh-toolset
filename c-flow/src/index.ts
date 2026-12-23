@@ -11,7 +11,7 @@
  *   5.0.3 第 5 至 8 条、5.15; 装配口径见 `c-flow/PLAN.md` 第 7.13 节。
  */
 
-import { refreshChecklist } from "./checklist.ts";
+import { refreshChecklist, refreshChecklistFor } from "./checklist.ts";
 import { registerFlowCommands } from "./commands.ts";
 import type { FlowCommandApi } from "./commands.ts";
 import { resolveConfig } from "./config.ts";
@@ -24,7 +24,13 @@ import {
 import { createEngine } from "./engine.ts";
 import type { FlowEngine, GuideFace, PushFace } from "./engine.ts";
 import { registerGate } from "./gate.ts";
-import { readAgentsRegistry, readHostFaces, sessionIdOf } from "./hosts.ts";
+import {
+  isSideSession,
+  isSubagentSession,
+  readAgentsRegistry,
+  readHostFaces,
+  sessionIdOf,
+} from "./hosts.ts";
 import type { RunFace } from "./executor.ts";
 import { nextRootId, rootIdOf } from "./ids.ts";
 import { createStore, normalizeSessionId } from "./store.ts";
@@ -132,7 +138,7 @@ export const FREE_ROOT_GOAL = "当前任务";
 /** `cCascade` 的结构面（只取 `subscribe`; 与 `CCascade` 结构兼容）。 */
 interface CascadeFace {
   subscribe(
-    event: "turn/end",
+    event: "turn/end" | "session/created",
     kind: "notify",
     callback: (...args: unknown[]) => void,
     options?: { readonly ctx?: unknown },
@@ -1059,7 +1065,7 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
   };
   registerTurnEndGate();
 
-  // 回合末触发: c-cascade 的 turn/end（notify）
+  // 回合末触发与会话初始化: c-cascade 的 turn/end、session/created（notify）
   const cascade = readService<CascadeFace>(ctx, "cCascade");
   if (cascade === undefined) {
     warner.warnOnce(
@@ -1087,6 +1093,30 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
       warner.warnOnce(
         "cascade-subscribe",
         `订阅 turn/end 失败，回合末自动推进不可用：${String(error)}`,
+      );
+    }
+    try {
+      disposers.push(
+        asDisposer(
+          cascade.subscribe(
+            "session/created",
+            "notify",
+            (session: unknown) => {
+              if (disposed) return;
+              if (isSubagentSession(session) || isSideSession(session)) return;
+              const sessionId = sessionIdOf([session]);
+              if (sessionId === undefined) return;
+              noteSession(sessionId);
+              void refreshChecklistFor(storeOf(), sessionId, warner);
+            },
+            { ctx },
+          ),
+        ),
+      );
+    } catch (error) {
+      warner.warnOnce(
+        "cascade-session-subscribe",
+        `订阅 session/created 失败，会话初始化保持位不可用：${String(error)}`,
       );
     }
   }
@@ -1161,7 +1191,19 @@ export function apply(ctx: unknown, config?: FlowConfig): () => void {
     }
   };
 
+  // 装配期种子: cMemory 可用时先写常驻提示; 缺面则由 ready 补写一次（仍不可用则由会话初始化兜底）
+  let checklistSeeded = false;
+  const seedInitialChecklist = (): void => {
+    if (disposed || checklistSeeded) return;
+    const store = storeOf();
+    if (store === undefined) return;
+    checklistSeeded = true;
+    void refreshChecklist(store, undefined, warner);
+  };
+
   registerFaces();
+  seedInitialChecklist();
+  if (!checklistSeeded) retryOnReady(seedInitialChecklist);
 
   const dispose = (): void => {
     if (disposed) return;

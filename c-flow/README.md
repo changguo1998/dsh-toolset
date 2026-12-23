@@ -47,7 +47,7 @@ slash 命令（经 `cCommand.register` 登记，回执 `{ kind, text }`，均带
 1. 根会话判定（2026-12-20）: 推进只服务根会话，子代理与 `origin: "side"` 会话的回合末跳过（不锁定根会话）；`origin: "rewind"` 按普通会话处理。
 1. 推进与停住: 回合末推进先看 `cPush.status().mode`，`paused` 时跳过（`cPush` 缺面或 `status()` 抛错按暂停处理）；当前任务为 `failed` / `blocked` 时自动推进直接停下，调 `cPush.pause()` 并把停住提示写进保持位（含节点 id、状态、可选下一步），不写节点也不动重试计数；整树完成时保留末节点的完成态显示并暂停，完成提示同样写保持位。终态（整树完成 / blocked / failed，含执行后端 blocked）一律当回合即 `pause`，不再推收尾回合。
 1. 回合末协调与零收尾回合: 装配时向 `cPush` 登记回合末门闸（`registerTurnEndGate`，等待 `engine.whenSettled()`）；若装配时 `cPush` 尚未就绪，首次回合末再补登记（装配顺序无关，c-push 周期延后一拍微任务能等到）。c-push 回合末注入前先等本轮推进结算，再复查模式决定是否注入。非终态在结算前登记下一步 / 打回的一次性提示，随后由推送消息匹配送达；终态不登记一次性提示（并摘掉旧规则），c-push 复查到 `paused` 后跳过注入，停住 / 完成说明由保持位在下一用户回合交给模型，TUI 状态照常显示。旧 cPush 没有门闸接口时静默跳过登记，退回旧注入时序。
-1. 任务清单: 保持位仍只写当前任务一段（当前节点目标与执行规划条目），末尾附节点推进顺序约束（`NODE_ORDER_LINE`：一次只实施当前节点；验收通过并推进到下一节点后再实施下一节点；不得提前实施后续节点；发现已越过时先停下按序补验收或回退，不得直接提交），当前任务按上述规则现算。终态时把停住 / 完成提示追加进保持位（有活跃树附在清单末尾；整树完成时提示在前、「开始任务时优先建任务树」在后）。
+1. 任务清单: 保持位仍只写当前任务一段（当前节点目标与执行规划条目），末尾附节点推进顺序约束（`NODE_ORDER_LINE`：一次只实施当前节点；验收通过并推进到下一节点后再实施下一节点；不得提前实施后续节点；发现已越过时先停下按序补验收或回退，不得直接提交），当前任务按上述规则现算。终态时把停住 / 完成提示追加进保持位（有活跃树附在清单末尾；整树完成时提示在前、「开始任务时优先建任务树」在后）。初始化（2026-12-23）：装配且 `cMemory` 可用时先写常驻提示「开始任务时优先建任务树」（缺面则 `ready` 后补写）；`session/created`（根会话，跳过子代理 / side）按该会话树刷新（新会话写常驻提示、恢复会话写当前清单）；回合末因 `cPush` 暂停 / 缺面 / `status()` 抛错不推进时也按当前会话树兜底刷新。保持位只有一个 `c-flow` 槽位，同进程多根会话后触发者覆盖前者。
 1. 进入提示: 进入节点时（建根后根节点、分解后首子节点）经 `c-guide` 投一条一次性提示，匹配文本取 `pushMessage`；内容为目标 + 阶段文案（`stage.note`，纯静态）+ 验收命令 / 标准 + 分支行（叶子：先判断本节点能否拆分；父节点验收轮：子任务已全部完成，现在做验收）+ 推进顺序约束行（与清单同文，共用 `NODE_ORDER_LINE`）。异常叶子（无子节点 + `command` 后端无脚本 + 验收 `skipped` 且无标准）判 `blocked`、写阶段记录与日志、停 `cPush.pause()`，停住说明写保持位（不登记一次性提示）。
 1. 只读阶段门禁: 写类工具（`write` / `edit` / `apply_patch` / `patch` / `hash_edit`、条件型 `ast_replace` 写态与 `md_logic` 替换）照旧拦；`bash` / `c_run` 在 `readonlyShellAllow` 白名单非空时放行「简单只读命令」（不含重定向 / 管道 / 组合符，去前导赋值后首词命中白名单），其余整体拦。白名单为空 = 只读阶段整体拦 shell。
 1. 阶段记录与日志归档: `stagesKeep` / `logsKeep` 为 0（缺省）时不清理；为正数时每次提交后把最早的超额条目搬 P 级分类 `c-flow-archive`（键带 `stage-` / `log-` 前缀）再从 S 级删除；任一步失败按「本次不清理」处理，不阻塞推进。
@@ -76,7 +76,7 @@ slash 命令（经 `cCommand.register` 登记，回执 `{ kind, text }`，均带
 
 ## 依赖
 
-1. 运行时: `c-push`（心跳与两态）、`c-cascade`（`turn/end` 推进时机）、`c-run`（command 后端与机械验收）、`c-memory`（任务树 / 阶段记录 / 变更日志的 S 级存续与清单保持位）、`c-guide`（一次性提示）、`c-boundary`（阶段门禁判别）。
+1. 运行时: `c-push`（心跳与两态）、`c-cascade`（`turn/end` 推进时机、`session/created` 保持位初始化）、`c-run`（command 后端与机械验收）、`c-memory`（任务树 / 阶段记录 / 变更日志的 S 级存续与清单保持位）、`c-guide`（一次性提示）、`c-boundary`（阶段门禁判别）。
 1. 登记类: `c-tool`（模型工具）、`c-command`（slash 命令）。
 1. 宿主可选取用面: `ctx.subagents`（subagent 后端与语义验收）、`ctx.workflowEngine`（workflow 后端）；缺面按 fail-closed 标 `blocked`。
 
@@ -110,7 +110,7 @@ c-flow/
   src/        入口 index.ts、类型面 types.ts、存续 store.ts、树 tree.ts、清单 checklist.ts、
               执行后端 executor.ts / hosts.ts、验收 accept.ts、推进任务 engine.ts、门禁 gate.ts、
               工具 tools.ts、命令 commands.ts、配置 config.ts、ids.ts、ctx.ts、log.ts
-  tests/      fake-host.ts（假面）与 22 个 *.test.ts
+  tests/      fake-host.ts（假面）与 23 个 *.test.ts
   PLAN.md     内部结构、数据结构、实现步骤、验收口径与偏差记录
   DESIGN.md   任务树存续、推进-验收循环、清单与门禁的机制（重包）
   TASKS.md    可机械验证的任务清单与执行结论
