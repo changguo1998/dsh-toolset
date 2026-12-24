@@ -1,6 +1,6 @@
 # 承接 term-check：助手回复术语检查（并入 c-guide）（接取条目：`docs/BACKLOG.md`「承接 term-check：助手回复术语检查」）
 
-状态：规划　　开启：2026-12-23　　关闭：-
+状态：已关闭　　开启：2026-12-23　　关闭：2026-12-24
 本文件是本任务唯一的追踪文档与文档改动位置；计划外的文件不改。
 
 ## 目标
@@ -46,7 +46,7 @@
 
 1. `docs/BACKLOG.md`
 2. `docs/implementation/2026-12-23-c-guide-term-check.md`（本文件，关闭后移入 `docs/archived/`）
-3. `c-guide/src/index.ts`、`c-guide/src/faces.ts`、`c-guide/src/types.ts`、新文件 `c-guide/src/term-check.ts`、`c-guide/src/glossary.generated.ts`
+3. `c-guide/src/index.ts`、`c-guide/src/faces.ts`、`c-guide/src/types.ts`、新文件 `c-guide/src/term-check.ts`、`c-guide/src/glossary.generated.ts`、`c-guide/scripts/gen-glossary.mjs`
 4. `c-guide/package.json`
 5. `c-guide/tests/*`（新增 term-check 用例与快照一致性用例）
 6. `c-guide/README.md`、`docs/PACKAGES.md`（如需）、`docs/ROADMAP.md`（如需）
@@ -63,10 +63,28 @@
 ## 实现记录
 
 1. 2026-12-23：开工登记并建本追踪文档（状态：规划）；按用户指示从合并追踪文档拆出，写到任务列表部分；未改代码、未同步 profile。
+2. `root2/a2/b1/c1`：新增 `c-guide/scripts/gen-glossary.mjs`（复用 `dev/standard/rules.mjs` 的 `loadGlossary`，支持 `--check` / `--root`，产物标记 `/* prettier-ignore */ [`）；`c-guide/package.json` 增 `gen:glossary` / `check:glossary`；生成 `c-guide/src/glossary.generated.ts`（21 行）。
+3. `root2/a2/b1/c2`：新增 `c-guide/tests/glossary.test.ts`（5 例：快照一致、GLOSSARY 漂移反向验证、豁免标记与已知误配同口径、行数一致、条件型与界面名称标记）。
+4. 2026-12-24：首次分解误把 24 个细项平铺为 `a2` 直接子节点（`c_flow_decompose` 只建一层子节点）；经用户 `/flow rollback root2/a2` 回退后，按任务列表重新逐层分解为 `b1`–`b6`（`b1` 再拆 `c1` / `c2`）；已生成文件保留并重新验收。
+
+5. `root2/a2/b2/c1`：`types.ts` 增 `TermCheckConfig` / `ResolvedTermCheckConfig`、`DEFAULT_TERM_DEDUPE_IN_RECORD`（1）/ `DEFAULT_TERM_MAX_HITS`（8）与 `resolveTermCheckConfig`（enabled / dedupeInRecord / maxHits，非法值回退缺省并告警）；`resolveConfig` 接受告警出口；`index.ts` 导出新类型与常量并把告警出口传入（按消息去重）。
+6. `root2/a2/b2/c2`：新增 `term-check.ts` 判定与文案（`checkTerms` / `renderFeedback` / `TERM_FEEDBACK_SUMMARY` / `EXEMPT_MARKERS` / `FALSE_POSITIVES` / `FALLBACK_SUGGESTION`；条件型术语行跳过、豁免标记行、已知误配、每回合每词首次、`maxHits` 截断与 `total`、代码块照判）。
+7. `root2/a2/b2/c3`：`term-check.ts` 增 `TermChecker`（按会话累积 `assistant/message` 正文、`turn/end` 结算扫描、按会话按 summary 计数 `dedupeInRecord`、0 = 不限；`onFeedback` 回调供任务 4 接投递）；`index.ts` 装配 `TermChecker` 并订阅 `assistant/message` / `turn/end`（`{ ctx }` 自动释放 + dispose 幂等清理；cCascade 缺面告警降级）；`assemble.test.ts` 3 处订阅数期望随术语检查默认订阅更新（1→3、规则摘除后 2）。
+
+8. `root2/a2/b2/c4`：新增 `c-guide/tests/term-check.test.ts`（29 例：判据与豁免、文案、`maxHits`、配置缺省 / 透传 / 非法值回退告警、整回合正文累积、`enabled=false`、每会话去重 `1 / 2 / 0`、缺会话 id 告警、回调隔离、`dispose` 清状态、跨会话不串扰）。
+9. `root2/a2/b3/c1`：`term-check.ts` 导出 `TERM_CHECK_RULE_ID`（`term-check`）；`index.ts` 建 `Deliverer`（复用 `agents` / `cMemory` / `textMaxChars` / `warn`），在 `TermChecker.onFeedback` 调 `deliverOnce({ ruleId, delivery: "followup", text, sessionId })`；`source.kind` 为 `c-guide:term-check`，保持延后一拍与异常隔离。
+10. `root2/a2/b3/c2`：`term-check.ts` 增 `GLOSSARY_SECTION_NAME`（`term-check/glossary`）/ `GLOSSARY_SECTION_ORDER`（4200）/ `recommendedTerms` / `renderGlossarySection`（推荐术语 + 禁止术语稳定文本，保序去重、跳过空 / `-` / 占位）；`index.ts` 经 `readService(ctx, "systemPrompt")` 注册（`interpolate: false`）并随 dispose 注销，缺面或抛错告警一次降级；导出段常量与渲染函数。
+11. `root2/a2/b3/c3`：`c-guide/tests/term-check.test.ts` 扩到 41 例（新增 12 例：followup 注入、`source.kind`、注入时机与跨会话、`dedupeInRecord` 经 `apply`、`enabled=false`、延后一拍、`maxHits` 透传、无 agent 告警、静态段注册 / 稳定文本 / 卸载注销、缺 `systemPrompt` 与注册抛错降级）。
+12. `root2/a2/b4/c1`：覆盖核对六项（判据、豁免、去重、注入、静态段、配置）均已有对应用例；补缺口：`resolveTermCheckConfig` 对 `termCheck` 非对象（字符串 / 数字 / `null` / 数组）回退缺省并告警；新增 3 例（非对象回退、小数取整与字符串数字回退、`apply` 收到非法配置回退后检查照常）。`term-check.test.ts` 41 → 44 例。
+13. `root2/a2/b5/c1`：更新 `c-guide/README.md`（新增「术语检查」节、`termCheck` 配置段与三项缺省、判据与豁免表、静态段与快照生成命令、降级与边界、文件划分、测试覆盖说明）；`check:docs` 通过。
+14. `root2/a2/b5/c2`：`docs/PACKAGES.md` 的 `c-guide` 行补「另承接旧代 `term-check`（整回合助手回复术语检查与静态术语表段）」；核对 `docs/ROADMAP.md` 第 51 行未承接清单已只列组 5 其余规则包（`behavior-correction` / `escalation-hint` / `md-table-check`），无需改。
+15. `root2/a2/b6/c1`：对全部改动文件跑 `format`（均 unchanged）；全仓 `check` / `build` / `test` / `check:docs` / `git diff --check` 全部通过（`test` 中 `c-guide` OK 140 pass / 0 fail）。
+16. `root2/a2/b6/c2`：用户自行同步真实 profile 并 08:05 重启；真机验证静态术语表段注册、首次旧称命中注入 `[term-check]` followup、第二次命中按 `dedupeInRecord: 1` 不再注入（详见测试与证据第 19–20 条）。
+17. `root2/a2/b6/c3`：`docs/BACKLOG.md` 移除 `承接 term-check：助手回复术语检查` 条目，其余 3 条重编号为 #1–#3，更新 §1 说明、基线与完成汇总；本文件移入 `docs/archived/`；完成索引补第 111 条。
 
 ## 偏差
 
-无。
+1. `root2/a2/b1/c1` 新增计划外文件 `c-guide/scripts/gen-glossary.mjs`（旧代 `term-check/scripts/gen-glossary.mjs` 迁入，`gen:glossary` / `check:glossary` 需要），已补入计划改动文件清单第 3 项；未改其他计划外文件。
 
 ## 测试与证据
 
@@ -75,7 +93,34 @@
 3. `pnpm run check:docs` → `✓ check:docs 通过: 96 篇现行 Markdown / 719 个 .ts, 规则 0 项, 错误 0 / 警告 0`。
 4. `git diff --check` → 退出码 0，无输出。
 5. `docs/implementation/` 现有 4 份文档：`2026-12-23-c-log-local-notices.md` 与本任务三份（一个条目一份）；旧合并文档已删除。
+6. `root2/a2/b1/c1`：`pnpm -C c-guide run gen:glossary` → `wrote src/glossary.generated.ts (21 rows)`；`pnpm -C c-guide run check:glossary` → `ok: 快照与 GLOSSARY 一致（21 行）`；`format` 对 `c-guide/src/glossary.generated.ts`、`c-guide/scripts/gen-glossary.mjs` 退出码 0（均 unchanged）；`pnpm -C c-guide run check` 退出码 0；`pnpm run check:docs` 暂 1 错（`comment.path-missing`：注释引用的 `c-guide/tests/glossary.test.ts` 尚未创建，待 b1/c2 建后复跑）。
+7. `root2/a2/b1/c2`：`format` 对 `c-guide/tests/glossary.test.ts` 退出码 0（unchanged）；`pnpm -C c-guide exec node --test tests/glossary.test.ts` → `tests 5 / pass 5 / fail 0`，退出码 0；`pnpm -C c-guide run check:glossary` → `ok: 快照与 GLOSSARY 一致（21 行）`；`pnpm -C c-guide run check` 退出码 0；`pnpm run check:docs` → `✓ check:docs 通过: 96 篇现行 Markdown / 723 个 .ts, 规则 0 项, 错误 0 / 警告 0`。
+
+8. `root2/a2/b1/c1`（回退重展开后复验）：`pnpm -C c-guide run check:glossary` → `ok: 快照与 GLOSSARY 一致（21 行）`；`test -f c-guide/src/glossary.generated.ts` 退出码 0；产物未变。
+
+9. `root2/a2/b1/c2`（回退重展开后复验）：`pnpm -C c-guide exec node --test tests/glossary.test.ts` → `tests 5 / pass 5 / fail 0`；`pnpm -C c-guide run check:glossary` → `ok: 快照与 GLOSSARY 一致（21 行）`；`pnpm run check:docs` → `✓ 96 篇 / 723 个 .ts, 0 错 0 警`。
+
+10. `root2/a2/b2` 判定段：`format` 对 `c-guide/src/types.ts`、`index.ts`、`term-check.ts`、`tests/assemble.test.ts` 退出码 0；`pnpm -C c-guide run check` 退出码 0；`pnpm -C c-guide run test` → `tests 96 / pass 96 / fail 0`（含 glossary 5 例与既有 91 例；先因术语检查默认多出 2 个订阅导致 3 个装配用例失败，更新订阅数期望后全过）；`pnpm run check:docs` → 96 篇 / 724 个 .ts，0 错 0 警。
+
+11. `root2/a2/b2/c4`：`format` 对 `c-guide/tests/term-check.test.ts` 退出码 0；`pnpm -C c-guide exec node --test tests/term-check.test.ts` → `tests 29 / pass 29 / fail 0`；`pnpm -C c-guide run check` 退出码 0；`pnpm -C c-guide run test` → `tests 125 / pass 125 / fail 0`；`pnpm run check:docs` → `✓ 96 篇现行 Markdown / 725 个 .ts, 规则 0 项, 错误 0 / 警告 0`。
+12. `root2/a2/b3/c1`–`c3`：`format` 对 `c-guide/src/term-check.ts`、`index.ts`、`tests/term-check.test.ts` 退出码 0；`pnpm -C c-guide run check` 退出码 0；`pnpm -C c-guide exec node --test tests/term-check.test.ts` → `tests 41 / pass 41 / fail 0`；`pnpm -C c-guide run test` → `tests 137 / pass 137 / fail 0`；`pnpm run check:docs` → `✓ 96 篇现行 Markdown / 725 个 .ts, 规则 0 项, 错误 0 / 警告 0`；`grep -q 'term-check/glossary' c-guide/src/term-check.ts` 退出码 0。
+
+13. `root2/a2/b3/c4`：`c-guide/tests/` 共 13 个用例文件（既有 11 个 + `glossary.test.ts` + `term-check.test.ts`）；`pnpm -C c-guide run test` → `tests 137 / pass 137 / fail 0`，既有用例无退化。
+14. `root2/a2/b4/c1`：`format` 对 `c-guide/src/types.ts`、`tests/term-check.test.ts` 退出码 0；`pnpm -C c-guide exec node --test tests/term-check.test.ts` → `tests 44 / pass 44 / fail 0`；`pnpm -C c-guide run test` → `tests 140 / pass 140 / fail 0`；`pnpm -C c-guide run check` 与 `pnpm run check:docs`（96 篇 / 725 个 `.ts`）通过。
+
+15. `root2/a2/b4/c2`：`pnpm -C c-guide run test` → `tests 140 / pass 140 / fail 0`（`term-check.test.ts` 44 例 + `glossary.test.ts` 5 例 + 既有 91 例）。
+16. `root2/a2/b5/c1`：`format` 对 `c-guide/README.md` 退出码 0；`pnpm run check:docs` → `✓ 96 篇现行 Markdown / 725 个 .ts, 规则 0 项, 错误 0 / 警告 0`；`grep -q 'termCheck' c-guide/README.md` 退出码 0。
+17. `root2/a2/b5/c2`：`format` 对 `docs/PACKAGES.md` 退出码 0；`pnpm run check:docs` → `✓ 96 篇现行 Markdown / 725 个 .ts, 规则 0 项, 错误 0 / 警告 0`；`grep -q '术语检查' docs/PACKAGES.md` 退出码 0；`! grep -q 'term-check 未承接' docs/PACKAGES.md docs/ROADMAP.md c-guide/README.md` 退出码 0。
+18. `root2/a2/b6/c1`：`format` 对 12 个改动文件退出码 0（均 unchanged）；`pnpm run check`、`pnpm run build`、`pnpm run test`（`c-guide` OK `pass 140 / fail 0`，其余包缓存或 OK）、`pnpm run check:docs`（`96 篇现行 Markdown / 725 个 .ts, 规则 0 项, 错误 0 / 警告 0`）、`git diff --check` 全部退出码 0。
+
+19. `root2/a2/b6/c2` 真机实测（第一次注入，2026-12-24 08:05 重启后）：用户自行同步 `~/.dsh/profiles/fff` / `fff-test` 并重启；`fff` 的 `c-guide` 快照 08:04 更新（含 `term-check.js` 与 `glossary.generated.js`），`fff-test` 的 `c-guide` 为指向仓库的 link。静态术语表段在真机生效：本回合请求上下文出现 `[术语表] 本仓口径（静态术语表；回复与文档按此写）` 与推荐 / 禁止术语两段；`c_log({source:"runtime"})` 返回 `ok: true, count: 0`（无 `c-guide` 注册告警）。回复第 3 行含一处旧称后，回合末收到 followup 注入：`[term-check] 上一条回复正文里出现了「禁止术语」表里的旧称（本提示只针对回复正文，与仓库文件无关）：- 第 3 行：「过程记录」→ 用「追踪文档」…`（行号、旧称与应当使用均与原回复一致）。
+20. `root2/a2/b6/c2` 真机验收（2026-12-24）：用户自行同步 `fff` / `fff-test` 并 08:05 重启；重启后 `c_log({source:"runtime"})` 持续 `count: 0`（无 `c-guide` 注册告警），请求上下文含 `[术语表]` 静态段；第一次触发（回复含旧称）收到一次 `[term-check]` followup 注入；第二次触发（回复末行含「决策点」）后未再收到 `[term-check]` 注入（同会话 `dedupeInRecord: 1` 生效），且 `c_log({source:"runtime"})` 仍 `count: 0`；真机验收通过。
+21. `root2/a2/b6/c3`：`docs/BACKLOG.md` 清理后余 3 条（#1 symbol-normalizer、#2 c_file_refs doc-anchor、#3 auto-approve），`grep -c '承接 term-check：助手回复术语检查' docs/BACKLOG.md` → 0；完成索引补第 111 条；本文件移入 `docs/archived/2026-12-23-c-guide-term-check.md`；c3 验收命令三条件均满足，`pnpm run check:docs` → `✓ 96 篇现行 Markdown / 725 个 .ts, 规则 0 项, 错误 0 / 警告 0`。
 
 ## 收尾
 
-未开始（任务未关闭）：条目未移除、追踪文档未归档、完成索引未补记。
+1. `docs/BACKLOG.md`：移除 `承接 term-check：助手回复术语检查` 条目；其余 3 条按当前顺序重新编号为 #1–#3（symbol-normalizer / c_file_refs doc-anchor / auto-approve）；§1 说明、基线与完成汇总更新为「已完成并清理」，并指向完成索引第 111 条。
+2. 本文件移入 `docs/archived/2026-12-23-c-guide-term-check.md`；`docs/implementation/` 保留其余进行中追踪文档。
+3. `docs/archived/2026-12-13-backlog-new-gen-completed-index.md` 新增第 111 条。
+4. 残留：无计划外改动；`docs/ROADMAP.md` 无须改（未承接清单已不含 `term-check`）；真实 `fff` / `fff-test` 已由用户同步并重启，无临时物残留。
+5. 提交检查点（2026-12-24）：按流程询问「现在提交？」，用户选择「是：现在提交」；已提交 `feat(c-guide): 承接 term-check 助手回复术语检查`（含 `c-guide` 代码 / 测试 / 脚本 / 快照 / README、`docs/PACKAGES.md`、`docs/BACKLOG.md` 整理、本归档文件、完成索引第 111 条；未 push）。

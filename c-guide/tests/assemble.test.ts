@@ -67,7 +67,8 @@ test("装配: 服务面挂出, 配置段规则以 config 来源入表", () => {
   assert.equal(views.length, 1);
   assert.equal(views[0]?.id, "cfg");
   assert.equal(views[0]?.source, "config");
-  assert.equal(world.cascade.activeCount, 1);
+  // 1 条规则订阅（user-message）+ 2 个术语检查订阅（assistant/message、turn/end）
+  assert.equal(world.cascade.activeCount, 3);
   world.dispose();
 });
 
@@ -240,7 +241,8 @@ test("服务面登记: register 入表并反映在 list, 句柄注销后不再�
     content: [{ type: "text", text: "help" }],
   });
   assert.equal(agent.count, 1);
-  assert.equal(world.cascade.activeCount, 0);
+  // 规则订阅已随句柄摘除；术语检查订阅（assistant/message、turn/end）仍在
+  assert.equal(world.cascade.activeCount, 2);
   world.dispose();
 });
 
@@ -282,7 +284,7 @@ test("卸载: 摘订阅, 不再回调不再投递, 重复卸载幂等", () => {
   const world = setup({ rules: [rule()] });
   const agent = world.agents.agents.get("s1");
   assert.ok(agent !== undefined);
-  assert.equal(world.cascade.activeCount, 1);
+  assert.equal(world.cascade.activeCount, 3);
   world.dispose();
   assert.equal(world.cascade.activeCount, 0);
   assert.equal(world.cascade.subs.length, 0);
