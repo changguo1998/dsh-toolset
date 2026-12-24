@@ -7,7 +7,7 @@
 ## 1. 定位与边界
 
 - 本仓是 DSH 的**进程内集成插件集**加一套自带终端界面（TUI）：能力在本机单用户、进程内生效，经 cordis 服务面与宿主交互。
-- 现有基座：本仓 20 个包 = TUI 与 19 个插件（新代按批次从空树重建，分层为底座甲 / 底座乙 / 组合与执行 / 流程 / 固定模式 / 工具面 / 业务级，见 `docs/new-generation/IMPLEMENTATION.md` 第 3 节；包与能力清单见 `docs/PACKAGES.md`）。集成契约以各包 `cordis.patch.yml` + `package.json` 的 `dsh.bundle` 为准。
+- 现有基座：本仓 21 个包 = TUI 与 20 个插件（新代按批次从空树重建，分层为底座甲 / 底座乙 / 组合与执行 / 流程 / 固定模式 / 工具面 / 业务级，见 `docs/new-generation/IMPLEMENTATION.md` 第 3 节；包与能力清单见 `docs/PACKAGES.md`）。集成契约以各包 `cordis.patch.yml` + `package.json` 的 `dsh.bundle` 为准。
 - 边界（沿用既有裁定）：不做跨机传输、不复用系统 Redis、不做离线消息队列、不引入**进程外**常驻守护（进程内定时投递由 c-sync 的定时资源与 c-push 承担）；需要时先在 `docs/BACKLOG.md` 立项讨论。
 
 ## 2. 方向

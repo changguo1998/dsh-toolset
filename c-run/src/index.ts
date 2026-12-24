@@ -66,6 +66,10 @@ export interface RunExecInput {
    * 缺了会在宿主侧抛 TypeError；由工具执行上下文透传。
    */
   agent?: unknown;
+  /**
+   * 本次工具调用 id（可选；透传给审批面，便于自动审批按调用对齐；服务直调可不传）。
+   */
+  callId?: string;
 }
 
 /** `exec` 的返回: 三样输出加可选截断标记、溢写路径与超时标记。 */

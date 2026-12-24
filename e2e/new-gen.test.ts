@@ -95,7 +95,7 @@ test(
   },
   () => {
     const { text } = runTui({
-      totalMs: 160_000,
+      totalMs: 190_000,
       dumpAs: "approval",
       steps: [
         {
@@ -103,12 +103,23 @@ test(
           text: "调 c_run（language=bash，script=echo approval-ok）。",
         },
         { atMs: BOOT_MS + 500, key: "enter" },
-        // 解释 → 工具调用 → 审批面板：留足时间后按「批准」
-        { atMs: 90_000, key: "1" },
+        // 模型首跳耗时波动大（30–90 s）：等屏幕真正出现审批面板后再按「批准」
+        {
+          atMs: BOOT_MS + 600,
+          awaitText: "等待审批",
+          awaitTimeoutMs: 140_000,
+          key: "1",
+        },
       ],
     });
     assert.match(text, /等待审批/, "应弹出审批面板");
     assert.match(text, /批准/, "审批选项应含「批准」");
+    assert.match(text, /"ok":true/, "放行后 c_run 应回成功回执");
     assert.match(text, /approval-ok/, "放行后应看到脚本输出");
+    assert.doesNotMatch(
+      text,
+      /审批未通过|审批已超时/,
+      "审批不应被拒绝或超时（面板参数文本里的 approval-ok 不算成功）",
+    );
   },
 );

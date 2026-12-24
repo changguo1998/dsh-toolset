@@ -18,6 +18,9 @@ import {
 import { FakeCtx, FakeTool } from "./fake-ctx.ts";
 import { makeWarnLog } from "./helpers.ts";
 
+/** 宿主 agent 桩（审批面按 agent.session 判会话与策略）。 */
+const AGENT = { session: { id: "s-tool" } };
+
 /** 造一个固定回执的执行体。 */
 function deps(options: {
   result?: RunExecResult;
@@ -182,6 +185,36 @@ test("noteSession 收执行上下文的会话 id", async () => {
   );
   await declaration.execute({ script: "echo hi", language: "bash" });
   assert.deepEqual(sessions, ["s-1", undefined]);
+});
+
+test("执行上下文透传 agent 与 callId, 缺失时不加键", async () => {
+  const seen: RunExecInput[] = [];
+  const declaration = runToolDeclaration(deps({ seen }));
+
+  await declaration.execute(
+    { language: "bash", script: "echo hi" },
+    { callId: "call-7", agent: AGENT, sessionId: "s1" },
+  );
+  assert.equal(seen[0]?.callId, "call-7");
+  assert.equal(seen[0]?.agent, AGENT);
+
+  await declaration.execute(
+    { language: "bash", script: "echo hi" },
+    { agent: AGENT },
+  );
+  assert.equal(Object.hasOwn(seen[1] ?? {}, "callId"), false);
+
+  await declaration.execute(
+    { language: "bash", script: "echo hi" },
+    { callId: "call-8" },
+  );
+  assert.equal(seen[2]?.callId, "call-8");
+  assert.equal(Object.hasOwn(seen[2] ?? {}, "agent"), false);
+
+  await declaration.execute({ language: "bash", script: "echo hi" });
+  assert.equal(Object.hasOwn(seen[3] ?? {}, "callId"), false);
+  assert.equal(Object.hasOwn(seen[3] ?? {}, "agent"), false);
+  assert.equal(seen.length, 4);
 });
 
 test("登记到假 cTool; 缺面时告警", () => {

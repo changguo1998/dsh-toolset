@@ -26,7 +26,7 @@ scripts/install.sh --help          # 全部选项
 
 profile 侧脚本写下的都是**副本**（`package.json` / `cordis.patch.yml` / `pnpm-workspace.yaml`）；插件本身按上面的协议指向仓库或留快照。想让插件彻底不依赖仓库路径，用 `dsh plugin --profile <p> add <包名或 tarball>` 换成发布式安装。
 
-手工复制示例（`profiles/example/` 是最小子集模板：只含 5 个本仓包——`tui` / `c-path` / `c-memory` / `c-constrain` / `c-flow`；完整 20 包清单由 `scripts/install.sh` 生成）：
+手工复制示例（`profiles/example/` 是最小子集模板：只含 5 个本仓包——`tui` / `c-path` / `c-memory` / `c-constrain` / `c-flow`；完整 21 包清单由 `scripts/install.sh` 生成）：
 
 ```sh
 # 1) 复制示例到宿主 profile 目录（目录名 = `dsh --profile <名字>` 的名字）

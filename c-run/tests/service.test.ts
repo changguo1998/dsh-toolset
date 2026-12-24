@@ -150,6 +150,35 @@ test("ask 放行后执行", { skip: !HAS_BASH }, async () => {
   assert.equal(ctx.approval?.requests.length, 1);
 });
 
+test("ask 请求透传 callId, 未传时不带该键", { skip: !HAS_BASH }, async () => {
+  const ctx = new FakeCtx();
+  const { service } = makeService({ ctx });
+  const result = await service.exec({
+    script: "echo hi",
+    language: "bash",
+    approval: "ask",
+    agent: { session: { id: "s-ask" } },
+    callId: "call-9",
+  });
+  assert.equal(result.code, 0);
+  assert.equal(ctx.approval?.requests.length, 1);
+  const withCallId = ctx.approval?.requests[0] as
+    { agent?: unknown; callId?: string } | undefined;
+  assert.equal(withCallId?.callId, "call-9");
+  assert.deepEqual(withCallId?.agent, { session: { id: "s-ask" } });
+
+  await service.exec({
+    script: "echo hi",
+    language: "bash",
+    approval: "ask",
+    agent: { session: { id: "s-ask" } },
+  });
+  assert.equal(ctx.approval?.requests.length, 2);
+  const withoutCallId = ctx.approval?.requests[1] as
+    { callId?: string } | undefined;
+  assert.equal(Object.hasOwn(withoutCallId ?? {}, "callId"), false);
+});
+
 test("python 执行回三样输出", { skip: !HAS_PYTHON }, async () => {
   const ctx = new FakeCtx({ withParse: false });
   const { service } = makeService({ ctx });

@@ -18,14 +18,20 @@
 跨会话（`coagent` 就绪）用例按 2026-12-11 用户裁定不做。
 
 > 2026-12-19 rc.4 全量重跑：`TOLLGATE_API_KEY=verify-e2e E2E_TOOLS=1 pnpm run test:e2e` → `tests 4 / pass 4 / fail 0`（耗时约 7 分 18 秒；`dsh 0.3.0-rc.4` + 本机网关 `127.0.0.1:8787`）。用例 3 的回执断言已按 TUI 工具结果最多 5 行（长 JSON 中间行以 `…` 折叠）改为可见首尾片段匹配（`"ok":true` / `"source":"shell"` / `命令记录|shell.log`），不再依赖完整 JSON 文本出现在屏幕。
+>
+> 2026-12-24 b5 重跑补记（auto-approve 一期收束）：修复审批用例的「虚过」——固定 90 s 按 `1` 在模型首跳较慢时落空（按键被输入区接收），面板 60 s 超时后 `c_run` 实际回执 `审批未通过(rejected)`，而旧断言 `/approval-ok/` 命中了面板参数文本。`e2e/harness.ts` 的 `InputStep` 增 `awaitText` / `awaitTimeoutMs`（轮询 `script` typescript 输出，待面板标题出现后再投键）；审批用例改为等待 `等待审批` 后按 `1`（总时长 190 s），并断言 `"ok":true` 且不含 `审批未通过|审批已超时`。修复后单跑审批用例通过（197 s，日志含 `{"ok":true,"stdout":"approval-ok\n","stderr":"","code":0}`、退出码 0）；全量重跑 `tests 4 / pass 4 / fail 0`（468 s；首帧 32 s、一轮 82 s、工具 157 s、审批 197 s）。
+>
+> 2026-12-24 b7 复跑（auto-approve 二期学习层合入后）：`tests 4 / pass 4 / fail 0`，468 s（首帧 32 s、一轮 82 s、工具 157 s、审批 197 s）；审批日志 `tmp/e2e/approval.log` 含 7 处 `"ok":true`、0 处 `审批未通过` / `审批已超时`，真放行。
+>
+> 2026-12-24 b7 真机发现修复后复跑（cMemory 晚绑定 / 项目审计恢复）：`tests 4 / pass 4 / fail 0`，468 s（首帧 32 s、一轮 82 s、工具 157 s、审批 197 s，`duration_ms 468073.74`）；审批日志 `tmp/e2e/approval.log` 含 4 处 `"ok":true`、0 处 `审批未通过` / `审批已超时`，真放行。
 
-夹具在 `e2e/harness.ts`：`prepareHome`（幂等复制 profile + 用独立 pnpm store 装依赖）、`writeModelPatch`（模型路由 tg/ds41f + provider 段含 `models` 声明 + `c-run` 审批 ask）、`runTui`（PTY 起停 + 按 `steps` 投递输入与按键 + 去 ANSI 的纯文本 + 失败现场落盘）。
+夹具在 `e2e/harness.ts`：`prepareHome`（幂等复制 profile + 用独立 pnpm store 装依赖）、`writeModelPatch`（模型路由 tg/ds41f + provider 段含 `models` 声明 + `c-run` 审批 ask）、`runTui`（PTY 起停 + 按 `steps` 投递输入与按键 + 去 ANSI 的纯文本 + 失败现场落盘）。`steps` 支持 `awaitText` / `awaitTimeoutMs`：先轮询 `script` 的 typescript 文件等屏幕出现指定文本，再投递该步的文本或按键（异步面板场景用，避免固定时刻落空）。
 
 ## 运行
 
 ```sh
 TOLLGATE_API_KEY=<任意非空> pnpm run test:e2e              # 两条稳定用例，约 2 分钟
-TOLLGATE_API_KEY=<任意非空> E2E_TOOLS=1 pnpm run test:e2e  # 追加工具与审批用例，约 5 分钟（含一次 profile 安装与四次真宿主起停）
+TOLLGATE_API_KEY=<任意非空> E2E_TOOLS=1 pnpm run test:e2e  # 追加工具与审批用例，约 5–8 分钟（含一次 profile 安装与四次真宿主起停）
 ```
 
 每次运行把去 ANSI 的屏幕文本落到 `tmp/e2e/<用例名>.log`（原始 ANSI 流另存 `.ansi.log`），失败复盘直接看现场。

@@ -66,7 +66,10 @@ import {
   editConfigEntry,
   readSettings,
 } from "../adapter/host-config.ts";
-import { permissionStatusPanel } from "../runtime/status-panel.ts";
+import {
+  permissionStatusPanel,
+  policyNotice,
+} from "../runtime/status-panel.ts";
 import { resolveShellCwd } from "../runtime/local-shell.ts";
 import type { SubmitChannel } from "../adapter/host-session.ts";
 import type { NoticeTone } from "../adapter/types.ts";
@@ -518,12 +521,7 @@ export function createCommandActions(deps: CommandDeps): CommandActions {
         deps.services.agent(),
         policy,
       );
-      deps.notice(
-        policy === "ask"
-          ? "审批策略：ask（每次工具调用询问）"
-          : "审批策略：never（工具调用自动放行）",
-        "success",
-      );
+      deps.notice(policyNotice(policy), "success");
     } catch (error) {
       deps.notice(
         `审批策略服务不可用：${String(error instanceof Error ? error.message : error)}`,

@@ -17,6 +17,17 @@ import { sectionsStructure } from "./normalize/sections.ts";
 import { symbolsStructure } from "./normalize/symbols.ts";
 import { extractTargetsFromTree } from "./targets.ts";
 
+/**
+ * 词法纯函数导出（`auto-approve` 学习层用）：切段 / 分词不依赖解析树，消费方可直接从包入口取用。
+ * 口径见 `commandline.ts`（引号内分隔符不切、`-m"b"` 粘连先断开、引号不配对时 `balanced: false`）。
+ */
+export {
+  splitCommandSegments,
+  tokenizeSegment,
+  type CommandToken,
+  type SegmentedCommand,
+} from "./commandline.ts";
+
 /** bundle 条目 id（与 cordis.patch.yml / profile 层一致）。 */
 export const name = "c-parse";
 

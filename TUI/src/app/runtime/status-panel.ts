@@ -21,8 +21,12 @@ export function policyStatusPanel(
     title: "/policy 审批策略",
     options: [
       { id: "ask", label: "ask", desc: "（每次工具调用询问）" },
-      // 展示名沿用旧 Mode 块口径（ask / auto）；提交值仍是宿主规范值 never
-      { id: "never", label: "auto", desc: "（工具调用自动放行）" },
+      // never = 不弹审批面板；需要审批的调用由宿主短路为 rejected，不是自动放行
+      {
+        id: "never",
+        label: "never",
+        desc: "（不弹审批面板；需审批的调用直接拒绝）",
+      },
     ],
     index: 0,
     selected: current ?? null,
@@ -57,11 +61,11 @@ export interface StatusPanelHost {
   notice(text: string, tone?: NoticeTone): void;
 }
 
-/** 策略两态的提示文案（与 /policy 带参路径同口径）。 */
-function policyNotice(policy: "ask" | "never"): string {
+/** 策略两态的提示文案（/policy 面板提交与带参直写共用，两处口径一致）。 */
+export function policyNotice(policy: "ask" | "never"): string {
   return policy === "ask"
     ? "审批策略：ask（每次工具调用询问）"
-    : "审批策略：never（工具调用自动放行）";
+    : "审批策略：never（不弹审批面板；需审批的调用直接拒绝）";
 }
 
 /**

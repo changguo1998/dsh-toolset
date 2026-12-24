@@ -169,7 +169,7 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
 | 10   | `/model [spec]`                                                       | 无参打开三列模型面板（provider / model / effort）；带参直切（同 `/provider`/`/effort` 校验）                                                                                                                                                                                            |
 | 11   | `/provider [名]`                                                      | 无参开面板并聚焦 provider 列；带参只改 provider（保留 model / effort，组合不存在告警不切）                                                                                                                                                                                              |
 | 12   | `/effort [等级]`                                                      | 无参开面板并聚焦 effort 列；带参只改思考等级（未命中告警不切）                                                                                                                                                                                                                          |
-| 13   | `/policy [ask\|never]`                                                | 无参打开审批策略两态面板（写宿主审批服务）；带参直写                                                                                                                                                                                                                                    |
+| 13   | `/policy [ask\|never]`                                                | 无参打开审批策略两态面板（写宿主审批服务）；带参直写（`ask` 每次工具调用询问 / `never` 不弹审批面板，需审批的调用直接拒绝）                                                                                                                                                             |
 | 14   | `/permission [预设名]`                                                | 无参打开权限预设面板；带参转发宿主 `/permission <名>`（宿主写路径）                                                                                                                                                                                                                     |
 | 15   | `/session [clean]`                                                    | 历史会话面板（见「面板」）；`clean` 打开后直入空会话清理确认                                                                                                                                                                                                                            |
 | 16   | `/new`                                                                | 新建会话（沿用 `config.cwd`；旧会话留在磁盘上，可经 `/session` 切回）                                                                                                                                                                                                                   |
@@ -239,8 +239,9 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
   model / effort；`/effort` 校验等级（未命中告警）；目标组合不存在只告警不写选择。
 - **状态选项面板**（`/policy` `/permission`）：单列选项；`↑/↓` 移动、空格预选、`Enter` 提交并关闭、
   `Esc` 取消。policy 当前值取 `approval/policy` 事件回读的状态字段，提交走宿主
-  `ctx.get("approval").setPolicy(agent, policy)`；permission 目录取宿主 `permissionPresets`，
-  提交转发宿主 `/permission <预设名>`（写路径归宿主）。
+  `ctx.get("approval").setPolicy(agent, policy)`：`ask` 每次工具调用询问，`never` 不弹审批面板，
+  需审批的调用直接拒绝（宿主短路为 `rejected`，不是自动放行）；permission 目录取宿主
+  `permissionPresets`，提交转发宿主 `/permission <预设名>`（写路径归宿主）。
 - **历史会话面板**（`/session`）：列表 = 会话记录（编辑时间倒序，来自 `adapter/session-records.ts`；排除 `origin: "side"` 会话，`rewind` 保留）。
   `↑/↓` 移动、`Tab` 切范围（本目录 / 全部）、`Space` 标记、`a` 全选、`c` 清标记、`d`/`Delete`
   删除、`x` 清理空会话、`Enter` 切换（`agents.resume` 后回放历史行）、`Esc` 关闭。可删判据

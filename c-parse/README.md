@@ -8,6 +8,8 @@ DSH（DeepSeek Harness）进程内插件：解析底座（tree-sitter）——�
 
 批次 1（底座甲）已实现：三方法为真实现，`c-command` 经 `structure({ kind: "commandline" })` 消费词段。
 
+词法纯函数 `splitCommandSegments` / `tokenizeSegment` 与类型 `SegmentedCommand` / `CommandToken` 从包入口导出（供 `auto-approve` 学习层做人工放行形态切分；引号内分隔符不切、`-m"b"` 粘连先断开、引号不配对时 `balanced: false`；只做词法，不解释 shell 语义）。实现见 `src/commandline.ts`，口径不变。
+
 ## 服务面
 
 `ctx.get("cParse")`，三个方法（契约见 `docs/new-generation/IMPLEMENTATION.md` 5.0.1 与 5.9）：

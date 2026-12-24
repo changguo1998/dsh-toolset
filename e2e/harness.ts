@@ -11,7 +11,13 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 /** 仓库根（e2e/ 的上一级）。 */
@@ -125,6 +131,10 @@ export interface InputStep {
   readonly text?: string;
   /** `enter` / `ctrl-d` / `esc` / 审批与问答面板的单键答复。 */
   readonly key?: "enter" | "ctrl-d" | "ctrl-c" | "1" | "2" | "y" | "n" | "esc";
+  /** 等到屏幕输出出现该固定文本后再投递（异步 UI 面板用；等待上限见 `awaitTimeoutMs`）。 */
+  readonly awaitText?: string;
+  /** 等待 `awaitText` 的上限（毫秒，缺省 120000）。 */
+  readonly awaitTimeoutMs?: number;
 }
 
 /** 跑一次 TUI 的入参。 */
@@ -200,6 +210,11 @@ export function runTui(options: RunTuiOptions): {
 
   // 输入脚本：按时间点 sleep 后写文本 / 按键
   const steps = [...(options.steps ?? [])].sort((a, b) => a.atMs - b.atMs);
+  // `script` 的 typescript 文件：既留作现场，也供 `awaitText` 轮询屏幕输出
+  const screenFile = dumpPath(
+    `.script-${process.pid}-${options.dumpAs ?? "run"}.typescript`,
+  );
+  rmSync(screenFile, { force: true });
   let elapsed = 0;
   const feeders: string[] = [];
   for (const step of steps) {
@@ -207,6 +222,15 @@ export function runTui(options: RunTuiOptions): {
     elapsed += wait;
     const parts: string[] = [];
     if (wait > 0) parts.push(`sleep ${(wait / 1000).toFixed(2)}`);
+    if (step.awaitText !== undefined) {
+      const tries = Math.max(
+        1,
+        Math.ceil((step.awaitTimeoutMs ?? 120_000) / 500),
+      );
+      parts.push(
+        `i=0; while [ "$i" -lt ${tries} ]; do grep -qF ${shq(step.awaitText)} ${shq(screenFile)} 2>/dev/null && break; sleep 0.5; i=$((i+1)); done; sleep 0.5`,
+      );
+    }
     if (step.text !== undefined) {
       parts.push(`printf '%s' ${shq(step.text)}`);
     }
@@ -217,7 +241,7 @@ export function runTui(options: RunTuiOptions): {
   }
   const feeder = feeders.length === 0 ? "sleep 1" : feeders.join("; ");
 
-  const shell = `( ${feeder} ) | script -qec ${shq(command)} /dev/null`;
+  const shell = `( ${feeder} ) | script -qec ${shq(command)} ${shq(screenFile)}`;
   const run = spawnSync(
     "timeout",
     [String(Math.ceil(options.totalMs / 1000) + 5), "sh", "-c", shell],

@@ -74,6 +74,9 @@ test("/policy：两态面板打开，当前值取自 approval-policy 状态字�
     state.options.map((option) => option.id),
     ["ask", "never"],
   );
+  const never = state.options.find((option) => option.id === "never");
+  assert.equal(never?.label, "never");
+  assert.equal(never?.desc, "（不弹审批面板；需审批的调用直接拒绝）");
   assert.equal(state.selected, "never", "当前策略作预选");
   app.dispose({ exit: false });
 });
@@ -99,7 +102,9 @@ test("/policy：↑/↓ 移项 + 空格预选 + Enter 写回审批服务并提�
   assert.deepEqual(approval.calls, [{ agent, policy: "never" }]);
   assert.ok(
     app.state.local.some((line) =>
-      line.text.includes("审批策略：never（工具调用自动放行）"),
+      line.text.includes(
+        "审批策略：never（不弹审批面板；需审批的调用直接拒绝）",
+      ),
     ),
   );
   app.dispose({ exit: false });
@@ -142,6 +147,29 @@ test("/policy ask|never 直写：不发面板，直接写宿主", async () => {
     ["ask"],
   );
   assert.equal(app.state.inputStatus, "success");
+  assert.ok(
+    app.state.local.some((line) =>
+      line.text.includes("审批策略：ask（每次工具调用询问）"),
+    ),
+  );
+
+  typeLine(press, "/policy never");
+  press("enter");
+  await flush();
+  await settle();
+  assert.equal(app.state.statusPanel, null);
+  assert.deepEqual(
+    approval.calls.map((call) => call.policy),
+    ["ask", "never"],
+  );
+  assert.equal(app.state.inputStatus, "success");
+  assert.ok(
+    app.state.local.some((line) =>
+      line.text.includes(
+        "审批策略：never（不弹审批面板；需审批的调用直接拒绝）",
+      ),
+    ),
+  );
   app.dispose({ exit: false });
 });
 

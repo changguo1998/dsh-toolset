@@ -1,0 +1,8 @@
+# auto-approve 插件的 dsh bundle 声明。
+# dsh 宿主按 package.json 的 dsh.bundle.patch 加载本文件，把本包装进进程内。
+# 本包提供 autoApprove 服务面，并在 approval/request 与 tools/pre-execute 上挂载；
+# 配置键经 profile 的 cordis.patch.yml 在本条目下 config 追加（缺省见 auto-approve/README.md）。
+# 加载顺序：须排在 TUI 之前（c-boundary 用 prepend 始终最先）；canonical_pkgs 已保证。
+- insert:
+    - id: auto-approve
+      name: '@dsh-toolset/auto-approve'

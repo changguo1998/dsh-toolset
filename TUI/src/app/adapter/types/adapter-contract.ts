@@ -134,7 +134,7 @@ export interface DshAdapter {
   readSessionUiState?(sessionId: string): SessionUiState | undefined;
   /** 落盘 TUI 侧会话状态快照（会话目录不存在或不可写 → false，静默降级） */
   saveSessionUiState?(sessionId: string, state: SessionUiState): boolean;
-  /** 切换当前会话审批策略（ask=每次询问 / never=恒拒自动放行）；
+  /** 切换当前会话审批策略（ask=每次询问 / never=不弹审批面板，需审批的调用直接拒绝）；
    *  宿主未挂载 ctx.approval 时 reject，调用方 notice「审批策略服务不可用」。 */
   setApprovalPolicy?: ((policy: "ask" | "never") => Promise<void>) | undefined;
   /** 权限预设目录（rc.2 ctx.permissionPresets：当前值 + 可用名 + 描述）；宿主未挂载 → undefined */

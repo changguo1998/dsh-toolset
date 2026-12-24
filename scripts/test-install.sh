@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
-# install.sh 的守成测试：验证「内容未变则不写、不备份」等幂等行为与 20 包接线一致性。
+# install.sh 的守成测试：验证「内容未变则不写、不备份」等幂等行为与 21 包接线一致性。
 # 无副作用：只写临时 DSH_HOME（mktemp -d），不动真实 profile、不改仓库。
-# 依赖各包目录存在，故在 20 包齐备后（批次 8）跑；批次 0 只做 `sh -n` 语法检查。
+# 依赖各包目录存在，故在 21 包齐备后（批次 8）跑；批次 0 只做 `sh -n` 语法检查。
 # 用法：sh scripts/test-install.sh
 set -eu
 
@@ -109,7 +109,7 @@ manifest="$pdir/package.json"
 # 用例的样例选择集：TUI + 第一个底座包（覆盖「两个包 + 一个跨包 link: 依赖」的常态）
 sample="TUI c-memory"
 
-# 1）首次安装：不产生备份；示例资产与 20 包口径对齐
+# 1）首次安装：不产生备份；示例资产与 21 包口径对齐
 install_ --plugins "$sample"
 assert_log_contains "安装 dsh 0.3.0-rc.4" "默认安装目标版本为 0.3.0-rc.4"
 assert_eq "$(count_glob "$pdir" '*.bak.*')" 0 "首次安装不产生备份"
@@ -423,7 +423,7 @@ assert_log_contains "已移除 overrides 生成区" "日志报出移除 override
 # 12f）非法 --mode：写盘前被拒
 install_expect_fail "--mode 只接受 copy" --plugins TUI --profile badmode --mode tarball
 
-# 13）接线一致性：canonical_pkgs ←→ test-parallel.sh default_pkgs ←→ 仓库包目录（20 个包）
+# 13）接线一致性：canonical_pkgs ←→ test-parallel.sh default_pkgs ←→ 仓库包目录（21 个包）
 canonical="$(sed -n 's/^canonical_pkgs="\(.*\)"$/\1/p' "$repo_root/scripts/install.sh")"
 [ -n "$canonical" ] || fail "无法从 install.sh 提取 canonical_pkgs（sed 模式失效？）"
 default_pkgs="$(sed -n 's/^default_pkgs="\(.*\)"$/\1/p' "$repo_root/scripts/test-parallel.sh")"
@@ -452,8 +452,8 @@ const canon = canonical.trim().split(/\s+/);
 const sorted = (list) => [...new Set(list)].sort();
 const eq = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 const problems = [];
-if (canon.length !== 20 || dirs.length !== 20)
-  problems.push(`包数不是 20：canonical ${canon.length} / 目录 ${dirs.length}`);
+if (canon.length !== 21 || dirs.length !== 21)
+  problems.push(`包数不是 21：canonical ${canon.length} / 目录 ${dirs.length}`);
 if (!eq(sorted(canon), sorted(dirs))) {
   const onlyCanon = sorted(canon).filter((name) => !dirs.includes(name));
   const onlyDirs = sorted(dirs).filter((name) => !canon.includes(name));
@@ -463,7 +463,7 @@ if (!eq(sorted(canon), sorted(dirs))) {
 }
 console.log(problems.length ? problems.join("；") : "ok");
 ' "$repo_root" "$canonical")"
-assert_eq "$consistency" "ok" "canonical_pkgs 与仓库包目录一致且为 20 个包"
+assert_eq "$consistency" "ok" "canonical_pkgs 与仓库包目录一致且为 21 个包"
 missing=""
 for d in $canonical; do
     [ -d "$repo_root/$d" ] || missing="$missing $d"
