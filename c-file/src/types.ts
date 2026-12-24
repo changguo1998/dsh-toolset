@@ -265,7 +265,7 @@ export interface RefHit {
   readonly location: Location;
   /** 位置紧凑文本（`path:起行-止行`）。 */
   readonly text: string;
-  /** 调用点或引用点。 */
+  /** 命中角色: 符号分支为 `call` / `reference`；文档分支为 `link`（标准链接与 wiki 链接）/ `reference`（行内代码路径）。 */
   readonly role: string;
   /** 展开层数（直接命中为 1）。 */
   readonly depth: number;
@@ -286,11 +286,16 @@ export interface RefGroup {
 export interface RefsReceipt {
   readonly ok: true;
   readonly target: RefsTarget;
-  readonly symbol: string;
+  /** 目标符号名（只有 `target=symbol` 时出现）。 */
+  readonly symbol?: string | undefined;
+  /** 目标文档绝对路径（只有 `target=doc` / `anchor` 时出现）。 */
+  readonly doc?: string | undefined;
+  /** 锚点文本（只有 `target=anchor` 时出现；不含前导 `#`）。 */
+  readonly anchor?: string | undefined;
   readonly transitive: boolean;
   readonly groups: readonly RefGroup[];
   readonly count: number;
-  /** 扫过的文件数。 */
+  /** 扫过的文件数（文档分支只计实际读取的 Markdown 文件）。 */
   readonly filesScanned: number;
   readonly truncated: boolean;
   readonly reason?: string | undefined;

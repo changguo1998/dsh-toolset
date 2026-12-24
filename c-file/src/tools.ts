@@ -119,6 +119,15 @@ function requireString(
   return value;
 }
 
+/** 必填锚点参数: 去首尾空白与前导 `#` 后不得为空（`#a` 与 `a` 等价）。 */
+function requireAnchor(params: Record<string, unknown>, where: string): string {
+  const raw = requireString(params, "anchor", where).trim();
+  const value = raw.replace(/^#+/, "").trim();
+  if (value.length === 0)
+    throw new Error(`${where} 的参数 anchor 去掉前导 # 后不能为空`);
+  return value;
+}
+
 /** 可选非空字符串参数（空串视为未给）。 */
 function optionalString(
   params: Record<string, unknown>,
@@ -326,10 +335,13 @@ async function executeRefs(
   const parse = parseOf(runtime);
   if (parse === undefined) return PARSE_UNAVAILABLE;
   const params = toolParams(input);
-  let symbol: string;
   let target: RefsTarget;
+  let symbol: string | undefined;
+  let doc: string | undefined;
+  let anchor: string | undefined;
   let root: string;
-  let transitive: boolean;
+  let projectRoot: string | undefined;
+  let transitive = false;
   try {
     const wanted = optionalString(params, "target") ?? "symbol";
     if (wanted !== "symbol" && wanted !== "doc" && wanted !== "anchor")
@@ -339,22 +351,45 @@ async function executeRefs(
         error: `c_file_refs 的 target 只能是 symbol / doc / anchor, 收到 ${wanted}`,
       };
     target = wanted;
-    if (target !== "symbol")
-      return {
-        ok: false,
-        reason: "unsupported-target",
-        error: `c_file_refs 的 target=${target} 本期未实现：只支持 symbol（引用点取自 c-parse 的 extractTargets）`,
-      };
-    symbol = requireString(params, "symbol", "target=symbol 的 c_file_refs");
-    transitive = optionalBoolean(params, "transitive", "c_file_refs") ?? false;
     const given = optionalString(params, "path");
-    root = given ?? (await defaultRoot(runtime, toolSessionId(input, context)));
+    if (target === "symbol") {
+      symbol = requireString(params, "symbol", "target=symbol 的 c_file_refs");
+      transitive =
+        optionalBoolean(params, "transitive", "c_file_refs") ?? false;
+      root =
+        given ?? (await defaultRoot(runtime, toolSessionId(input, context)));
+    } else {
+      doc = requireString(
+        params,
+        "doc",
+        `target=${target} 的 c_file_refs`,
+      ).trim();
+      if (target === "anchor")
+        anchor = requireAnchor(params, "target=anchor 的 c_file_refs");
+      const flag = optionalBoolean(params, "transitive", "c_file_refs");
+      if (flag === true)
+        return {
+          ok: false,
+          reason: "invalid-arguments",
+          error: `c_file_refs 的 target=${target} 不支持 transitive（只有 target=symbol 支持传递闭包）`,
+        };
+      projectRoot = await defaultRoot(runtime, toolSessionId(input, context));
+      root = given ?? projectRoot;
+    }
   } catch (error) {
     return failure("invalid-arguments", error);
   }
   try {
     return await runRefs(
-      { root, symbol, target, transitive },
+      {
+        root,
+        target,
+        transitive,
+        ...(symbol === undefined ? {} : { symbol }),
+        ...(doc === undefined ? {} : { doc }),
+        ...(anchor === undefined ? {} : { anchor }),
+        ...(projectRoot === undefined ? {} : { projectRoot }),
+      },
       { parse, config: runtime.config },
     );
   } catch (error) {
@@ -415,19 +450,30 @@ const REFS_PARAMETERS = Object.freeze({
       type: "string",
       enum: ["symbol", "doc", "anchor"],
       description:
-        "目标种类；缺省 symbol（当前只实现 symbol，doc / anchor 回未实现说明）",
+        "目标种类；缺省 symbol。symbol 查符号调用点与引用点；doc 查指向目标文档的 Markdown 引用（忽略锚点）；anchor 查指向目标文档指定锚点的引用",
     },
     symbol: {
       type: "string",
       description: "目标符号名（target=symbol 时必填）",
     },
+    doc: {
+      type: "string",
+      description:
+        "目标文档路径（target=doc / anchor 时必填；相对路径按项目根解析，也可传绝对路径）",
+    },
+    anchor: {
+      type: "string",
+      description:
+        "锚点文本（target=anchor 时必填；`#` 后的文本，可带前导 `#`）",
+    },
     path: {
       type: "string",
-      description: "限定文件或目录；缺省取当前项目工作目录",
+      description: "搜索根（文件或目录，限定扫描面）；缺省取当前项目工作目录",
     },
     transitive: {
       type: "boolean",
-      description: "是否取传递闭包（对命中文件声明的符号再展开一层）",
+      description:
+        "是否取传递闭包（仅 target=symbol 支持；对 doc / anchor 传 true 回 invalid-arguments）",
     },
   },
   required: [],
@@ -461,10 +507,10 @@ export function buildFileTools(runtime: ToolRuntime): ToolRegistrationLike[] {
     },
     {
       name: "c_file_refs",
-      shortDescription: "查询引用位置：入边与可选传递闭包",
+      shortDescription: "查询引用位置：符号引用、文档互链与锚点引用",
       initial: true,
       description:
-        "查询引用位置。target=symbol 时按 path（文件或目录）逐文件现算该符号的调用点与引用点（不做索引）; transitive 为真时对命中文件声明的符号再展开一层并按位置去重。结果按文件分组, 带结构化位置、层数与可选 via, 超上限置 truncated。",
+        "查询引用位置。target=symbol 时按 path（文件或目录）逐文件现算该符号的调用点与引用点（不做索引）；transitive 为真时对命中文件声明的符号再展开一层并按位置去重。target=doc / anchor 时只扫 Markdown 文件（.md / .markdown），识别标准链接 [x](目标)、wiki 链接 [[目标#锚点]] 与行内代码 `目标` / `目标#锚点`，路径按当前文件相对与项目根相对解析；target=doc 忽略锚点，target=anchor 要求锚点匹配，均不支持 transitive。结果按文件分组，带结构化位置、层数与可选 via，超上限置 truncated。",
       parameters: REFS_PARAMETERS,
       execute: (
         input: unknown,

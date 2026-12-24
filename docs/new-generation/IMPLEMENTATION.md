@@ -2,7 +2,7 @@
 
 > 落地状态（2026-12-18 注记）: 本文件是规划期方案存档; 批次 0–8 已于 2026-12-05 至 2026-12-12 完成（登记见 `docs/archived/2026-12-13-backlog-new-gen-completed-index.md`）。文中「工作树隔离」「主分支保持原样」「本分支不预写」等为规划期约定; 现状以各包代码、`README.md` 与 `docs/` 为准。已知未做项见下方 2026-12-23 注记与第 8 节风险; 规划期计数与部分口径已被后续实现更新（TUI 本地命令 40 条、c-tool 接管后请求头工具面 39 个、TUI 接管唯一标题 provider；批次 7 当时的两项未达已在批次 8 / 2026-12-12 修复）。
 >
-> 2026-12-23 待办整理注记: `preference-analysis` 骨架包已删除（本仓 20 包 = TUI + 19 插件）；组 5 规则包最终处理——`auto-approve` / `term-check` / `symbol-normalizer` 已登记 `docs/BACKLOG.md` §1，`behavior-correction` / `escalation-hint` / `md-table-check` 与旧代 `command-template` 模板体系、`code-map` callees、`md-logic` 按节替换、`md-map` 断链检查、`fs-digest` pruned 头尾裁剪、`ast-tools` AST 替换均不再承接；`output-compress` 改为新包条目挂起于 `docs/BACKLOG.md` §5；`c_file_refs` 的 `doc` / `anchor` 已登记最小口径条目；TUI 批次 B 余项不做。本文历史正文保留规划期 21 包口径。
+> 2026-12-23 待办整理注记: `preference-analysis` 骨架包已删除（本仓 20 包 = TUI + 19 插件）；组 5 规则包最终处理——`auto-approve` / `term-check` / `symbol-normalizer` 已登记 `docs/BACKLOG.md` §1，`behavior-correction` / `escalation-hint` / `md-table-check` 与旧代 `command-template` 模板体系、`code-map` callees、`md-logic` 按节替换、`md-map` 断链检查、`fs-digest` pruned 头尾裁剪、`ast-tools` AST 替换均不再承接；`output-compress` 改为新包条目挂起于 `docs/BACKLOG.md` §5；`c_file_refs` 的 `doc` / `anchor` 最小口径已于 2026-12-24 落地（见 5.0.2 第 8 条与 5.14）；TUI 批次 B 余项不做。本文历史正文保留规划期 21 包口径。
 
 ## 目的
 
@@ -448,12 +448,14 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
    - 条数(可选): 命中上限。
    - 返回: 命中位置(结构化: path 与起止行列; 文本渲染成 path:起行-止行)。
 8. `c_file_refs`: 查询引用位置。
-   - 目标种类(可选): 符号 / 文档 / 锚点; 缺省符号; 本期只支持符号, 文档与锚点回 unsupported-target。
+   - 目标种类(可选): 符号 / 文档 / 锚点; 缺省符号。
    - 符号名(可选): 目标种类为符号时必填。
-   - 文档路径与锚点(可选): 目标种类为文档 / 锚点时填; 本期不接受, 待参数口径定稿后补。
-   - 路径(可选): 限定文件或目录。
-   - 传递闭包(可选): 是否取传递闭包。
-   - 返回: 入边(按文件分组); 传递闭包按固定层数上限展开。
+   - 文档路径(可选): 目标种类为文档 / 锚点时必填; 相对项目根(缺省搜索根)解析, 也可传绝对路径。
+   - 锚点文本(可选): 目标种类为锚点时必填; 取 `#` 后原文(URL 解码, 区分大小写), 可带前导 `#`。
+   - 路径(可选): 限定文件或目录(搜索根); 缺省取会话项目目录。
+   - 传递闭包(可选): 仅目标种类为符号时支持; 文档 / 锚点传 true 回 invalid-arguments。
+   - 返回: 符号为目标入边(按文件分组), 传递闭包按固定层数上限展开; 文档 / 锚点为指向该文档 / 锚点的 Markdown 引用(按文件分组, 带 `doc` / `anchor?` 与位置)。
+   - 文档 / 锚点口径(最小口径, 2026-12-24 补): 只扫 `.md` / `.markdown`; 认标准链接 `[x](目标)`、wiki 链接 `[[目标#锚点]]` 与行内代码路径; 相对路径按当前文件与项目根解析(`/` 开头按项目根), 无扩展名补 `.md` / `.markdown`; `doc` 忽略锚点, `anchor` 要求锚点匹配(含目标文档内纯 `#锚点` 自引用); 不做断链 / 影响面 / 报告与代码内路径引用。
 9. `c_flow_run`: 运行流程。
    - 动作: 必填, 取 new / continue / pause。
    - new 的目标(可选): 自由根的目标; 缺省取「当前任务」。
@@ -803,7 +805,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
   - 宿主包装: 无(本包只读, 不包装宿主 `read` / `edit`)
   - slash 命令: 无
 - 落地要点:
-  1. 三个只读模型工具: `c_file_structure`(符号树 / 节树 / 大纲)、`c_file_search`(字面量 / 正则文本检索, 或以 `symbols:` / `sections:` 前缀做结构检索)、`c_file_refs`(按符号取入边, 可选传递闭包; 文档 / 锚点目标本期回 `unsupported-target`), 都经 c-parse 现算, 不建索引。
+  1. 三个只读模型工具: `c_file_structure`(符号树 / 节树 / 大纲)、`c_file_search`(字面量 / 正则文本检索, 或以 `symbols:` / `sections:` 前缀做结构检索)、`c_file_refs`(按符号取入边, 可选传递闭包; 文档 / 锚点目标按最小口径查 Markdown 互链与行内代码路径引用, 2026-12-24 补), 符号与结构经 c-parse 现算、文档 / 锚点自扫 Markdown, 不建索引。
   2. 不包装宿主 `read` / `edit`: 包装的目的本是补行锚点与整批原子, 哈希锚定取消后包装没有理由(批次 6 定稿)。
   3. 语言与格式由内部按扩展名与内容识别, 不按语言或格式拆包。
   4. 不做文件级增删移动(归 bash)。

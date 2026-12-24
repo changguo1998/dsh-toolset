@@ -1,15 +1,17 @@
 /**
- * c-file 引用查询：逐文件现算调用点与引用点, 可选传递闭包, 结果按文件分组。
+ * c-file 引用查询：符号引用逐文件现算（可传递闭包）, 文档 / 锚点引用分派给 doc-refs。
  *
- * 职责: `c_file_refs` 的实现 —— 按 `path`（文件或目录）逐个文件调
+ * 职责: `c_file_refs` 的公共入口 —— `target=symbol` 时按 `path`（文件或目录）逐个文件调
  *   `cParse.extractTargets({ path, symbol })`, 不建索引; `transitive` 时以命中文件里声明的
- *   符号继续展开一层（层数上限固定常量）, 按位置去重后分组返回。
- * 边界: 只做同名匹配（词形, 不做作用域与类型推断, 那是 c-parse 的边界）; 不写盘、不缓存
- *   跨调用的结果; `target` 的 `doc` / `anchor` 两种目标本期不做（回明确错误回执）。
+ *   符号继续展开一层（层数上限固定常量）, 按位置去重后分组返回; `target=doc` / `anchor`
+ *   时校验参数后分派 `runDocRefs`（只扫 Markdown 文件, 见 `c-file/src/doc-refs.ts`）。
+ * 边界: 符号分支只做同名匹配（词形, 不做作用域与类型推断, 那是 c-parse 的边界）; 不写盘、
+ *   不缓存跨调用的结果; `transitive` 只对 `symbol` 有效, 对 doc / anchor 回 `invalid-arguments`。
  * 口径: 直接命中记 `depth: 1`; 展开层的命中另记 `via`（由哪个符号展开而来）; 分组顺序按
  *   首次命中出现的文件顺序, 组内按行号升序。
  */
 
+import { runDocRefs } from "./doc-refs.ts";
 import { renderLocation, toLocation } from "./positions.ts";
 import type {
   CParseLike,
@@ -46,11 +48,17 @@ export interface RefsRequest {
   /** 限定文件或目录（可选, 缺省根由接线层给）。 */
   readonly root: string;
   /** 目标符号名（`target` 为 `symbol` 时必填）。 */
-  readonly symbol: string;
+  readonly symbol?: string | undefined;
   /** 目标种类。 */
   readonly target: RefsTarget;
+  /** 目标文档路径（`target` 为 `doc` / `anchor` 时必填）。 */
+  readonly doc?: string | undefined;
+  /** 锚点文本（`target` 为 `anchor` 时必填）。 */
+  readonly anchor?: string | undefined;
   /** 是否取传递闭包。 */
   readonly transitive: boolean;
+  /** 项目根（`doc` 与根相对路径的解析基准）；缺省取 `root`。 */
+  readonly projectRoot?: string | undefined;
 }
 
 /** 命中收集器: 去重、封上限、按文件分组。 */
@@ -167,27 +175,36 @@ async function expandSymbol(
   return hitFiles;
 }
 
-/** `target` 不是 `symbol` 时的错误回执（本期只做符号引用）。 */
-function targetError(target: RefsTarget): ErrorReceipt {
-  return {
-    ok: false,
-    reason: "unsupported-target",
-    error: `c_file_refs 的目标种类 ${target} 本期未实现: 只支持 target=symbol（引用点取自 c-parse 的 extractTargets）`,
-  };
-}
-
 /**
  * 执行一次引用查询。
  *
- * 第一层按 `symbol` 逐文件取目标; `transitive` 为真时对命中文件声明的符号再展开一层
+ * `target=doc` / `anchor` 分派 `runDocRefs`（不支持 `transitive`）; `target=symbol` 时
+ * 第一层按 `symbol` 逐文件取目标, `transitive` 为真时对命中文件声明的符号再展开一层
  * （`MAX_REF_DEPTH`）, 层数用尽仍有未展开文件时置 `truncated` 与 `reason`。
  */
 export async function runRefs(
   request: RefsRequest,
   deps: RefsDeps,
 ): Promise<RefsReceipt | ErrorReceipt> {
-  if (request.target !== "symbol") return targetError(request.target);
-  const symbol = request.symbol.trim();
+  if (request.target !== "symbol") {
+    if (request.transitive)
+      return {
+        ok: false,
+        reason: "invalid-arguments",
+        error: `c_file_refs 的 target=${request.target} 不支持 transitive（只有 target=symbol 支持传递闭包）`,
+      };
+    return runDocRefs(
+      {
+        root: request.root,
+        projectRoot: request.projectRoot ?? request.root,
+        target: request.target,
+        doc: request.doc ?? "",
+        ...(request.anchor === undefined ? {} : { anchor: request.anchor }),
+      },
+      deps.config,
+    );
+  }
+  const symbol = (request.symbol ?? "").trim();
   if (symbol.length === 0)
     return {
       ok: false,
