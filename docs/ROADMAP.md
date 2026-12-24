@@ -42,8 +42,8 @@
 ### E. 界面与输出规范
 
 - **目标**：界面体验与模型输出规范收敛到「确定、可预期」。
-- **判据**：符号规范在会话开始即生效且不误伤代码段与引用示例（由 `dev/standard` 守仓库内文档，会话内提示由规则通道承担）；会话标题由 TUI 自带的唯一 provider 承担；术语口径由 `docs/GLOSSARY.md` 与检查器统一守护。
-- **依据**：`dev/standard/README.md`、`docs/GLOSSARY.md`、`docs/new-generation/IMPLEMENTATION.md` §5.21。
+- **判据**：符号规范在会话开始即生效且不误伤代码段与引用示例（仓库内文档由 `dev/standard` 守护；会话内由 TUI 自带的符号规范承担：静态指南段 + 展示层归一 + 回合审查与反馈，`/symbol-unify` 开关实际生效）；会话标题由 TUI 自带的唯一 provider 承担；术语口径由 `docs/GLOSSARY.md` 与检查器统一守护。
+- **依据**：`dev/standard/README.md`、`docs/GLOSSARY.md`、`TUI/README.md`（符号规范节）、`docs/new-generation/IMPLEMENTATION.md` §5.21。
 
 ## 3. 当前非目标
 

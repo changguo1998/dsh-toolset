@@ -106,10 +106,10 @@ export const EXEMPT_FILES = new Set([]);
 /** 行豁免标记: 讨论字符本身的句子（例举码点、字符宽度）不按符号规范判。 */
 const SYMBOL_LINE_MARKERS = ["U+", "码点", "字符"];
 
-/** 符号检查整文件豁免: 符号表与变体映射的源码本身、宽度探针脚本、各包测试。 */
+/** 符号检查整文件豁免: 符号表与变体映射的源码本身（旧代 symbol-normalizer 2026-12-24 并入 TUI 后为 `TUI/src/app/symbol-normalizer.ts`）、宽度探针脚本、各包测试。 */
 const SYMBOL_EXEMPT_PATTERNS = [
   /\/tests\//,
-  /^symbol-normalizer\/src\//,
+  /^TUI\/src\/app\/symbol-normalizer\.ts$/,
   /^TUI\/src\/app\/layout\/markdown\.ts$/,
   /^TUI\/scripts\/gen-width-table\.mts$/,
 ];

@@ -471,7 +471,7 @@ export const LOCAL_COMMANDS: readonly {
   {
     name: "symbol-unify",
     route: "symbol-unify",
-    desc: "模型输出符号统一偏好（需 symbol-normalizer 服务；未挂载时输出原文透传）",
+    desc: "模型输出符号统一（on 变体替换为推荐符号并提醒；off 原样）",
   },
   {
     name: "fork",

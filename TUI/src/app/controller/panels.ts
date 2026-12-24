@@ -74,6 +74,7 @@ import { SessionSwitchBusyError } from "./session-switch.ts";
 import { policyStatusPanel } from "../runtime/status-panel.ts";
 import type { StatusPanelHost } from "../runtime/status-panel.ts";
 import type { LocalCommandHost } from "../runtime/local-commands.ts";
+import { isSymbolNormalizerService } from "../symbol-normalizer.ts";
 import type { QuestionPanelHost } from "../runtime/question-panel.ts";
 import {
   EXIT_CONFIRM_PANEL_ID,
@@ -257,7 +258,7 @@ export function localCommandHost(deps: PanelDeps): LocalCommandHost {
     copyLastReply: () => deps.copyLastReply(),
     sendInitPrompt: () => deps.sendInitPrompt(),
     symbolNormalizerAvailable: () =>
-      deps.services.symbolNormalizer?.() !== undefined,
+      isSymbolNormalizerService(deps.services.symbolNormalizer?.()),
     runSettings: () => deps.runSettings(),
     runConfig: (line) => deps.runConfig(line),
     reprobeCharWidth: () => deps.reprobeCharWidth(),

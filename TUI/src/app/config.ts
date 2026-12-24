@@ -24,6 +24,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import {
+  resolveSymbolRules,
+  type ResolvedSymbolRules,
+  type SymbolRulesConfig,
+} from "./symbol-normalizer.ts";
+
 export interface TuiLayoutConfig {
   /** 底部两行绝对行数（输入区 + 按键提示行；缺省自动 1/5 上限 4） */
   footerHeight?: number | undefined;
@@ -76,6 +82,9 @@ export interface TuiSessionConfig {
   autoCleanEmpty?: boolean | undefined;
 }
 
+/** 符号规范段（旧代 symbol-normalizer 插件配置迁入；六个键均可选）。 */
+export type TuiSymbolNormalizerConfig = SymbolRulesConfig;
+
 export interface TuiConfig {
   layout?: TuiLayoutConfig | undefined;
   notify?: TuiNotifyConfig | undefined;
@@ -85,6 +94,8 @@ export interface TuiConfig {
   session?: TuiSessionConfig | undefined;
   /** 审批交互段（BACKLOG 3.3.7）：超时等参数；缺省见 main.ts 的回落值 */
   approval?: TuiApprovalConfig | undefined;
+  /** 符号规范段（推荐 / 别名 / 审查 / 指南 / 冷却；见 symbol-normalizer.ts） */
+  symbolNormalizer?: TuiSymbolNormalizerConfig | undefined;
 }
 
 /** 展示类配置（插件 config 顶层 `messageGutter`）：0..20，缺省 4。 */
@@ -114,6 +125,109 @@ export function normalizeTuiDisplayConfig(
     return { messageGutter: 4 };
   }
   return { messageGutter: n };
+}
+
+/**
+ * 归一符号规范配置（`symbolNormalizer` 段）：六个键逐项校验并合并内置默认
+ * （`symbol-normalizer.ts` 的 `resolveSymbolRules`）；非法值回退缺省并各告警一次。
+ *
+ * 口径：`recommended` 逐项保留非空字符串、非法项忽略；`aliases` 保留「非空键 + 字符串值」
+ * （空串值表示删除该符号）；`warnModel` / `injectGuide` 须布尔；`cooldownMs` / `cooldownRuns`
+ * 须非负有限数（向下取整，0 关闭对应冷却维度）。
+ */
+export function normalizeSymbolNormalizerConfig(
+  raw: unknown,
+  warn: (message: string) => void = (message) =>
+    process.stderr.write("[tui] config warning: " + message + "\n"),
+): ResolvedSymbolRules {
+  const out: SymbolRulesConfig = {};
+  if (raw === undefined) return resolveSymbolRules(out);
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    warn(`symbolNormalizer=${String(raw)} 非法（应为对象），整段回退默认`);
+    return resolveSymbolRules(out);
+  }
+  const record = raw as Record<string, unknown>;
+  const recommendedRaw = record["recommended"];
+  if (recommendedRaw !== undefined) {
+    if (!Array.isArray(recommendedRaw)) {
+      warn("symbolNormalizer.recommended 非法（应为字符串数组），回退默认");
+    } else {
+      const items: string[] = [];
+      for (const [index, item] of recommendedRaw.entries()) {
+        if (typeof item === "string" && item.length > 0) items.push(item);
+        else
+          warn(
+            `symbolNormalizer.recommended[${index}]=${String(item)} 非法（应为非空字符串），已忽略`,
+          );
+      }
+      out.recommended = items;
+    }
+  }
+  const aliasesRaw = record["aliases"];
+  if (aliasesRaw !== undefined) {
+    if (
+      typeof aliasesRaw !== "object" ||
+      aliasesRaw === null ||
+      Array.isArray(aliasesRaw)
+    ) {
+      warn("symbolNormalizer.aliases 非法（应为对象），回退默认");
+    } else {
+      const aliases: Record<string, string> = {};
+      for (const [key, value] of Object.entries(aliasesRaw)) {
+        if (key !== "" && typeof value === "string") aliases[key] = value;
+        else
+          warn(
+            `symbolNormalizer.aliases.${key === "" ? "(空键)" : key}=${String(value)} 非法（键须非空、值须为字符串），已忽略`,
+          );
+      }
+      out.aliases = aliases;
+    }
+  }
+  const warnModel = record["warnModel"];
+  if (warnModel !== undefined) {
+    if (typeof warnModel === "boolean") out.warnModel = warnModel;
+    else
+      warn(
+        `symbolNormalizer.warnModel=${String(warnModel)} 非法（应为布尔值），回退默认 true`,
+      );
+  }
+  const injectGuide = record["injectGuide"];
+  if (injectGuide !== undefined) {
+    if (typeof injectGuide === "boolean") out.injectGuide = injectGuide;
+    else
+      warn(
+        `symbolNormalizer.injectGuide=${String(injectGuide)} 非法（应为布尔值），回退默认 true`,
+      );
+  }
+  const cooldownMs = record["cooldownMs"];
+  if (cooldownMs !== undefined) {
+    if (
+      typeof cooldownMs === "number" &&
+      Number.isFinite(cooldownMs) &&
+      cooldownMs >= 0
+    ) {
+      out.cooldownMs = Math.floor(cooldownMs);
+    } else {
+      warn(
+        `symbolNormalizer.cooldownMs=${String(cooldownMs)} 非法（应为非负有限数），回退默认 600000`,
+      );
+    }
+  }
+  const cooldownRuns = record["cooldownRuns"];
+  if (cooldownRuns !== undefined) {
+    if (
+      typeof cooldownRuns === "number" &&
+      Number.isFinite(cooldownRuns) &&
+      cooldownRuns >= 0
+    ) {
+      out.cooldownRuns = Math.floor(cooldownRuns);
+    } else {
+      warn(
+        `symbolNormalizer.cooldownRuns=${String(cooldownRuns)} 非法（应为非负有限数），回退默认 3`,
+      );
+    }
+  }
+  return resolveSymbolRules(out);
 }
 
 /** 审批交互段：`timeoutMs` = 无操作超时（ms，≥ 1000）；缺省 1 min（取用链见 main.ts 的
@@ -146,6 +260,11 @@ const boolOr = (v: unknown): boolean | undefined =>
 
 const isNonEmptyStr = (v: unknown): v is string =>
   typeof v === "string" && v !== "";
+
+const objectOrUndefined = (v: unknown): Record<string, unknown> | undefined =>
+  typeof v === "object" && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
 
 /** activityTopRow 归一化："half" 字面量 → "half"；非负有限数向下取整；其余（负数/非法）→ undefined */
 const normalizeTopRow = (v: unknown): "half" | number | undefined => {
@@ -213,12 +332,13 @@ export function normalizeConfig(raw: unknown): TuiConfig {
     notify?: Record<string, unknown>;
     theme?: unknown;
     session?: Record<string, unknown>;
-    symbols?: Record<string, unknown>;
     approval?: unknown;
+    symbolNormalizer?: unknown;
   };
   const l = r.layout ?? {};
   const n = r.notify ?? {};
   const s = r.session ?? {};
+  const symbolNormalizer = objectOrUndefined(r.symbolNormalizer);
   return {
     layout: {
       ...(intGe(l.footerHeight, 1) === undefined
@@ -255,6 +375,9 @@ export function normalizeConfig(raw: unknown): TuiConfig {
         : { autoCleanEmpty: boolOr(s.autoCleanEmpty) }),
     },
     approval: normalizeApprovalSection(r.approval),
+    ...(symbolNormalizer === undefined
+      ? {}
+      : { symbolNormalizer: symbolNormalizer as TuiSymbolNormalizerConfig }),
   };
 }
 
@@ -283,6 +406,7 @@ export type TuiConfigPatch = Partial<{
   session: TuiSessionConfig;
   approval: TuiApprovalConfig;
   colorschema: TuiThemeConfig;
+  symbolNormalizer: TuiSymbolNormalizerConfig;
 }>;
 
 /**
@@ -317,6 +441,14 @@ export function mergeTuiConfig(
     ...(merge(file.approval, patch?.approval) === undefined
       ? {}
       : { approval: merge(file.approval, patch?.approval)! }),
+    ...(merge(file.symbolNormalizer, patch?.symbolNormalizer) === undefined
+      ? {}
+      : {
+          symbolNormalizer: merge(
+            file.symbolNormalizer,
+            patch?.symbolNormalizer,
+          )!,
+        }),
     ...(colorschema === undefined ? {} : { theme: colorschema }),
   };
 }

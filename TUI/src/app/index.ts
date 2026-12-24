@@ -163,6 +163,10 @@ import {
 } from "./runtime/completion.ts";
 import { createWarner } from "./runtime/context.ts";
 import {
+  isSymbolNormalizerService,
+  type SymbolNormalizerService,
+} from "./symbol-normalizer.ts";
+import {
   createEventBridge,
   type EventBridge,
   type QueuedClaim,
@@ -305,7 +309,7 @@ export interface AppDependencies {
   settings?: (() => unknown) | undefined;
   /** 宿主 config-editor 服务惰读（/config 条目配置编辑） */
   configEditor?: (() => unknown) | undefined;
-  /** symbol-normalizer 服务惰读（/symbol-unify 可用性说明；本仓默认未挂载） */
+  /** symbolNormalizer 服务惰读（TUI 自提供；/symbol-unify 归一与审查提示，缺失时原文透传） */
   symbolNormalizer?: (() => unknown) | undefined;
   /** `fileReferences` 服务惰读（`@` 文件提及；缺失时整特性关闭） */
   fileReferences?: (() => unknown) | undefined;
@@ -423,6 +427,10 @@ export class App {
   readonly #settings: (() => unknown) | undefined;
   readonly #configEditor: (() => unknown) | undefined;
   readonly #symbolNormalizer: (() => unknown) | undefined;
+  /** 符号规范服务缓存（首次可用时绑定 onReview 订阅） */
+  #symbolService: SymbolNormalizerService | undefined;
+  /** onReview 是否已绑定（绑定抛错时置回 false 以便下次重试） */
+  #symbolReviewBound = false;
   readonly #fileReferences: (() => unknown) | undefined;
   readonly #llm: (() => unknown) | undefined;
   readonly #agentDefaultModel: (() => unknown) | undefined;
@@ -683,6 +691,7 @@ export class App {
       renderer: deps.renderer,
       getState: () => this.#state,
       dispatch: (action) => this.dispatch(action),
+      normalize: () => this.#normalizeText(),
       ...(deps.frameIntervalMs === undefined
         ? {}
         : { frameIntervalMs: deps.frameIntervalMs }),
@@ -798,6 +807,8 @@ export class App {
   }
 
   start(): void {
+    // 符号规范服务若已可用即先绑定 onReview（开关 off 时监听器自会忽略；首帧前不丢审查提示）
+    this.#symbols();
     this.#lifecycle.start();
   }
 
@@ -819,6 +830,52 @@ export class App {
   /** 配置热更新：需重启的键提示（写回合区 notice，保留会话）。 */
   configNotice(text: string): void {
     this.#notice(text, "warn");
+  }
+
+  /**
+   * 符号规范服务惰读：首次可用时缓存并绑定 `onReview` 订阅（审查提示写本地 notice）。
+   * 容忍服务尚未提供（装配后 / 测试替身）；未挂载返回 undefined（原文透传）。
+   */
+  #symbols(): SymbolNormalizerService | undefined {
+    if (this.#symbolService !== undefined) return this.#symbolService;
+    let raw: unknown;
+    try {
+      raw = this.#symbolNormalizer?.();
+    } catch {
+      raw = undefined;
+    }
+    if (!isSymbolNormalizerService(raw)) return undefined;
+    this.#symbolService = raw;
+    this.#bindSymbolReview(raw);
+    return raw;
+  }
+
+  /** 绑定审查事件：`/symbol-unify` off 时不提示；只提示当前活跃会话（旧代 TUI 口径）。 */
+  #bindSymbolReview(service: SymbolNormalizerService): void {
+    if (this.#symbolReviewBound || typeof service.onReview !== "function")
+      return;
+    this.#symbolReviewBound = true;
+    try {
+      const off = service.onReview((event) => {
+        if (!this.#state.symbolUnify) return;
+        const active = this.#state.activeSessionId;
+        if (active !== null && active !== "" && event.sessionId !== active)
+          return;
+        if (typeof event.notice !== "string" || event.notice === "") return;
+        this.#notice(event.notice, "warn");
+      });
+      if (typeof off === "function") this.#unsubscribe.push(off);
+    } catch {
+      this.#symbolReviewBound = false;
+    }
+  }
+
+  /** 展示层归一卷帘：`/symbol-unify` on 且服务可用时返回归一函数；否则 undefined（原文透传）。 */
+  #normalizeText(): ((text: string) => string) | undefined {
+    if (!this.#state.symbolUnify) return undefined;
+    const service = this.#symbols();
+    if (service === undefined) return undefined;
+    return (text: string): string => service.normalize(text).text;
   }
 
   /** 立即出帧（首帧 / 测试）。 */

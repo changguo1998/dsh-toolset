@@ -27,6 +27,8 @@ export interface FrameLoopOptions {
   renderer: Renderer;
   getState: () => AppState;
   dispatch: (action: StateAction) => void;
+  /** 展示层符号归一（`/symbol-unify` on 且服务可用时返回函数；缺省原文透传） */
+  normalize?: (() => ((text: string) => string) | undefined) | undefined;
   /** 跨帧帧率上限（ms）；0 = 立即出帧（测试与默认） */
   frameIntervalMs?: number | undefined;
   now?: (() => number) | undefined;
@@ -80,7 +82,7 @@ export function createFrameLoop(options: FrameLoopOptions): FrameLoop {
     const size: Size = options.renderer.getSize();
     const state = options.getState();
     const out: FrameBuildOutput = {};
-    const rows = buildFrame(state, size, report, out);
+    const rows = buildFrame(state, size, report, out, options.normalize?.());
     reportState = state;
     options.renderer.render(rows, out.sections, out.focus);
   };
@@ -252,7 +254,13 @@ export function createFrameLoop(options: FrameLoopOptions): FrameLoop {
       clearFrameTimer();
       const size = options.renderer.getSize();
       const out: FrameBuildOutput = {};
-      const rows = buildFrame(options.getState(), size, report, out);
+      const rows = buildFrame(
+        options.getState(),
+        size,
+        report,
+        out,
+        options.normalize?.(),
+      );
       reportState = options.getState();
       options.renderer.refresh(rows, out.sections, out.focus);
       lastFrameAt = now();

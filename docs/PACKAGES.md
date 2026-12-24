@@ -12,7 +12,7 @@
 
 ## TUI
 
-`TUI/src/app/` 状态与纯函数层（state/layout），`TUI/src/app/controller/` 控制器可拆件（panels / lifecycle / restore / session-switch / command-actions，各自只经结构面工作），`TUI/src/renderer/` 终端渲染层，`TUI/src/app/adapter/` 插拔适配层（含宿主事件适配与 herdr 面板状态上报）。
+`TUI/src/app/` 状态与纯函数层（state / layout / 符号规范 `symbol-normalizer.ts`），`TUI/src/app/controller/` 控制器可拆件（panels / lifecycle / restore / session-switch / command-actions，各自只经结构面工作），`TUI/src/renderer/` 终端渲染层，`TUI/src/app/adapter/` 插拔适配层（含宿主事件适配与 herdr 面板状态上报）。旧代 `symbol-normalizer` 插件已于 2026-12-24 并入：TUI 自带符号规范（展示层归一、会话开局指南段、回合审查与 `followup` 注入），并对外提供 `symbolNormalizer` 服务面（`normalize` / `onReview` / `status`），配置段为 `symbolNormalizer`；`/symbol-unify` 开关实际生效。
 
 ## 插件（19 个）
 

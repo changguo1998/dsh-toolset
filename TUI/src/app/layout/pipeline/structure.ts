@@ -73,7 +73,8 @@ export interface StructureOptions {
   gutter?: number | undefined;
   /** 压缩剪枝遮蔽的块 id（`route.shadowedBlockIds`）：命中的块整块打灰（颜色 → gray） */
   shadowedIds?: ReadonlySet<string> | undefined;
-  /** 符号替换（symbol-normalizer 服务；缺省原文透传，作用于正文文本） */
+  /** 符号替换（symbol-normalizer 服务；缺省原文透传，作用于正文段落，含引用 / 列表 / 表格内文本；
+   *  用户块与代码块跳过） */
   normalize?: ((text: string) => string | undefined) | undefined;
   /** 左缘 chrome 竖线（┃）开关：只属于对话(session)面板；活动(turn)面板不画
    *  （思考/流式正文为裸文本，legacy 同口径）。缺省 true。 */
@@ -166,7 +167,10 @@ function toQuote(
  *  其余块递归；叶级结果也垫一层 `v`——容器层的 children 因此恒为 Box。 */
 function childBox(child: Block, opts?: StructureOptions): Node {
   if (child.kind === "paragraph")
-    return { direction: "v", children: textLeaves(child.text) };
+    return {
+      direction: "v",
+      children: textLeaves(normalizedText(child, opts)),
+    };
   const node = blockNode(child, opts);
   return isNode(node) ? node : { direction: "v", children: [node] };
 }
@@ -216,7 +220,10 @@ function listItemBox(
   };
   const content =
     item.kind === "paragraph"
-      ? { direction: "v" as const, children: textLeaves(item.text) }
+      ? {
+          direction: "v" as const,
+          children: textLeaves(normalizedText(item, opts)),
+        }
       : childBox(item, opts);
   return { direction: "h", children: [markBox, content] };
 }
@@ -314,11 +321,22 @@ function toCode(block: Extract<Block, { kind: "code" }>): Node {
 }
 
 /** Table → Node（载荷 table；measure fitCols 定列宽、flatten 排网格） */
-function toTable(block: Extract<Block, { kind: "table" }>): Node {
+function toTable(
+  block: Extract<Block, { kind: "table" }>,
+  opts?: StructureOptions,
+): Node {
+  const cell = (paragraph: Paragraph): Paragraph => {
+    const text = normalizedText(paragraph, opts);
+    return text === paragraph.text ? paragraph : { ...paragraph, text };
+  };
   return {
     direction: "v",
     children: [],
-    table: { aligns: block.aligns, header: block.header, rows: block.rows },
+    table: {
+      aligns: block.aligns,
+      header: block.header.map(cell),
+      rows: block.rows.map((row) => row.map(cell)),
+    },
   };
 }
 
@@ -518,13 +536,21 @@ function paragraphLeaf(block: Paragraph, opts?: StructureOptions): Leaf | Node {
     };
   }
   // 其它段落：normalize 作用于文本的实际字符（分段样式保留）；右缘 gutter / 竖线由外层 toBarBox 承担
-  const text = opts?.normalize
-    ? applyNormalize(block.text, opts.normalize)
-    : block.text;
+  const text = normalizedText(block, opts);
   const node = textNode(text);
   // 悬挂缩进（/help 双列表格等）：续行停靠列交给 §6 摊平
   if (block.hanging === undefined) return node;
   return { ...node, hanging: block.hanging };
+}
+
+/**
+ * 段落文本应用展示层归一：用户块跳过；无 normalize 或文本未变时返回原引用。
+ * 顶层段落、引用 / 列表内段落与表格单元格共用此入口（代码块不经过）。
+ */
+function normalizedText(block: Paragraph, opts?: StructureOptions): StyledText {
+  if (block.source === "user" || opts?.normalize === undefined)
+    return block.text;
+  return applyNormalize(block.text, opts.normalize);
 }
 
 /** 对段落文本逐 StyledStr 应用文本替换（保留样式，仅改 text） */
@@ -560,7 +586,7 @@ function toNodeItemRaw(
     case "code":
       return toCode(item);
     case "table":
-      return toTable(item);
+      return toTable(item, opts);
     case "tool-batch":
       return toToolBatch(item);
     case "step-header":

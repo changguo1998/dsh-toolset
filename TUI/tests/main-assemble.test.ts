@@ -93,7 +93,7 @@ test("装配后宿主事件流能到达 App（session/event → 状态）", asyn
   const { ctx, recorded } = fakeCtx({});
   const assembly = await assemble({ ctx, renderer: createFakeRenderer() });
   const listeners = recorded.listeners.get("session/event") ?? [];
-  // 两条：App 中继（受「单活跃会话过滤」）+ 自动会话标题的提交记账（不过滤，见 title-provider.ts）
+  // 两条：App 中继（受「单活跃会话过滤」）+ TUI 本地旁路（提交记账 / 符号规范审查，不过滤）
   assert.equal(listeners.length, 2);
   for (const listener of listeners) {
     listener(

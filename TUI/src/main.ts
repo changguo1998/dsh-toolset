@@ -22,15 +22,29 @@ import { readAgentSelection } from "./app/adapter/host-model.ts";
 import {
   loadTuiConfig,
   mergeTuiConfig,
+  normalizeSymbolNormalizerConfig,
   normalizeTuiDisplayConfig,
   type TuiConfig,
   type TuiConfigPatch,
 } from "./app/config.ts";
 import {
+  buildSymbolGuide,
+  createSymbolNormalizerRuntime,
+  SYMBOL_GUIDE_SECTION_NAME,
+  SYMBOL_GUIDE_SECTION_ORDER,
+  SymbolReviewer,
+} from "./app/symbol-normalizer.ts";
+import {
   makeConfigHotUpdateHandler,
   type LiveConfigSink,
 } from "./app/config-hot-update.ts";
-import { asAgentSessionHandle } from "./app/adapter/host-agents.ts";
+import {
+  asAgentSessionHandle,
+  buildInjectedUserMessage,
+  followupAfterIdle,
+  SYMBOL_FEEDBACK_SOURCE_KIND,
+} from "./app/adapter/host-agents.ts";
+import { assistantMessageText } from "./app/adapter/host-events.ts";
 import { isSideSessionDir } from "./app/adapter/session-paths.ts";
 import {
   createHerdrStatusReporter,
@@ -89,7 +103,7 @@ export interface TuiPluginConfig extends TuiConfigPatch {
   herdr?: TuiHerdrConfig | undefined;
 }
 
-/** `ctx.agents` 的结构面（只取 7a 需要的两项）。 */
+/** `ctx.agents` 的结构面（只取本包需要的三项：建 / 恢复 / 按会话 id 取 agent）。 */
 interface AgentsFace {
   create?(options: {
     sessionId: string;
@@ -100,6 +114,18 @@ interface AgentsFace {
     resumeSessionId: string;
     agentOptions?: Record<string, unknown>;
   }): Promise<unknown>;
+  /** 回合审查反馈注入用：按会话 id 取 live agent（缺失时注入跳过并告警一次） */
+  get?(sessionId: string): unknown;
+}
+
+/** 宿主 `systemPrompt` 面的结构视图（符号规范指南段注册用）。 */
+interface SystemPromptFace {
+  section?(section: {
+    readonly name: string;
+    readonly order: number;
+    readonly text: string;
+    readonly interpolate?: boolean;
+  }): unknown;
 }
 
 /**
@@ -291,6 +317,20 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
   const display = normalizeTuiDisplayConfig(config, (message) =>
     warnOnce("display-config", message),
   );
+  // 符号规范（旧代 symbol-normalizer 并入 TUI）：配置归一（非法值回退缺省并告警），
+  // 造服务面运行体并提供给宿主（外部消费者可 `ctx.get("symbolNormalizer")`）。
+  const symbolRules = normalizeSymbolNormalizerConfig(
+    mergedConfig.symbolNormalizer,
+    (message) => warnOnce("symbol-config", message),
+  );
+  const symbolReviewer = new SymbolReviewer({ rules: symbolRules });
+  const symbolRuntime = createSymbolNormalizerRuntime(symbolRules, {
+    sessions: () => symbolReviewer.sessionCount(),
+    warn: (message) => warnOnce("symbol", message),
+  });
+  provideService(ctx, "symbolNormalizer", symbolRuntime.service, (message) =>
+    warnOnce("symbol-provide", message),
+  );
 
   // 启动参数：命令行（宿主内层参数）优先于插件 config
   const startup = parseStartupArgs(readCmdlineArgs(ctx));
@@ -405,8 +445,8 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     // 配置/设置面：/settings 只读展示、/config 经 configEditor.edit 写 profile patch
     settings: () => readService<unknown>(ctx, "settings"),
     configEditor: () => readService<unknown>(ctx, "configEditor"),
-    // 符号归一服务（symbol-normalizer 插件可选挂载；缺失时 /symbol-unify 提示原文透传）
-    symbolNormalizer: () => readService<unknown>(ctx, "symbolNormalizer"),
+    // 符号规范服务（TUI 自提供：/symbol-unify 归一与审查提示；对外经 ctx.get 可读）
+    symbolNormalizer: () => symbolRuntime.service,
     // `@` 文件提及候选（宿主 fileReferences，本 profile 由 file-reference-local 提供；缺失则整特性关闭）
     fileReferences: () => readService<unknown>(ctx, "fileReferences"),
     // 模型选择面板：目录与推理元数据来自宿主 llm；会话无记录时回落 agentDefaultModel
@@ -453,6 +493,34 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
   });
 
   const unbinds: (() => void)[] = [];
+  // 符号规范指南段（旧代 symbol-normalizer/guide）：静态保持经宿主 systemPrompt.section 注册
+  // （order 4000、interpolate: false）；injectGuide=false 不注册，缺面 / 抛错只告警一次。
+  if (symbolRules.injectGuide) {
+    const systemPrompt = readService<SystemPromptFace>(ctx, "systemPrompt");
+    if (
+      systemPrompt === undefined ||
+      typeof systemPrompt.section !== "function"
+    ) {
+      warnOnce(
+        "symbol-guide",
+        "systemPrompt 不可用，符号规范指南段未注册（审查与归一仍生效）",
+      );
+    } else {
+      try {
+        const stopSection = systemPrompt.section({
+          name: SYMBOL_GUIDE_SECTION_NAME,
+          order: SYMBOL_GUIDE_SECTION_ORDER,
+          text: buildSymbolGuide(symbolRules),
+          interpolate: false,
+        });
+        if (typeof stopSection === "function") {
+          unbinds.push(stopSection as () => void);
+        }
+      } catch (error) {
+        warnOnce("symbol-guide", `符号规范指南段注册失败：${String(error)}`);
+      }
+    }
+  }
   // herdr 面板状态上报（旧版 `herdr-integration` 语义）：握手变量齐全才启用，否则空转；
   // 审批 / 问答应答处包住 `trackBlocked`，不认领请求、不影响面板与真实裁定。
   const reporter = createHerdrStatusReporter({
@@ -536,23 +604,67 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     localNotices,
   });
   let disposed = false;
-  // 自动会话标题（旧代 `session-title-cutoff` 语义收进 TUI）：记账单开一条 `session/event`
-  // 订阅——上面那条会转给 App 且受「单活跃会话过滤」，不能共用。回调只认 `tool/call` 的命令
-  // 文本，seq 取事件信封、会话 id 取事件自带的 session（不受活跃会话过滤影响）。
+  // TUI 本地旁路（不经 App 的单活跃会话过滤）：自动会话标题的提交记账（旧代
+  // `session-title-cutoff` 语义收进 TUI）与符号规范回合审查（旧代 symbol-normalizer 并入）
+  // 共用一条 `session/event` 订阅——上面那条会转给 App 且按活跃会话过滤，不能共用。
+  // 标题记账只认 `tool/call` 的命令文本（seq 取事件信封）；符号审查按会话累积
+  // `assistant/message` 正文并在 `turn/end` 结算（代码段豁免 / 逐符号冷却 / 合并反馈 /
+  // warnModel）；`/symbol-unify` off 时不审查不注入；命中推 onReview（App 写提示），反馈经
+  // `agents.get(sessionId).followup` 延后一拍注入（等宿主 agent 空闲，避开 turn/end 收尾竞态）。
   const cutoffTracker = new CommitCutoffTracker();
+  const symbolTurns = new Map<string, string[]>();
   unbinds.push(
     onHostEvent(ctx, "session/event", (session, event) => {
-      const payload = event as {
-        type?: unknown;
-        seq?: unknown;
-        data?: unknown;
-      };
-      if (payload.type !== "tool/call") return;
-      const data = payload.data as { arguments?: unknown } | undefined;
-      if (!isCommitCall(data?.arguments)) return;
-      const eventSessionId = (session as { id?: unknown } | undefined)?.id;
+      const payload = event as
+        { type?: unknown; seq?: unknown; data?: unknown } | null | undefined;
+      if (payload === null || typeof payload !== "object") return;
+      const eventSessionId = (session as { id?: unknown } | null | undefined)
+        ?.id;
       if (typeof eventSessionId !== "string" || eventSessionId === "") return;
-      cutoffTracker.note(eventSessionId, Number(payload.seq));
+      if (payload.type === "tool/call") {
+        const data = payload.data as { arguments?: unknown } | undefined;
+        if (isCommitCall(data?.arguments)) {
+          cutoffTracker.note(eventSessionId, Number(payload.seq));
+        }
+        return;
+      }
+      if (payload.type === "turn/start") {
+        symbolTurns.delete(eventSessionId);
+        return;
+      }
+      if (payload.type === "assistant/message") {
+        const data = payload.data;
+        const text = assistantMessageText(
+          data !== null && typeof data === "object"
+            ? (data as Record<string, unknown>)
+            : {},
+        );
+        if (text === "") return;
+        const parts = symbolTurns.get(eventSessionId);
+        if (parts === undefined) symbolTurns.set(eventSessionId, [text]);
+        else parts.push(text);
+        return;
+      }
+      if (payload.type !== "turn/end") return;
+      const parts = symbolTurns.get(eventSessionId);
+      symbolTurns.delete(eventSessionId);
+      if (parts === undefined || parts.length === 0) return;
+      // 开关 off：原样、不替换不提醒（与 /symbol-unify 文案一致）
+      if (!app.state.symbolUnify) return;
+      const result = symbolReviewer.review(eventSessionId, parts.join("\n"));
+      if (result === null) return;
+      symbolRuntime.emitReview({ sessionId: eventSessionId, ...result });
+      if (result.feedback === null) return;
+      void followupAfterIdle({
+        agents,
+        sessionId: eventSessionId,
+        message: buildInjectedUserMessage(
+          result.feedback,
+          SYMBOL_FEEDBACK_SOURCE_KIND,
+        ),
+        shouldInject: () => app.state.symbolUnify,
+        warn: warnOnce,
+      });
     }),
   );
   // 唯一标题 provider（base 层 `session-title-llm` 已由 cordis.patch.yml 禁用）：缺服务 /
@@ -888,6 +1000,37 @@ function readProfileDir(ctx: unknown): string | undefined {
   const service = readService<{ dir?: unknown }>(ctx, "profileContext");
   const dir = service?.dir;
   return typeof dir === "string" && dir !== "" ? dir : undefined;
+}
+
+/**
+ * 向宿主提供服务面：cordis `ctx.provide` 优先，极简 ctx 退回直接属性挂载；
+ * 失败只告警（不阻塞 TUI 启动）。
+ */
+function provideService(
+  ctx: unknown,
+  name: string,
+  value: unknown,
+  warn: (message: string) => void,
+): void {
+  if (ctx === null || typeof ctx !== "object") {
+    warn(`ctx 不可用，服务面 ${name} 未提供`);
+    return;
+  }
+  const record = ctx as Record<string, unknown>;
+  const provide = record["provide"];
+  try {
+    if (typeof provide === "function") {
+      (provide as (key: string, val: unknown) => unknown).call(
+        ctx,
+        name,
+        value,
+      );
+    } else {
+      record[name] = value;
+    }
+  } catch (error) {
+    warn(`服务面 ${name} 提供失败：${String(error)}`);
+  }
 }
 
 /**

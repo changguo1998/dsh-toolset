@@ -37,7 +37,7 @@ node dev/standard/index.mjs --rule term.interface   # 只看一条规则, 有命
 - `docs/host/` 只查符号, 不查术语、数量与链接（`AGENTS.md` 定该目录不参与变更流程）。
 - 术语与数量整文件豁免当前为空（旧代 `docs/STATUS.md` 与 `docs/ARCHITECTURE-REUSE.md` 已移入 `docs/archived/`，由归档规则豁免；重建状态表时在 `rules.mjs` 的 `EXEMPT_FILES` 加回）。
 - 行内代码、围栏代码块、链接地址、HTML 注释与 front matter 里的字符不参与检查。
-- 讨论字符本身的句子（含 `U+`、`码点`、`字符`)不按符号规范判；符号表源码（`TUI/src/app/layout/markdown.ts`）与各包 `tests/` 整文件豁免。
+- 讨论字符本身的句子（含 `U+`、`码点`、`字符`)不按符号规范判；符号表源码（`TUI/src/app/symbol-normalizer.ts`、`TUI/src/app/layout/markdown.ts`）与各包 `tests/` 整文件豁免。
 - 带「原名」「旧称」「历史对照」的行允许引用旧称。
 - 「模块」「工具集」「收口」属条件型术语，检查器不自动判定（`AGENTS.md` 与 `docs/GLOSSARY.md` 有条件说明）。
 

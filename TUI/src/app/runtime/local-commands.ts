@@ -469,20 +469,25 @@ function runInit(host: LocalCommandHost): LocalReceipt {
 }
 
 /** /symbol-unify [on|off]：无参切换。
- *  当前仓库未包含 symbol-normalizer 插件：开关照常记账（标题栏图标 / 会话快照），
- *  未挂载服务时明确提示「显示原文透传」，不谎称已统一输出。 */
+ *  开关同时决定展示层归一（变体替换为推荐符号）与审查提醒：on 且服务可用时替换并提醒；
+ *  off 或服务缺失时原文透传、不提示。提示文案与实际生效一致（旧代口径）。 */
 function runSymbolUnify(line: string, host: LocalCommandHost): LocalReceipt {
   const arg = slashCommandArg(line).toLowerCase();
   const current = host.getState().symbolUnify;
   const available = host.symbolNormalizerAvailable();
-  const noticeOf = (on: boolean): string =>
-    `符号统一：${on ? "on" : "off"}` +
-    (on && !available ? "（未挂载 symbol-normalizer 服务，输出原文透传）" : "");
+  const noticeOf = (on: boolean): string => {
+    if (!on) return "模型输出符号统一：off（原样，不替换不提醒）";
+    return available
+      ? "模型输出符号统一：on（变体替换为推荐符号并提醒）"
+      : "模型输出符号统一：on（未挂载 symbol-normalizer 服务，输出原文透传）";
+  };
+  const toneOf = (on: boolean): "warn" | "success" =>
+    on && !available ? "warn" : "success";
   if (arg === "") {
     const on = !current;
     host.dispatch({ type: "symbol-unify", on });
     const text = noticeOf(on);
-    host.notice(text, on && !available ? "warn" : "info");
+    host.notice(text, toneOf(on));
     return { kind: "success", text };
   }
   if (arg !== "on" && arg !== "off") {
@@ -491,7 +496,7 @@ function runSymbolUnify(line: string, host: LocalCommandHost): LocalReceipt {
   const on = arg === "on";
   if (on !== current) host.dispatch({ type: "symbol-unify", on });
   const text = noticeOf(on);
-  host.notice(text, on && !available ? "warn" : "info");
+  host.notice(text, toneOf(on));
   return { kind: "success", text };
 }
 

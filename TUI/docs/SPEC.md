@@ -137,6 +137,20 @@
 - `/tools` 经 rc.4 `tools.getAll(agent)` / `tools.get(name, agent)` 读取当前 Agent 可见工具面；PTC 根下只列 `run_code` 程序入口，其余面板不受影响。
 - 面板与输入区同高（不随面板开合变化），面板关闭后输入区内容仍在。
 
+### 5.9 符号归一（渲染管线）
+
+- 入口：App 的 `#normalizeText()` 在 `/symbol-unify` on 且 `symbolNormalizer` 服务可用时返回
+  `(text) => string`，否则返回 `undefined`；经 `FrameLoopOptions.normalize → buildFrame →
+buildTopRegion → pipelineContent → structure` 传入（`app/index.ts`、`runtime/frame.ts`、
+  `layout/frame-build.ts`、`layout/top-region.ts`、`layout/pipeline/frame.ts`）。
+- 作用面：`structure.ts` 的 `normalizedText` 对**正文段落**（顶层段落、引用 / 列表内段落、表格单元格）
+  应用替换（保留分段样式）；用户块与代码块跳过。替换在测量 / 折行之前完成，故折行、宽度与行数按
+  归一后的文本计算；不修改节缓存与原始缓冲。
+- 缓存：`rows.ts` 的行缓存键加入归一开 / 关态（`n0` / `n1`），`/symbol-unify` 切换后历史行不复用
+  旧归一结果；关闭后重新渲染原文。
+- 与审查共用同一别名表（`app/symbol-normalizer.ts`）；展示层归一不掩码代码段，审查侧另行掩码
+  围栏与内联代码。
+
 ## 6. 排版输出契约
 
 `FrameRow` / `FrameSegment` / `FrameStyle` 定义在 `renderer/screen.ts`（`TUI/src/renderer/screen.ts`）：
@@ -172,16 +186,16 @@
 
 ## 9. 与旧代的口径差异
 
-| 编号 | 项         | 旧代                                | 新代                                                                                            |
-| ---- | ---------- | ----------------------------------- | ----------------------------------------------------------------------------------------------- |
-| 1    | 本地命令   | 21 条                               | 40 条（含 6 个别名），且不登记进 `cCommand`                                                     |
-| 2    | 标题栏     | 含详略符号                          | 无详略符号；定时符号改指 c-push，flow 符号接 pipeline8；靶子始终显示                            |
-| 3    | 状态列     | 九块                                | 六块（含 Memory 块；Pin / Daemon / Group 无服务面，整块省略；Todo 与 Task 改取 c-flow 任务树）  |
-| 4    | 模型面工具 | `tui_local_log` / `notice_history`  | 单工具 `c_log`（来源 shell / notice）                                                           |
-| 5    | 宽度实测   | 单一开关                            | `TUI_WIDTH_PROBE` 管实测与落盘、`TUI_WIDTH_DUMP` 管诊断落盘                                     |
-| 6    | 列表 Enter | 详情 / 策略 / 中断三动作按面板      | 主操作按命令分派（`/jobs` 取消任务、`/skills` `/tools` 取详情、`/search` 展示链接）             |
-| 7    | 配置       | `localLog`、`provider`/`model` 回落 | 移除 `localLog` 与旧模型回落；新增顶层 `theme`、`messageGutter`、`/settings` `/config` 与热更新 |
-| 8    | 符号统一   | 接 symbol-normalizer                | 规则包待实现（已登记条目）：开关 / 图标 / 快照保留，开启时提示「输出原文透传」                  |
+| 编号 | 项         | 旧代                                | 新代                                                                                                                                                   |
+| ---- | ---------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1    | 本地命令   | 21 条                               | 40 条（含 6 个别名），且不登记进 `cCommand`                                                                                                            |
+| 2    | 标题栏     | 含详略符号                          | 无详略符号；定时符号改指 c-push，flow 符号接 pipeline8；靶子始终显示                                                                                   |
+| 3    | 状态列     | 九块                                | 六块（含 Memory 块；Pin / Daemon / Group 无服务面，整块省略；Todo 与 Task 改取 c-flow 任务树）                                                         |
+| 4    | 模型面工具 | `tui_local_log` / `notice_history`  | 单工具 `c_log`（来源 shell / notice）                                                                                                                  |
+| 5    | 宽度实测   | 单一开关                            | `TUI_WIDTH_PROBE` 管实测与落盘、`TUI_WIDTH_DUMP` 管诊断落盘                                                                                            |
+| 6    | 列表 Enter | 详情 / 策略 / 中断三动作按面板      | 主操作按命令分派（`/jobs` 取消任务、`/skills` `/tools` 取详情、`/search` 展示链接）                                                                    |
+| 7    | 配置       | `localLog`、`provider`/`model` 回落 | 移除 `localLog` 与旧模型回落；新增顶层 `theme`、`messageGutter`、`/settings` `/config` 与热更新                                                        |
+| 8    | 符号统一   | 接 symbol-normalizer                | TUI 自带（旧代 symbol-normalizer 并入）：开关 / 图标 / 快照保留；on 时展示层归一 + 回合审查提示 / 反馈，指南段经 `systemPrompt.section` 注册，off 原样 |
 
 ## 10. 已知边界与已评估未采用
 
@@ -190,7 +204,7 @@
 1. 宽字符跨界：折行按显示宽度逐字符判，不做字素簇（组合字符）级切分。
 2. 极窄终端：状态列最低 20 列、提示行最多 2 行、标题栏四级降级之外不再保证可读。
 3. 回合区行不补齐整宽，故渲染层必须依赖「先擦后写」。
-4. 符号统一：`symbol-normalizer` 待实现（已登记条目），`/symbol-unify` 只记录偏好并显示标题图标，不改变输出。
+4. 符号统一：展示层归一作用于正文段落（含引用 / 列表 / 表格；用户块与代码块跳过），不重写会话正文、不阻断回合；回合审查、逐符号冷却与 `followup` 注入在 `app/symbol-normalizer.ts` 与 `main.ts`，标点 / 间距只做指南引导；`/symbol-unify` off 或服务缺失时原文透传。
 
 已评估未采用（代码未变，结论仍适用；重新评估的触发条件是帧行数 / 宽度出现数量级增长，或真机卡顿定位到终端写入量）：
 

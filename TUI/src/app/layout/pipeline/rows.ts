@@ -496,6 +496,8 @@ export function renderPaneNew(
     vw,
     options.gutter ?? "",
     JSON.stringify(options.activityCompact ?? {}),
+    // 归一开/关产出不同行：状态进键，`/symbol-unify` 切换后历史行不复用旧结果
+    options.normalize === undefined ? "n0" : "n1",
   ].join("|");
   const liveIds = options.liveSectionIds;
   const perItem: ContentRow[][] = items.map(() => []);

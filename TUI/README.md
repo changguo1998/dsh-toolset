@@ -57,20 +57,30 @@ dsh --profile <profile> --model <provider>/<model>:high   # 启动即切模型�
 
 `TUI/tui.config.json` 是随包发布的中性默认值（不含任何机器路径），可覆盖的段与键：
 
-| 编号 | 段 / 键                        | 说明                                                                                                     |
-| ---- | ------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| 1    | `theme.active`                 | 启动默认主题（`dark` / `light`，非法回落 `dark`；顶层 `config.theme` 优先）                              |
-| 2    | `theme.paletteDir`             | 调色板目录；`""` 显式禁用文件查找，直接用内置兜底快照                                                    |
-| 3    | `theme.palettes.<id>`          | 内联调色板覆盖（优先级：内联 > `paletteDir` 文件 > 内置快照，逐字段回退）                                |
-| 4    | `notify.enabled`               | 声音提醒总开关（缺省开启；任务结束一声；审批 / 问答需交互一声，超阈值后每秒催）                          |
-| 5    | `notify.idleThresholdMs`       | 需交互后开始催的阈值（ms，最小 1000，缺省 8000）                                                         |
-| 6    | `layout.footerHeight`          | 底部两行绝对行数（输入区 + 提示行）；缺省按终端高 1/5、上限 4                                            |
-| 7    | `layout.activityHeightDivisor` | 回合区高 = `contentTopH / divisor`（缺省 2 ≈ 1/2）                                                       |
-| 8    | `layout.activityTopRow`        | 回合区分隔行锚定（`"half"` 或绝对行号；配置后替代比例分配）                                              |
-| 9    | `layout.activityPlacement`     | 回合区排列（`auto` 黄金比自动 / `vertical` / `horizontal`）                                              |
-| 10   | `layout.statusColumnDivisor`   | 状态列宽 = `cols / divisor`（缺省 3 ≈ 1/3，最低 20 列）                                                  |
-| 11   | `session.autoCleanEmpty`       | 自动清理空会话（缺省开启；启动 / 切换 / 优雅退出时清理，判据：已持久化 + 非 live + 非当前 + 无用户消息） |
-| 12   | `approval.timeoutMs`           | 审批超时（ms，≥ 1000；优先级见参数表第 7 行；到点按拒绝裁定）                                            |
+| 编号 | 段 / 键                         | 说明                                                                                                     |
+| ---- | ------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 1    | `theme.active`                  | 启动默认主题（`dark` / `light`，非法回落 `dark`；顶层 `config.theme` 优先）                              |
+| 2    | `theme.paletteDir`              | 调色板目录；`""` 显式禁用文件查找，直接用内置兜底快照                                                    |
+| 3    | `theme.palettes.<id>`           | 内联调色板覆盖（优先级：内联 > `paletteDir` 文件 > 内置快照，逐字段回退）                                |
+| 4    | `notify.enabled`                | 声音提醒总开关（缺省开启；任务结束一声；审批 / 问答需交互一声，超阈值后每秒催）                          |
+| 5    | `notify.idleThresholdMs`        | 需交互后开始催的阈值（ms，最小 1000，缺省 8000）                                                         |
+| 6    | `layout.footerHeight`           | 底部两行绝对行数（输入区 + 提示行）；缺省按终端高 1/5、上限 4                                            |
+| 7    | `layout.activityHeightDivisor`  | 回合区高 = `contentTopH / divisor`（缺省 2 ≈ 1/2）                                                       |
+| 8    | `layout.activityTopRow`         | 回合区分隔行锚定（`"half"` 或绝对行号；配置后替代比例分配）                                              |
+| 9    | `layout.activityPlacement`      | 回合区排列（`auto` 黄金比自动 / `vertical` / `horizontal`）                                              |
+| 10   | `layout.statusColumnDivisor`    | 状态列宽 = `cols / divisor`（缺省 3 ≈ 1/3，最低 20 列）                                                  |
+| 11   | `session.autoCleanEmpty`        | 自动清理空会话（缺省开启；启动 / 切换 / 优雅退出时清理，判据：已持久化 + 非 live + 非当前 + 无用户消息） |
+| 12   | `approval.timeoutMs`            | 审批超时（ms，≥ 1000；优先级见参数表第 7 行；到点按拒绝裁定）                                            |
+| 13   | `symbolNormalizer.recommended`  | 追加推荐字符（内置 39 个之外的治理区放行符；非字符串项忽略并告警）                                       |
+| 14   | `symbolNormalizer.aliases`      | 追加 / 覆盖别名映射（键非空、值须字符串；空串值表示删除该符号；非法项忽略并告警）                        |
+| 15   | `symbolNormalizer.warnModel`    | 回合审查是否向模型发反馈提醒（缺省 `true`；`false` = 只提示人、不提醒模型）                              |
+| 16   | `symbolNormalizer.injectGuide`  | 是否经宿主 `systemPrompt.section` 注册会话开局指南段（缺省 `true`）                                      |
+| 17   | `symbolNormalizer.cooldownMs`   | 同符号冷却时间窗（ms，缺省 `600000` = 10 分钟；`0` 关闭时间维度）                                        |
+| 18   | `symbolNormalizer.cooldownRuns` | 同符号冷却 run 次数（缺省 `3`；`0` 关闭次数维度；时间与次数任一未过期即冷却）                            |
+
+`symbolNormalizer` 段（旧代 symbol-normalizer 插件配置迁入，六个键均可选）同样按「profile patch > 包内
+`tui.config.json` > 内置默认」段内浅合并；非法值回退缺省并在启动时告警一次；改动需重启 dsh 生效
+（热更新只提示需重启）。语义与边界见「符号规范」节。
 
 调色板解析见 `src/renderer/theme-config.ts`：色值须 `#RRGGBB`、ansi/bright 须 8 项，
 非法字段告警后逐级回退，不抛错。
@@ -178,7 +188,7 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
 | 29   | `/search <关键词>`                                                    | 网页搜索面板（宿主搜索服务；`Enter` 展示链接）                                                                                                                                                                                                                                          |
 | 30   | `/copy`                                                               | 最后一条模型回复经 OSC52 写入系统剪贴板（编码前剥离 ANSI）                                                                                                                                                                                                                              |
 | 31   | `/init`                                                               | 当前会话目录无 `AGENTS.md` 时直接发送初始化指令并回显 `/init`；已有则提示跳过                                                                                                                                                                                                           |
-| 32   | `/symbol-unify [on\|off]`                                             | 符号统一偏好开关（无参切换）；`symbol-normalizer` 待实现（已登记条目），开启时提示「输出原文透传」                                                                                                                                                                                      |
+| 32   | `/symbol-unify [on\|off]`                                             | 符号统一开关（无参切换）；on 时展示层把正文变体归一为推荐符号并在回合末审查提醒；off 原样、不替换不提醒；服务不可用时原文透传并提示                                                                                                                                                     |
 | 33   | `/detect-char-width`                                                  | 重测已知宽度覆盖码点并整帧重绘（需终端支持 CPR 应答）                                                                                                                                                                                                                                   |
 | 34   | `/cleanquit`                                                          | 直接删本会话记录后退出（不可恢复），不弹确认面板                                                                                                                                                                                                                                        |
 | 35   | `/clean`                                                              | 同 `/cleanquit`（旧代别名，同样直接清理并退出）                                                                                                                                                                                                                                         |
@@ -278,6 +288,37 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
   在途取消，迟到的回执按 token 丢弃），`Tab` 就地插入提及（目录保持 `@"dir/` 续开下一级）；
   未挂载时**整特性关闭**：`@` 按普通字符输入，不弹面板、不报错。
 
+## 符号规范
+
+旧代 `symbol-normalizer` 插件已于 2026-12-24 并入 TUI（决策 1c）：不新增包，符号规范由本包自带，
+同时保留 `symbolNormalizer` 服务面供外部消费者读取。`/symbol-unify` 开关实际生效：
+
+1. 符号表：内置 39 个推荐符号（与 `dev/standard/rules.mjs` 的 `SYMBOLS`、`AGENTS.md` 符号规范同源）
+   与旧代默认别名表（97 条，含 `AGENTS.md` 固定映射）；配置可用 `recommended` / `aliases` 扩展或覆盖；
+   治理区外的文字、标点、零宽字符与正文内容性排版字符天然放行。
+2. 展示层归一：`/symbol-unify` on 且服务可用时，App 把 `normalize` 传入渲染管线；正文段落
+   （含引用 / 列表 / 表格内文本）的变体替换为推荐符号，用户块与代码块保持原文；off 或服务缺失时
+   原文透传。归一不修改会话记录与本地缓冲，只影响展示；开关切换后历史行重新计算（行缓存键含开关态）。
+3. 开局指南段：`injectGuide`（缺省 true）时经宿主 `systemPrompt.section` 注册静态段
+   `symbol-normalizer/guide`（order 4000、`interpolate: false`）；内容由配置生成（推荐清单、
+   变体映射最多列 20 条、标点与间距要求、代码段豁免说明），随本包卸载注销；`injectGuide: false`
+   不注册，`systemPrompt` 不可用时只告警一次。
+4. 回合审查与反馈：按会话累积整回合助手正文（`assistant/message`），在 `turn/end` 结算；围栏与
+   内联代码内的符号引用示例豁免；emoji 起源变体要求更换（空串别名要求删除）、普通变体只报计数、
+   白名单外符号列入警示。逐符号冷却按会话进程内记账（`cooldownMs` 缺省 10 分钟 / `cooldownRuns`
+   缺省 3，双维度任一未过期即冷却，`0` 关闭对应维度）；命中合并为一条本地 warn 提示（仅活跃会话）
+   与一条 `[符号规范]` 模型反馈（`warnModel: false` 只提示人）。反馈经
+   `agents.get(sessionId).followup` 延后一拍注入结构化 user 消息（`source.kind` 为
+   `symbol-normalizer`；先等宿主 `Agent.whenIdle`，缺面或失败退回一拍宏任务，避开 `turn/end`
+   收尾竞态）；`/symbol-unify` off 时审查与注入一并跳过。
+5. 服务面：本包经 `ctx.provide("symbolNormalizer", …)` 提供 `normalize(text)`（返回
+   `{ text, replacedCount, remaps, emojiRemaps, unrecommended }`）、`onReview(listener)`（订阅
+   `{ sessionId, notice, feedback }` 事件，返回注销函数）与 `status()`（返回 `recommended` /
+   `aliases` / `warnModel` / `cooldownMs` / `cooldownRuns` / `sessions`）；外部经
+   `ctx.get("symbolNormalizer")` 读取。
+6. 边界：不重写会话正文、不阻断回合；标点与间距只做指南引导，不替换不审查；代码块不参与展示归一
+   与审查；`/symbol-unify` off 时展示层、提示与模型反馈全部停用。
+
 ## 当前能力
 
 - 界面：起界面（备用屏 + raw mode）、输入编辑与提交、流式上屏、工具行、审批面板、状态行、
@@ -315,7 +356,10 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
   `ctx.get("commands")`；`@` 提及经 `ctx.get("fileReferences")`；模型面板经 `ctx.get("llm")` 与
   `agentDefaultModel`；`/policy` 写 `ctx.get("approval")`；`/permission` 读
   `ctx.get("permissionPresets")`；`/settings` 读 `ctx.get("settings")`、`/config` 写
-  `ctx.get("configEditor")`；`/symbol-unify` 探测 `ctx.get("symbolNormalizer")`；列表族与状态列另读
+  `ctx.get("configEditor")`；`symbolNormalizer` 由本包 `ctx.provide` 提供（`normalize` / `onReview` /
+  `status`，供 `/symbol-unify`、渲染管线与外部消费者使用），审查反馈经
+  `ctx.get("agents").get(sessionId).followup` 注入、指南段经 `ctx.get("systemPrompt").section`
+  注册；列表族与状态列另读
   `cBoundary` / `cConstrain` / `cGuide` / `cMemory` / `cSync` / `jobs`（含 `jobs.events` 订阅）/
   `skills` / `tools` / `web` / `subagents` / `sessions` / `sessionQuery`（缺面即整块省略或只提示）；
   `$` 模式复查读 `ctx.get("guard")`（缺面 fail-open 并告警一次）。
@@ -363,8 +407,9 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
 - 会话状态快照：TUI 本地开关（主题 / 状态列显隐 / 下半区显隐 / 符号统一）与该会话的模型 / 模式 /
   审批策略快照按会话落 `<会话目录>/tui-state.json`（400ms 合并写，切换会话与 dispose 前 flush），
   启动与切换时回填。
-- 缺面说明：状态列的 Pin / Daemon / Group 三块在本仓暂无服务面，**数据面暂缺，整块省略**；`/symbol-unify`
-  偏好照常记账与显示标题图标，但 `symbol-normalizer` 待实现（已登记条目），开启时提示输出原文透传。
+- 缺面说明：状态列的 Pin / Daemon / Group 三块在本仓暂无服务面，**数据面暂缺，整块省略**；符号规范由
+  本包自带，不依赖外部规则包；`systemPrompt` 缺面时指南段不注册并告警一次，`agents.get` 缺面时模型
+  反馈注入跳过并告警一次，展示层归一与提示照常。
 
 按裁定不做：状态列 Pin / Daemon / Group 三块的数据面（本仓暂无服务面，整块省略）。
 
@@ -389,7 +434,9 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
 src/main.ts              插件入口（取宿主服务 → 建 App → 接事件 → 挂卸载；配置热更新钩子）
 src/app/index.ts         App 控制器（装配、生命周期起停、按键与提交入口等装配面）
 src/app/commands.ts      本地命令目录与 slash 纯决策（/help 与补全的单一来源）
-src/app/config.ts        tui.config.json 归一化、合并与展示配置（messageGutter）归一化
+src/app/config.ts        tui.config.json 归一化、合并与配置段归一（messageGutter / symbolNormalizer）
+src/app/symbol-normalizer.ts  符号规范（推荐表与别名、归一、指南段、回合审查与冷却、服务面运行体；
+                         旧代 symbol-normalizer 并入）
 src/app/config-edit.ts   /config 的解析、点路径读写、值校验与格式化
 src/app/config-hot-update.ts  profile 配置热更新分类与 internal/update 钩子
 src/app/controller/      控制器的可拆件（各自只经结构面工作, 不 import App）:

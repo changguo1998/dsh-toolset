@@ -163,6 +163,7 @@ export function buildTopRegion(
   state: AppState,
   geom: FrameGeometry,
   report?: FrameScrollReport,
+  normalize?: (text: string) => string,
 ): FrameRow[] {
   const {
     contentTopH,
@@ -221,6 +222,7 @@ export function buildTopRegion(
     activityTextW: activityWidth,
     windowGroups: state.windowGroups,
     userSym: userBlockSymbolResolver(state),
+    ...(normalize === undefined ? {} : { normalize }),
     render: {
       gutter: state.messageGutter,
       // 回合区六开关（SPEC §6.8）：/collapse 管压缩（按类压 1 行）、/verbose 管显示（按类显隐）

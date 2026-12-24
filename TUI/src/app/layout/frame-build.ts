@@ -299,6 +299,7 @@ export function buildFrame(
   size: Size,
   report?: FrameScrollReport,
   out?: FrameBuildOutput,
+  normalize?: (text: string) => string,
 ): FrameRow[] {
   // 尺寸唯一来源：几何一次算定（顶部内容行数/两 pane 宽高/排列/排队块占位/状态行）
   const geom = frameGeometry(state, size);
@@ -309,7 +310,7 @@ export function buildFrame(
     innerDividerCol,
     modalOpen,
   } = geom;
-  const topRegion = buildTopRegion(state, geom, report);
+  const topRegion = buildTopRegion(state, geom, report, normalize);
 
   let footerLines: FrameRow[];
   // 审批/问答/模型选择/状态选项/任务/历史会话面板 + 输入补全均上移到流输出（回合区）窗口显示；
