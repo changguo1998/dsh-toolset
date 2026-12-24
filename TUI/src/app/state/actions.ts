@@ -200,9 +200,9 @@ export type StateAction =
   | { type: "symbol-unify"; on: boolean }
   /** flow-track 注入开关态（`flowTrack.enabled(activeSessionId)` 懒读；标题栏符号用） */
   | { type: "flow-track"; enabled: boolean }
-  /** 任务目标态（标题栏靶子符号用：无目标 / 自动推进 / 暂停） */
+  /** 任务目标态（标题栏靶子符号用，目标+心跳口径：无目标或读不到 / automatic 心跳开 / paused 心跳停） */
   | { type: "task-target"; state: "none" | "automatic" | "paused" }
-  /** c-push 定时状态（`cPush.status().scheduled` 懒读；标题栏定时符号用） */
+  /** 时钟符号态（标题栏 `daemon` 符号用）；本任务已与 c-push 解绑，保留 action 待定时条目接入 */
   | { type: "daemon"; enabled: boolean }
   | { type: "status-extras"; extras: StatusExtras | undefined }
   /** 缓存命中率判定（A5：懒读 cache-hit-monitor 服务面；无判定时 undefined） */

@@ -2,7 +2,7 @@
 //
 // 覆盖：门闸未完成前不判定、不等宿主空闲、不注入；门闸结束后复查模式（等待期间暂停则跳过）；
 // 同一 turn/end 后登记的订阅者先登记待决工作、门闸能等到它；多门闸按注册序且单个抛错告警后继续；
-// 定时触发不等待门闸；注销后不再等待。
+// 心跳触发不等待门闸；注销后不再等待。
 
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -110,18 +110,18 @@ test("回合末门闸：按注册序逐个等待，单个抛错告警一次后�
   assert.equal(lines.length, 1);
 });
 
-test("定时触发不等待门闸：门闸未完成时定时仍注入", async () => {
+test("心跳触发不等待门闸：门闸未完成时心跳仍注入", async () => {
   const app = makeApp();
   let gateCalls = 0;
   app.service.registerTurnEndGate(() => {
     gateCalls += 1;
     return new Promise<void>(() => {});
   });
+  app.service.setHeartbeatInterval(1000);
   app.service.advance();
-  app.service.schedule({ intervalMs: 1000 });
   app.clock?.advance(1000);
   await settle();
-  assert.equal(gateCalls, 0, "定时触发不调用回合末门闸");
+  assert.equal(gateCalls, 0, "心跳触发不调用回合末门闸");
   assert.deepEqual(app.agent.texts, ["继续当前任务：查询并完成正在进行的任务"]);
 });
 

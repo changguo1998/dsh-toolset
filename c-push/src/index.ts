@@ -3,8 +3,8 @@
  *
  * 职责: 声明 bundle 条目与服务面 `cPush`, 装配唯一一份推进状态、判定登记表、回合末门闸登记表
  *   与判定链, 串联活跃标志（`c-push/src/active.ts`）→ 回合末触发（`c-push/src/turn.ts`）→
- *   定时触发（`c-push/src/timer.ts`）→ `push` / `heartbeat` 命令（`c-push/src/command.ts`）,
- *   并把卸载挂到 `ctx.effect`。
+ *   心跳定时（`c-push/src/timer.ts`）→ `push` / `heartbeat` 命令（`c-push/src/command.ts`）,
+ *   并把卸载挂到 `ctx.effect`。心跳与回合末触发都由推进模式同时开关。
  * 边界: 不 import 依赖包源码（一律 `ctx.get` 加结构类型）; 装配期异常只告警, 不掀翻宿主启动; 卸载幂等。
  * 契约: `docs/new-generation/IMPLEMENTATION.md` 5.0.1 / 5.0.3 / 5.13; 功能边界见 `PACKAGES.md` 第 13 节。
  */
@@ -20,9 +20,10 @@ import { JudgeRegistry, JUDGE_TIMEOUT_MS } from "./judge.ts";
 import type { Warner } from "./log.ts";
 import { advanceMode, createState, pauseMode, resetState } from "./state.ts";
 import {
-  armTimers,
-  disarmTimers,
-  normalizeSchedule,
+  DEFAULT_HEARTBEAT_INTERVAL_MS,
+  armHeartbeat,
+  disarmHeartbeat,
+  normalizeHeartbeatInterval,
   resolveTimers,
 } from "./timer.ts";
 import type { CascadeLike } from "./turn.ts";
@@ -34,11 +35,12 @@ export type {
   PushDecision,
   PushJudge,
   PushMode,
-  PushScheduleInput,
   PushStatus,
   PushTrigger,
   TurnEndGate,
 } from "./types.ts";
+
+export { DEFAULT_HEARTBEAT_INTERVAL_MS } from "./timer.ts";
 
 /** bundle 条目 id（与 cordis.patch.yml / profile 层一致）。 */
 export const name = "c-push";
@@ -47,16 +49,18 @@ export const name = "c-push";
 export const provide = ["cPush"];
 
 /**
- * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）: 读钟与定时资源取 `cSync`,
+ * 依赖声明（cordis `inject` = 服务名数组, 全部就绪才激活）: 读钟与心跳定时资源取 `cSync`,
  * 回合边界取 `cCascade`, `push` 命令经 `cCommand` 登记。三者都就绪后装配期一次性接好,
  * 不必再靠宿主 `ready` 事件补登记。
  */
 export const inject = ["cSync", "cCascade", "cCommand"];
 
-/** 本包配置：只留判定超时一个调节点, 其余口径固定。 */
+/** 本包配置：判定超时与心跳缺省间隔。 */
 export interface PushConfig {
   /** 单次判定回调超时（毫秒）, 缺省 5000（5.13 落地要点 6）。 */
   judgeTimeoutMs?: number;
+  /** 心跳缺省间隔（毫秒）, 缺省 10000（10 秒）；`/heartbeat <秒>` 可临时覆盖。 */
+  heartbeatIntervalMs?: number;
 }
 
 /** 校验超时配置：非正值或非有限数时告警并回缺省。 */
@@ -70,6 +74,20 @@ function resolveTimeout(value: unknown, warner: Warner): number {
     `judgeTimeoutMs 配置不合法（收到 ${String(value)}），已按缺省 ${JUDGE_TIMEOUT_MS} 毫秒处理`,
   );
   return JUDGE_TIMEOUT_MS;
+}
+
+/** 校验心跳间隔配置：非法值告警一次并回缺省。 */
+function resolveHeartbeatInterval(value: unknown, warner: Warner): number {
+  if (value === undefined) return DEFAULT_HEARTBEAT_INTERVAL_MS;
+  try {
+    return normalizeHeartbeatInterval(value);
+  } catch {
+    warner.warnOnce(
+      "bad-heartbeat-config",
+      `heartbeatIntervalMs 配置不合法（收到 ${String(value)}），已按缺省 ${DEFAULT_HEARTBEAT_INTERVAL_MS} 毫秒处理`,
+    );
+    return DEFAULT_HEARTBEAT_INTERVAL_MS;
+  }
 }
 
 /** 读钟：优先 cSync 的 `now`, 缺面退回系统时间（`c-push/PLAN.md` 第 2 节「两个触发时机」）。 */
@@ -93,7 +111,11 @@ export function apply(ctx: unknown, config?: PushConfig): () => void {
   }
   const c = ctx as Record<string, unknown>;
   const warner = createCtxWarner(ctx, name);
-  const state = createState();
+  const heartbeatIntervalMs = resolveHeartbeatInterval(
+    config?.heartbeatIntervalMs,
+    warner,
+  );
+  const state = createState(heartbeatIntervalMs);
   const judges = new JudgeRegistry();
   const gates = new GateRegistry();
   const timeoutMs = resolveTimeout(config?.judgeTimeoutMs, warner);
@@ -108,7 +130,7 @@ export function apply(ctx: unknown, config?: PushConfig): () => void {
   };
   /** 跑一次周期并按触发时机决定是否检查活跃标志；异常就地消化不冒泡。 */
   const cycle = (trigger: PushTrigger): void => {
-    const options = trigger === "timer" ? { skipWhenActive: true } : {};
+    const options = trigger === "heartbeat" ? { skipWhenActive: true } : {};
     void runCycle(cycleDeps, trigger, options).catch((error: unknown) => {
       warner.warnOnce(
         "cycle-failed",
@@ -117,60 +139,45 @@ export function apply(ctx: unknown, config?: PushConfig): () => void {
     });
   };
 
+  /** 按当前心跳间隔排期（模式为自动时由 advance / setHeartbeatInterval 调）。 */
+  const arm = (): void => {
+    armHeartbeat(state, () => cycle("heartbeat"), resolveTimers(ctx, warner));
+  };
+
   const service: CPush = {
     register: (judge) => judges.add(judge),
     registerTurnEndGate: (gate) => gates.add(gate),
     advance: (): void => {
       advanceMode(state);
-      if (state.schedule !== undefined) {
-        armTimers(state, () => cycle("timer"), resolveTimers(ctx, warner));
-      }
+      arm();
     },
     pause: (): void => {
       pauseMode(state);
-      disarmTimers(state);
+      disarmHeartbeat(state);
     },
-    schedule: (input) => {
-      // 入参不合法直接抛（至少给一个延时或间隔）, 不改已有排期
-      const normalized = normalizeSchedule(input);
-      state.schedule = normalized;
-      disarmTimers(state);
+    setHeartbeatInterval: (intervalMs): PushStatus => {
+      // 入参不合法直接抛, 不改间隔与已排期
+      const normalized = normalizeHeartbeatInterval(intervalMs);
+      state.heartbeatIntervalMs = normalized;
       if (state.mode === "automatic") {
-        armTimers(state, () => cycle("timer"), resolveTimers(ctx, warner));
+        disarmHeartbeat(state);
+        arm();
       }
-      let disposed = false;
-      return (): void => {
-        if (disposed) return;
-        disposed = true;
-        if (state.schedule !== normalized) return;
-        disarmTimers(state);
-        state.schedule = undefined;
-      };
+      return service.status();
     },
     status: () => ({
-      scheduled: state.schedule !== undefined,
-      armed: state.armed,
       mode: state.mode,
+      heartbeatIntervalMs: state.heartbeatIntervalMs,
     }),
   };
 
   const disposers: Array<() => void> = [];
   let disposed = false;
-  // 心跳命令持有的排期注销句柄：/heartbeat on 覆盖、/heartbeat off 清除；/push on|off 不碰它
-  let heartbeatDisposer: (() => void) | undefined;
   const commandDeps: PushCommandDeps = {
     advance: () => service.advance(),
     pause: () => service.pause(),
-    setHeartbeat: (intervalMs): PushStatus => {
-      heartbeatDisposer = service.schedule({ intervalMs });
-      return service.status();
-    },
-    clearHeartbeat: (): PushStatus => {
-      const disposeHeartbeat = heartbeatDisposer;
-      heartbeatDisposer = undefined;
-      if (disposeHeartbeat !== undefined) disposeHeartbeat();
-      return service.status();
-    },
+    setHeartbeatInterval: (intervalMs): PushStatus =>
+      service.setHeartbeatInterval(intervalMs),
   };
 
   // 服务面挂载：cordis provide 优先, 极简 ctx 退回直接属性挂载
@@ -198,7 +205,7 @@ export function apply(ctx: unknown, config?: PushConfig): () => void {
   if (cascade === undefined) {
     warner.warnOnce(
       "cCascade-missing",
-      "cCascade 不可用，回合末触发与活跃标志都不可用（定时触发仍可用）",
+      "cCascade 不可用，回合末触发与活跃标志都不可用（心跳触发仍可用）",
     );
   } else {
     try {
@@ -255,8 +262,7 @@ export function apply(ctx: unknown, config?: PushConfig): () => void {
         // 单项撤销失败不影响其余项与状态复位
       }
     }
-    disarmTimers(state);
-    heartbeatDisposer = undefined;
+    disarmHeartbeat(state);
     judges.clear();
     gates.clear();
     resetState(state);

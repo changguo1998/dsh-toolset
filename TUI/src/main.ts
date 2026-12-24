@@ -477,7 +477,8 @@ export async function assemble(options: AssembleOptions): Promise<Assembly> {
     cacheHitMonitor: () => readService<unknown>(ctx, "cacheHitMonitor"),
     // Agent Teams 生效开关（标题栏 team 符号）：服务面 `agentTeams`，调用时绑定本会话 agent
     agentTeams: () => readAgentTeams(ctx),
-    // c-push 定时状态（标题栏定时符号：已设置定时绿 / 否则灰；缺面保持灰）
+    // c-push 推进模式（仅供标题栏靶子探针经 readPush 读 `status().mode`；
+    // 时钟符号已与 c-push 解绑，不再读取该服务）
     cPush: () => readService<unknown>(ctx, "cPush"),
     // profile 目录（宽度符号列表落盘位置）：宿主 `profileContext.dir`；独立启动时无此服务 → 不落盘
     profileDir: readProfileDir(ctx),

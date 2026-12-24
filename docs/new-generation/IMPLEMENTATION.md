@@ -329,21 +329,22 @@
     - 参数: 无。
     - 返回: 规则只读视图(工具名单、固定提示); 多个包登记同一工具时都拦, 提示按登记顺序拼接。
 - c-push:
-  - `register`: 登记推进正文(可选)。本包是推进心跳: 默认只在回合结束注入一条推进消息, 定时(心跳)须经 `schedule` 显式设定(默认不轮询), 无登记方时用固定正文「继续当前任务：查询并完成正在进行的任务」(批次 4 定稿, 用户 2026-12-06)。
-    - 判定回调: 接收触发时机(回合结束 / 定时)与会话 id, 返回是否注入与注入内容; 可返回 Promise, 本包按注册序逐个 `await`; 无人给出正文即用固定推进消息。
+  - `register`: 登记推进正文(可选)。本包是推进心跳: 回合末与心跳触发都由推进模式同时开关; 心跳按配置 `heartbeatIntervalMs`(缺省 10000 毫秒 = 10 秒)或 `/heartbeat <秒>` 覆盖的间隔触发; 无登记方时用固定正文「继续当前任务：查询并完成正在进行的任务」(2026-12-24 调整, 取代批次 4 的「默认不轮询」口径)。
+    - 判定回调: 接收触发时机(回合结束 `turn-end` / 心跳 `heartbeat`)与会话 id, 返回是否注入与注入内容; 可返回 Promise, 本包按注册序逐个 `await`; 无人给出正文即用固定推进消息。
     - 返回: 注销函数。
-  - `registerTurnEndGate`: 登记回合末前置门闸(可选, 2026-12-18 增补)。回合末周期在模式闸与重入闸之后、判定链之前按注册序 `await` 全部门闸, 再复查模式决定是否注入; 用于等上层(如 c-flow)本轮验收 / 推进结算; 定时触发不等待门闸。
+  - `registerTurnEndGate`: 登记回合末前置门闸(可选, 2026-12-18 增补)。回合末周期在模式闸与重入闸之后、判定链之前按注册序 `await` 全部门闸, 再复查模式决定是否注入; 用于等上层(如 c-flow)本轮验收 / 推进结算; 心跳触发不等待门闸。
     - 门闸回调: `() => void | Promise<void>`; 单个抛错告警一次后继续下一道。
     - 返回: 注销函数。
-  - `advance`: 开启自动推进（只对根会话生效, 子代理会话不参与）。
+  - `advance`: 开启自动推进（只对根会话生效, 子代理会话不参与）; 同时开启回合末与心跳触发, 按当前心跳间隔排期。
     - 参数: 无。
     - 返回: 无。
-  - `pause`: 暂停自动推进（只对根会话生效）。
+  - `pause`: 暂停自动推进并撤销心跳定时句柄（只对根会话生效）; 同时停止回合末与心跳触发。
     - 参数: 无。
     - 返回: 无。
-  - `schedule`: 设定推进定时。
-    - 延时与间隔至少给一个（都不给即拒绝并抛明示例外）; 只给延时表示触发一次, 给间隔表示重复。
-    - 返回: 注销函数。
+  - `setHeartbeatInterval`: 设置心跳间隔（毫秒, 至少 1）。
+    - 只改间隔、不改推进模式: 自动推进态立即按新间隔重排; 暂停态只记录, 恢复推进时生效; 非法值抛 `TypeError` 且不改状态。
+    - 返回: `PushStatus`（`{ mode, heartbeatIntervalMs }`）。
+  - `status`: 只读快照 `{ mode, heartbeatIntervalMs }`（当前 `paused` / `automatic` 与生效心跳间隔, 不改状态）。
 - c-flow:
   - `register`: 注册固定模式。
     - 模式名: 模式标识; 本方案取 `plan` / `pipeline8`。
@@ -386,7 +387,7 @@
 1. `cChannel` 只和根会话交流: `send` / `receive` 不加会话 id 参数, 本会话固定取根会话; `send` 的目标须在线, 不在线直接报错; `receive` 去掉起始游标与 `nextCursor`, 不分页、不设条数上限; 消息不设保留期限、不写 cMemory, 存 cSync 的 Redis, 只在接收端主动清理(启动清空、退出清理)时删。
 2. `cGuide.register` 的频控改两个参数二选一(`timesPerTurn` / `turnsPerTime`), 取消布尔开关 `oncePerTurn`; 增可选 `source`(缺省 `service`, 配置段入表固定 `config`); 缺省投递方式取 `steer`。
 3. `cConstrain` 增 `list`(只读返回名单与提示); `register` 名单按去空白后精确匹配, 多包登记同一工具时都拦、提示按登记顺序拼接; 不加来源字段。
-4. `cPush.schedule` 的延时与间隔至少给一个(都不给即拒绝); `advance` / `pause` / `schedule` 不加会话 id(只对根会话生效); 判定回调可返回 Promise, 按注册序 `await`; 单次回调超时 5 秒跳过、抛错捕获后继续、同一会话正在判定时后到的触发跳过; 会话活跃时定时触发不生效, 活跃标志由本包订阅 `turn/start` 与 `turn/end` 维护。
+4. `cPush.setHeartbeatInterval` 的心跳间隔至少 1 毫秒, 配置 `heartbeatIntervalMs` 缺省 10000 毫秒; `advance` / `pause` / `setHeartbeatInterval` 不加会话 id(只对根会话生效); 回合末与心跳触发只由推进模式同时开关, 无任务树时照常触发; 判定回调可返回 Promise, 按注册序 `await`; 单次回调超时 5 秒跳过、抛错捕获后继续、同一会话正在判定时后到的触发跳过; 会话活跃时心跳触发不生效, 活跃标志由本包订阅 `turn/start` 与 `turn/end` 维护。
 5. `cRun.exec` 的审批缺省 `never`; 超时缺省 1 分钟、上限 10 分钟、先 SIGTERM 后对整组 SIGKILL、回 `code: 124`; 回执增可选 `timedOut`; 语法检查不可用时放过并告警; 溢写落会话目录下 `c-run/tmp/`(不可写时降级到系统临时目录), 依赖增 c-path。
 
 c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.0.2, 命令见 5.0.3; `preference-analysis` 本分支仅骨架。上面的服务方法与参数为当前草案; 类型与字段设计由各包在 `src/index.ts` 与 `PLAN.md` 定稿, 本文不展开。
@@ -508,7 +509,7 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 1. `lived-sessions`: 无参数; 输出在线会话与别名。
 2. `memory`: `search <keyword> [--level G|P|S] [--category <name>] [--limit <n>]`; `show <G|P|S> [--category <name>]`; `delete <G|P|S> <category> [--key <key>]`。
 3. `guide`: `list`; 只读列出规则。
-4. `push`: `on` / `off`; 对应 `cPush.advance` / `cPush.pause`(off 暂停并撤销定时但保留已设间隔, on 按原间隔恢复排期)。`heartbeat`: `on <秒>` / `off`; `on` 以秒为单位且必填, 只设间隔并排期(不改推进模式), `off` 清除间隔并撤销定时(不改模式)(2026-12-15 用户裁定)。
+4. `push`: `on` / `off`; 对应 `cPush.advance` / `cPush.pause`(off 暂停并撤销心跳定时但保留已设间隔, on 按当前间隔恢复; 回合末与心跳同时开关)。`heartbeat`: `<秒>` 直接设置心跳间隔(必填正数秒, 只设间隔、不改推进模式; 无 `on` / `off`, 不提供 `off`; 自动态立即重排, 暂停态只记录)(2026-12-24 用户裁定, 取代 2026-12-15 的 `on|off` 口径)。
 5. `flow`: `rollback <nodeId>`; 须由用户下指令触发。`set <nodeId> <state>` 人工把某个节点置为 `pending` / `done` / `failed` / `blocked`（越过自动判据, 有未完成子节点也能置 `done` 并由回执注明; 追加一条 `source=manual` 的 `advance` 日志、不写阶段记录、置 `pending` 清重试、置 `failed` / `blocked` 同时暂停推进、刷新清单、不动 `currentNodeId`; 用户 2026-12-14 裁定）。
 6. `switch`: `<mode>`(`plan` / `pipeline8`); 切换流程, 只记「下次分解的缺省模式」。
 7. `task`: 无参数; 只读任务树与推进状态。
@@ -779,22 +780,22 @@ c-file / c-group / preference-analysis / TUI 无服务面; 其模型工具见 5.
 ### 5.13 c-push(自主推进)
 
 - 接口:
-  - 服务: `cPush.register` 登记 / `cPush.registerTurnEndGate` 回合末门闸 / `cPush.advance` 推进 / `cPush.pause` 暂停 / `cPush.schedule` 定时
+  - 服务: `cPush.register` 登记 / `cPush.registerTurnEndGate` 回合末门闸 / `cPush.advance` 推进 / `cPush.pause` 暂停 / `cPush.setHeartbeatInterval` 设置心跳间隔 / `cPush.status` 只读快照
   - 模型: 无
   - 库: 无
   - 宿主包装: 无
-  - slash 命令: `push` 开关 / `heartbeat` 心跳开关
+  - slash 命令: `push` 开关 / `heartbeat <秒>` 设置心跳间隔
 - 落地要点:
-  1. 本包是推进心跳: 只负责不让会话停下来, 不管任务状态。默认只有回合末一个时机, 注入一条推进消息; 定时(心跳)须经 `schedule` 显式设定(或人工经 `/heartbeat on <秒>` 设定), 默认不轮询。会话处于活跃(回合进行中)时定时触发不生效, 只由回合结束触发, 活跃标志由本包订阅 `turn/start` 与 `turn/end` 维护(批次 4 定稿, 用户 2026-12-06)。
+  1. 本包是推进心跳: 只负责不让会话停下来, 不管任务状态。回合末与心跳两个触发时机都由推进模式同时开关: `automatic` 时都开, `paused` 时都关; 心跳间隔由配置 `heartbeatIntervalMs`(缺省 10000 毫秒)或 `/heartbeat <秒>` 覆盖; 无任务树时两者也照常触发。会话处于活跃(回合进行中)时心跳触发不生效, 只由回合结束触发, 活跃标志由本包订阅 `turn/start` 与 `turn/end` 维护(2026-12-24 用户裁定, 取代批次 4 的「默认不轮询」与 2026-12-15 的 `/heartbeat on|off` 口径)。
   2. 注入正文: 有登记方给出正文即用其正文; 无人给出正文时用固定推进消息「继续当前任务：查询并完成正在进行的任务」; 登记方回 `inject: true` 但正文为空时跳过并告警一次, 不替上层编文案, 也不混用固定消息。任务内容不在本包: 归 c-flow 组织, 经 c-guide 投递与 c-memory 保持位交给模型。
-  3. 只管理根会话: 推进状态只有一份, 子代理会话不参与, `push on` / `off` 与 `heartbeat on` / `off` 命令即作用于根会话。
-  4. 状态只有两个: 自动推进与暂停; `advance` 开启, `pause` 关闭(由上层如 c-flow 在叶节点全通过或重试达上限时调); `/heartbeat on|off` 只设置或清除心跳间隔, 不改变该状态。
-  5. 定时经 cSync 取得时间, 到点由本包定时回调触发; `schedule` 的延时与间隔至少给一个, 不设缺省值; 不对外开唤醒接口。slash 命令 `/heartbeat on <秒>` 以秒为单位且必填, 只设间隔不改模式; `/heartbeat off` 清除间隔并撤销定时; `/push off` 保留间隔、`/push on` 恢复排期(2026-12-15 用户裁定)。
+  3. 只管理根会话: 推进状态只有一份, 子代理会话不参与, `push on` / `off` 与 `heartbeat <秒>` 命令即作用于根会话。
+  4. 状态只有两个: 自动推进与暂停; `advance` 开启, `pause` 关闭(由上层如 c-flow 在叶节点全通过或重试达上限时调), 两者同时开关回合末与心跳; `/heartbeat <秒>` 只设置心跳间隔, 不改变该状态, 也不提供单独启停或 `off`。
+  5. 心跳经 cSync 的 `interval` 取得时间, 到点由本包定时回调触发; 缺面退回进程内 `unref` 定时器; 不对外开唤醒接口。slash 命令 `/heartbeat <秒>` 以秒为单位且必填, 只设间隔不改模式; `/push off` 保留间隔、`/push on` 按当前间隔恢复心跳(2026-12-24 用户裁定)。
   6. 判定回调可返回 Promise, 按注册序逐个 `await` 保序; 单次回调超时 5 秒跳过并告警一次, 抛错捕获后继续问下一个(都无正文则用固定推进消息); 同一会话正在判定时后到的触发直接跳过。c-flow 不登记判定回调, 它经 c-cascade 订阅 `turn/end` 自行推进, 并向 `cPush.registerTurnEndGate` 登记 `() => engine.whenSettled()`(2026-12-18 增补); 回合末门闸在模式闸与重入闸后、判定链前按注册序 `await`, 单个抛错告警一次后继续, 定时触发不等待门闸。
   7. 回合末续推时机与结束原因(2026-12-15 裁定, 2026-12-18 增补): 回合末周期先等上层门闸再复查模式(等待期间 `pause` 则本次跳过), 门闸全过且仍为自动推进时才跑判定链; 判定出正文后先等宿主 agent 空闲(`Agent.whenIdle`; 缺面或等待失败退回一拍宏任务), 等空闲后再次复查模式(暂停即跳过)再 `followup`, 避免 `turn/end` 后同步判 inbox / `kick` 转 idle 的收尾竞态; 定时触发不等待门闸与空闲. `completed` / `max-tokens` 与网络连接类 `error`(`TRANSPORT` / `TIMEOUT` / `STREAM_CLOSED` / `SERVER` / `RATE_LIMIT` / `EMPTY_RESPONSE` / `MALFORMED_RESPONSE`、`HTTP_408` / `429` / `5xx`)续推; `aborted` / `blocked` / 其余 `error` / `interrupted` / `forked` 跳过并告警一次; c-flow 停住口径不变(整树完成 / blocked / failed 当回合 `pause`, 零收尾回合)。
 - 依赖: c-sync、c-cascade; c-command(命令面)。
 - 参考: 现状 `task-engine` 的推进注入、`flow-track` 的阶段记录、`background-daemon` 的定时投递。
-- 完成判据: 开启后回合结束即注入(无登记方时注入固定推进消息); 会话活跃时定时不额外注入; 定时到点注入; pause 后不再注入; 有登记方时注入内容取其返回值; 子代理会话不被推进; `/heartbeat on <秒>` 设置间隔并排期, `/heartbeat off` 清除间隔并撤定时(只设间隔不改模式); 回合末先等门闸(如 c-flow 本轮推进结算)再复查模式, 等待期间暂停则跳过; 回合末先等 `whenIdle` 再复查模式并注入, `completed` / `max-tokens` / 网络类 `error` 续推, `aborted` / `blocked` / 其余 `error` 跳过; 门闸未放行前不判定不注入、单个抛错告警后继续、定时触发不等待门闸。
+- 完成判据: 开启后回合结束即注入(无登记方时注入固定推进消息); 会话活跃时心跳不额外注入; 心跳按当前间隔到点注入; pause 后两者都不再注入; 有登记方时注入内容取其返回值; 子代理会话不被推进; `/heartbeat <秒>` 只设间隔(自动态立即重排、暂停态记录、不改模式、无 `on` / `off`), 配置 `heartbeatIntervalMs` 缺省 10000 生效; 回合末先等门闸(如 c-flow 本轮推进结算)再复查模式, 等待期间暂停则跳过; 回合末先等 `whenIdle` 再复查模式并注入, `completed` / `max-tokens` / 网络类 `error` 续推, `aborted` / `blocked` / 其余 `error` 跳过; 门闸未放行前不判定不注入、单个抛错告警后继续、心跳触发不等待门闸。
 
 ### 5.14 c-file(文件交互)
 

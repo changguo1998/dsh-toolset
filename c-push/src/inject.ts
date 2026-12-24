@@ -160,8 +160,8 @@ export function resolveAgent(
 /**
  * 从 `agents.list()` 里认一个根会话（会话头既不是子代理也不是 side 的那个）。
  *
- * 用途: cCascade 缺面时回合事件进不来, 根会话 id 无从获得; 定时触发先用这条路径补认一次,
- * 让「只有定时」的降级路径也能注入（`c-push/PLAN.md` 第 5 节第 1 条）。
+ * 用途: cCascade 缺面时回合事件进不来, 根会话 id 无从获得; 心跳触发先用这条路径补认一次,
+ * 让「只有心跳」的降级路径也能注入（`c-push/PLAN.md` 第 5 节第 1 条）。
  */
 export function findRootSession(
   deps: InjectDeps,

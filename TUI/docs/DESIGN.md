@@ -42,7 +42,7 @@ state ──► layout（纯排版）──► FrameRow[] ──► renderer（�
 - `AppState` 是**显示状态**（缓冲行、光标、滚动、焦点、面板、状态行取值），用完即弃、不落盘；宿主日志与持久化是另一层，两者不混。会话级本地事实（主题、状态列 / 下半区显隐、符号统一）与模型 / 模式 / 策略快照另落 `<会话目录>/tui-state.json`（`adapter/session-ui-state.ts`，400ms 合并写）。
 - 绘制节律：`paint()` 标脏 + 同一 tick 合帧（microtask 冲刷），另有跨帧帧率上限（真机缺省 100ms ≈ 10Hz，`0` 为不限）；事件 burst 不逐事件重绘。
 - 滚动位置用「段键 + 段内行」表达，段键失效回落「距底偏移」，故底部新增、窗口 resize、向上扩窗都不移动锚定内容。
-- 状态列随状态行 1 秒节拍首拍即探（`runtime/status-column.ts`）：值变化才落状态；隐藏时只刷标题栏靶子 / flow-track；状态行节拍器同样首拍立即执行。
+- 状态列随状态行 1 秒节拍首拍即探（`runtime/status-column.ts`）：值变化才落状态；隐藏时只刷标题栏靶子（`cFlow.status` + `cPush.status().mode`，目标 + 心跳）/ flow-track；状态行节拍器同样首拍立即执行。时钟符号与 c-push 解绑，本版本恒灰（定时另立条目）。
 - 声音提醒（`runtime/lifecycle.ts` 的 `createBell`）：`notify.enabled` 缺省开启；任务结束一声；审批 / 问答弹出即一声，超过 `notify.idleThresholdMs`（缺省 8s）后每秒催，任意按键即停。
 - 配置热更新：`internal/update` 钩子（rc.4 两参 waterfall `(resolvedConfig, next)`；不调 `next` 即否决重启）由 `config-hot-update.ts` 分类，`theme` 就地切换，其余键只提示重启、不重建 fiber。
 

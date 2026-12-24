@@ -1,28 +1,29 @@
 /**
  * c-push 两态状态机与唯一一份推进状态。
  *
- * 职责: 暂停 / 自动推进两态的幂等迁移, 活跃标志与重入标记的读写, 根会话锁定, 定时参数与句柄集合。
- * 边界: 纯状态与纯函数, 不碰事件、命令与定时器实现; 推进状态只有一份（根会话那份, 见 `c-push/PLAN.md` 第 7 节 7.2）。
+ * 职责: 暂停 / 自动推进两态的幂等迁移, 活跃标志与重入标记的读写, 根会话锁定, 心跳间隔与句柄集合。
+ * 边界: 纯状态与纯函数, 不碰事件、命令与心跳定时实现; 推进状态只有一份（根会话那份, 见 `c-push/PLAN.md` 第 7 节 7.2）。
  */
 
-import type { PushMode, PushScheduleInput } from "./types.ts";
+import { DEFAULT_HEARTBEAT_INTERVAL_MS } from "./timer.ts";
+import type { PushMode } from "./types.ts";
 
 /** 根会话锁定结果：首次锁定 / 同一会话 / 另有根会话。 */
 export type ClaimOutcome = "locked" | "same" | "other";
 
 /** 唯一一份推进状态。 */
 export interface PushState {
-  /** 两态：`paused`（初值）与 `automatic`。 */
+  /** 两态：`paused`（初值）与 `automatic`；心跳与回合末触发都由它同时开关。 */
   mode: PushMode;
   /** 回合进行中（会话活跃）为真；由 `turn/start` 置位、`turn/end` 清位。 */
   active: boolean;
   /** 正在判定；后到的触发直接跳过（`c-push/PLAN.md` 第 7 节 7.5）。 */
   judging: boolean;
-  /** 已登记的定时参数（最近一次 `schedule` 入参）。 */
-  schedule: PushScheduleInput | undefined;
-  /** 已排期句柄；`pause` 与卸载时逐个撤销。 */
+  /** 当前心跳间隔（毫秒）：配置缺省或 `/heartbeat` 覆盖。 */
+  heartbeatIntervalMs: number;
+  /** 心跳定时句柄；`pause` 与卸载时撤销。 */
   timers: Set<() => void>;
-  /** 定时是否已按当前参数排期。 */
+  /** 心跳是否已按当前间隔排期。 */
   armed: boolean;
   /** 根会话 id，首个非子代理会话锁定。 */
   rootSessionId: string | undefined;
@@ -32,13 +33,15 @@ export interface PushState {
   lastCycleAt: number | undefined;
 }
 
-/** 初值：暂停态、非活跃、未排期、未锁定根会话。 */
-export function createState(): PushState {
+/** 初值：暂停态、非活跃、未排期、未锁定根会话；心跳间隔取配置缺省。 */
+export function createState(
+  heartbeatIntervalMs: number = DEFAULT_HEARTBEAT_INTERVAL_MS,
+): PushState {
   return {
     mode: "paused",
     active: false,
     judging: false,
-    schedule: undefined,
+    heartbeatIntervalMs,
     timers: new Set(),
     armed: false,
     rootSessionId: undefined,
@@ -80,7 +83,7 @@ export function resetState(state: PushState): void {
   state.mode = "paused";
   state.active = false;
   state.judging = false;
-  state.schedule = undefined;
+  state.heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS;
   state.timers.clear();
   state.armed = false;
   state.rootSessionId = undefined;

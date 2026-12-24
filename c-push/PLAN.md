@@ -12,6 +12,8 @@
 
 一句话目标：把「自主推进」做成一个可开可停的循环 —— 回合结束与定时到期两个时机走同一个上层判定回调，需要注入就让宿主 agent 用 `followup` 继续跑，直到上层调 `pause`。
 
+> 2026-12-24 口径变更：`schedule` 已取消，`trigger` 为 `turn-end` / `heartbeat`，心跳间隔由 `setHeartbeatInterval` 与配置 `heartbeatIntervalMs` 设定，心跳与回合末触发由推进模式同开同关；本节与第 2、3 节及 7.1、7.6、7.7 为历史方案记录，现状以第 7.11 节、第 8 节第 16 条与 `c-push/README.md` 为准。
+
 1. `cPush.register`：入参为判定回调，返回注销函数。判定回调签名 `(trigger, sessionId) => { inject, text? } | Promise<...>`，其中 `trigger` 取 `turn-end`（回合结束）或 `timer`（定时到期），`sessionId` 固定是根会话 id（5.0.1「c-push」段、5.13 落地要点 1 与 6）。
 2. `cPush.registerTurnEndGate`：入参为门闸回调 `() => void | Promise<void>`，返回注销函数；回合末注入前按注册序等待全部门闸（门闸在模式闸与重入闸之后、判定链之前），用于等 c-flow 本轮验收 / 推进结算，结束后复查模式再决定是否注入（2026-12-18 用户裁定，见第 7 节 7.10）。
 3. `cPush.advance`：开启自动推进，无参数、无返回（5.0.1、5.13 落地要点 3、4）。
@@ -167,14 +169,14 @@
 - 理由与得失：抑制窗要靠时间去猜「是不是同一次意图」，把两件事挤成一件，还要多一个配置键与一套窗口口径；按回合号去重要给 5.5 表的 `turn/start` 消费方加订阅语义（跨包契约），本批不改。真正会重复的只有「判定尚未返回时又来一次触发」，这一个场景由重入标记直接挡掉，语义最窄也最准。
 - 实现位置：`c-push/src/state.ts` 的 `inFlight` 标记与 `c-push/src/cycle.ts` 的三道闸；`pause` 后残留句柄由模式判定兜底。
 
-### 7.6 默认推进消息与可选定时（2026-12-06 用户口径，批次 3 收尾后改定）
+### 7.6 默认推进消息与可选定时（2026-12-06 用户口径，批次 3 收尾后改定；2026-12-24 定时口径被 7.11 取代）
 
 - 结论：c-push 只负责不让会话停下来，不管任务状态。默认只有回合末一个时机，注入一条推进消息；定时（心跳）由上层经 `schedule` 显式设定，默认不轮询。没有任何登记方给出正文时用默认推进消息 `继续当前任务：查询并完成正在进行的任务`（`c-push/src/cycle.ts` 的 `PUSH_TEXT`）。
 - 理由与得失：任务内容归 c-flow 组织并经营 c-guide / c-memory 投递，c-push 不该判断「还有没有活」；把判定回调降级为「可选的自定义正文」，无人登记也能自转。原口径「无人要求注入即不注入」会让 `automatic` 在无登记方时静默空转；反过来若默认就起定时器，则会在无人需要时白跑轮询。
 - 边界：登记方存在但返回空正文时仍跳过本轮并告警一次（不混用默认推进消息），保留批次 3 定稿的空正文语义；`register` 接口与判定链不变，向后兼容。
 - 实现位置：`c-push/src/cycle.ts` 的 `runCycle`（`none` 走 `PUSH_TEXT`）、`c-push/tests/push-message.test.ts` 五条用例（含「未设定 schedule 时拨时间不触发」）、`c-push/tests/integration.test.ts` 的抛错口径。
 
-### 7.7 人工心跳命令 `/heartbeat on|off`（用户 2026-12-15 裁定）
+### 7.7 人工心跳命令 `/heartbeat on|off`（用户 2026-12-15 裁定；2026-12-24 被 7.11 取代）
 
 - 结论：新增独立 slash 命令 `/heartbeat`，带 `on` / `off` 两个子命令，作用于根会话；`on <秒>` 的间隔以秒为单位且必填（正数，换算后至少 1 毫秒），只调 `cPush.schedule({ intervalMs })`、不改当前推进模式；`off` 清除间隔并撤销定时、不改推进模式；`/push off` 暂停并保留已设间隔，`/push on` 按原间隔恢复排期。
 - 理由与得失：定时心跳原先只能由上层代码显式调用 `schedule`，缺少人工入口；把心跳开关做成独立命令而不是 `/push` 的子命令，可让「推进模式」与「定时节奏」各自开关、语义清楚；`on` 只设间隔不自动切模式，避免用户只想调间隔时意外改变自动推进状态；秒为单位便于直接输入，必填避免把节奏藏进隐含缺省值（延续 7.1 不设缺省间隔的口径）。
@@ -195,6 +197,13 @@
 - 边界：定时触发不等待门闸；门闸抛错告警一次后继续；c-push 判定链与 5 秒超时不变；不新增宿主包装。
 - 实现位置：`c-push/src/gate.ts`、`c-push/src/cycle.ts`、`c-push/src/inject.ts`、`c-push/src/turn.ts`、`c-push/src/index.ts`、`c-push/src/types.ts`；`c-push/tests/gate.test.ts` 与 `turn.test.ts` 更新。
 
+### 7.11 心跳与推进同开关、取消 schedule、`/heartbeat <秒>`（用户 2026-12-24 裁定）
+
+- 结论：c-push 只负责推进，不再承担定时。取消 `schedule` 服务与 `delayMs` / `intervalMs` 排期入参；服务面改为 `setHeartbeatInterval(intervalMs)`（返回 `PushStatus`），`status()` 改为 `{ mode, heartbeatIntervalMs }`。配置新增 `heartbeatIntervalMs`（缺省 10000 毫秒 = 10 秒，非法值告警一次回退缺省）。心跳触发与回合末触发同开同关：只由 `mode === "automatic"` 控制，`advance` / `pause` 与 c-flow 的 `continue` / `pause` 同时开关两者；无任务树时两者照常触发并注入默认推进消息。触发枚举 `PushTrigger` 的 `"timer"` 改为 `"heartbeat"`。`/heartbeat <秒>` 直接设置间隔，无 `on` / `off` 子命令、不提供 `off`；自动态立即按新间隔重排，暂停态只记录、恢复后生效；重启回配置缺省。时钟符号与 c-push 解绑（TUI 保留符号且恒灰，定时能力另立 `docs/BACKLOG.md` 条目）。
+- 理由与得失：用户明确区分「心跳（每隔一段时间检查）」与「定时（定时提醒）」，并要求心跳与回合末触发同开同关、靶子绑定目标+心跳；保留 `schedule` 或独立心跳开关会继续产生「靶子灰但心跳在跑 / 靶子绿但心跳关」的不一致。取消 `schedule` 后 c-push 状态更简单（只剩模式 + 心跳间隔），代价是上层如需延时提醒要另走定时条目。
+- 边界：不改 c-flow / c-guide / c-sync 行为；不加任务树门控（无树时照常触发，与回合末一致）；不改回合末门闸、`whenIdle`、结束原因与判定链；`/push off` 保留已设心跳间隔，`/push on` 按当前间隔恢复；心跳间隔不持久化，重启回配置缺省。
+- 实现位置：`c-push/src/types.ts`、`state.ts`、`timer.ts`、`index.ts`、`command.ts`、`cycle.ts` 与 `c-push/tests/`；TUI 侧见 `TUI/README.md` 与 `TUI/docs/SPEC.md`。
+
 ## 8. 实现偏差记录（实现期回写）
 
 1. 内部结构由初稿 8 个文件扩到 13 个：新增 `c-push/src/cycle.ts`（把「查闸 + 跑判定链 + 交注入」收成一处，回合末与定时共用）、`c-push/src/session.ts`（会话 id 与子代理判定）、`c-push/src/ctx.ts`（`readService` / 告警出口 / 卸载登记）、`c-push/src/log.ts`（按原因去重的告警）；第 2 节表格已同步。
@@ -213,3 +222,4 @@
 
 14. 2026-12-18 rc.4 复核（`INVALID_TOOL_ARGUMENTS`）：rc.4 起工具参数错误改报 `INVALID_TOOL_ARGUMENTS` 并默认重试，`MALFORMED_RESPONSE` 仅指协议违规；本包 `TRANSIENT_ERROR_CODES` 保持不把 `INVALID_TOOL_ARGUMENTS` 当作网络瞬时错误加入续推（工具参数错误由宿主重试，不应触发回合末续推），无需改代码与用例；第 7.8 节与第 8 节第 12 条原列 `MALFORMED_RESPONSE` 口径按此理解。
 15. 2026-12-20 side 会话排除：`c-push/src/session.ts` 增 `isSideSession`（仅 `origin === "side"`，`rewind` 不算），`resolveRootSession` 对 side 返回 `{ kind: "skip", reason: "side" }`（不锁定根会话、不告警）；`c-push/src/inject.ts` 的 `findRootSession` 跳过子代理与 side，选下一个非 side 候选。用例 `turn.test.ts`（side 回合末不触发、不锁根会话、不置活跃，rewind 仍推进）与 `inject.test.ts`（`findRootSession` 跳过 side / 子代理、定时补认只向非 side 注入）共新增 5 例，全包 92 → 97 例；文档与 `c-push/README.md`、`c-push/PLAN.md` 同步，追踪文档 `docs/archived/2026-12-20-cflow-logger-side-fixes.md`。
+16. 2026-12-24 心跳与推进同开关、取消 `schedule`（见 7.11）：`types.ts` 删 `PushScheduleInput` / `schedule`、增 `setHeartbeatInterval` 与新的 `PushStatus`，`PushTrigger` 的 `"timer"` 改 `"heartbeat"`；`state.ts` 以 `heartbeatIntervalMs` 取代 `schedule`；`timer.ts` 只保留心跳间隔校验 `normalizeHeartbeatInterval`、`armHeartbeat` / `disarmHeartbeat` 与只取 `interval` / `now` 的 `resolveTimers`（缺面回落进程内 `unref` 定时器）；`index.ts` 增配置 `heartbeatIntervalMs`（缺省 10000，非法告警回缺省）、`advance` / `setHeartbeatInterval` 按当前间隔排期、`pause` 撤句柄；`command.ts` 的 `heartbeat` 改为无子命令根命令 `heartbeat <秒>`，`PushCommandDeps` 改 `setHeartbeatInterval` 并删 `clearHeartbeat`；`cycle.ts` 仅同步触发枚举与注释；用例由 97 例改为 95 例（删延时/`heartbeat off` 类用例，补默认 10 秒、同开同关、配置回退等用例）；`c-push/README.md`、`PLAN.md`、`TASKS.md` 与 `IMPLEMENTATION.md`、`PACKAGES.md`、TUI 文档同步。追踪文档 `docs/archived/2026-12-24-c-push-heartbeat.md`。

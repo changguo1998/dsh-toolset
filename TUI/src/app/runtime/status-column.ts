@@ -206,9 +206,10 @@ export interface StatusColumnProbeOptions {
   applyAgents: (sessionId: string, agents: AgentRowInfo[]) => void;
   /** 标题栏 flow-track 符号：同一份 `cFlow.status` 快照里的模式名 → 是否在 pipeline8 流程中 */
   applyFlowTrack?: ((enabled: boolean) => void) | undefined;
-  /** `cPush` 服务惰读（标题栏靶子符号的推进态） */
+  /** `cPush` 服务惰读（标题栏靶子符号：读 `status().mode`，按目标+心跳口径落态） */
   readPush?: (() => unknown) | undefined;
-  /** 标题栏靶子符号：有任务树时按推进模式落态（`none` = 无任务树或读不到推进状态） */
+  /** 标题栏靶子符号（目标+心跳口径）：有任务树时按推进模式落态
+   *  （`automatic` 心跳开 / `paused` 心跳停；`none` = 无任务树或读不到推进状态） */
   applyTaskTarget?:
     ((state: "none" | "automatic" | "paused") => void) | undefined;
 }
@@ -249,7 +250,7 @@ export function createStatusColumnProbe(
     options.applyJobs(jobs);
   };
 
-  /** c-push 的推进模式（`automatic` / `paused`）；缺面或形状不符回 `undefined`。 */
+  /** c-push 的推进模式（`automatic` 心跳开 / `paused` 心跳停）；缺面或形状不符回 `undefined`。 */
   const pushModeOf = (): "automatic" | "paused" | undefined => {
     const service = options.readPush?.();
     if (service === null || typeof service !== "object") return undefined;
@@ -267,7 +268,7 @@ export function createStatusColumnProbe(
     }
   };
 
-  /** Task / Todo 两块（同一份 `cFlow.status` 快照）+ 标题栏靶子态。
+  /** Task / Todo 两块（同一份 `cFlow.status` 快照）+ 标题栏靶子态（目标+心跳）。
    *  `titleOnly`：状态列隐藏时只刷标题栏靶子 / flow-track 符号，不碰状态列快照。 */
   const readExtrasOnce = async (
     sessionId: string,
@@ -291,7 +292,7 @@ export function createStatusColumnProbe(
       return; // 读失败：保持既有 Task / Todo 快照，下个节拍再试
     }
     if (disposed) return;
-    // 靶子符号: 有树 + 自动推进 → 绿, 有树 + 暂停 → 黄, 读不到推进状态 → 灰
+    // 靶子符号（目标+心跳）: 有树 + automatic（心跳开）→ 绿, 有树 + paused（心跳停）→ 黄, 读不到推进状态 → 灰
     const mode = pushModeOf();
     options.applyTaskTarget?.(mode === undefined ? "none" : mode);
     if (disposed) return;

@@ -83,10 +83,11 @@ export function reduceView(
       // flow-track 注入开关（进程本地态，不落 tui-state.json）：标题栏符号开绿 / 关灰
       return { ...state, flowTrackEnabled: action.enabled };
     case "task-target":
-      // 任务目标态（进程本地态）：标题栏靶子符号 绿=自动推进 / 黄=暂停 / 灰=无目标
+      // 任务目标态（进程本地态，目标+心跳口径）：标题栏靶子符号
+      // 绿=有目标且心跳开 / 黄=有目标但心跳停 / 灰=无目标或读不到推进状态
       return { ...state, taskTarget: action.state };
     case "daemon":
-      // c-push 定时状态（同上，进程本地态）：标题栏符号始终显示，已设置定时绿 / 否则灰
+      // 时钟符号态（进程本地态）：本任务已与 c-push 解绑，时钟恒灰；action 保留待定时条目接入
       return { ...state, daemonEnabled: action.enabled };
 
     case "status-extras":

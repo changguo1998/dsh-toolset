@@ -382,7 +382,8 @@ export interface AppDependencies {
   cacheHitMonitor?: (() => unknown) | undefined;
   /** 宿主 `agentTeams` 惰读（标题栏 team 符号：生效绿 / 未生效灰；缺面保持灰） */
   agentTeams?: (() => unknown) | undefined;
-  /** `cPush` 惰读（标题栏定时符号：已设置定时绿 / 否则灰；缺面保持灰） */
+  /** `cPush` 惰读（仅供状态列探针读推进模式 `status().mode` 驱动标题栏靶子符号；
+   *  时钟符号已与 c-push 解绑，不再读取 c-push 状态；缺面时靶子按无目标灰） */
   cPush?: (() => unknown) | undefined;
   /** `$` 模式本地执行器替身（测试注入；缺省真实 spawn） */
   shellRunner?: ShellRunner | undefined;
@@ -496,7 +497,8 @@ export class App {
   readonly #cacheHitMonitor: (() => unknown) | undefined;
   /** 宿主 Agent Teams 服务（标题栏 team 符号；缺面保持灰） */
   readonly #agentTeams: (() => unknown) | undefined;
-  /** `cPush` 服务（标题栏定时符号；缺面保持灰） */
+  /** `cPush` 服务（仅供状态列探针经 `readPush` 读推进模式驱动标题栏靶子符号；
+   *  时钟符号已与 c-push 解绑，不由本服务驱动） */
   readonly #cPush: (() => unknown) | undefined;
   readonly #questionBridge: QuestionBridge;
   readonly #warnOnce: (key: string, message: string) => void;
@@ -731,7 +733,8 @@ export class App {
         if (this.#state.flowTrackEnabled === enabled) return;
         this.dispatch({ type: "flow-track", enabled });
       },
-      // 标题栏靶子符号：有任务树时按 c-push 推进模式落态（自动推进绿 / 暂停黄 / 无目标灰）
+      // 标题栏靶子符号（目标+心跳）：有任务树时按 c-push 推进模式落态
+      // （automatic 心跳开绿 / paused 心跳停黄 / 无目标或读不到推进状态灰）
       readPush: () => this.#cPush?.(),
       applyTaskTarget: (state) => {
         if (this.#state.taskTarget === state) return;
@@ -760,8 +763,6 @@ export class App {
         this.#refreshCacheJudge();
         // Agent Teams 生效开关（标题栏 team 符号；缺面保持灰）
         this.#refreshTeamEnabled();
-        // c-push 定时状态（标题栏定时符号：已设置定时绿；缺面保持灰）
-        this.#refreshPushScheduled();
         // 标题栏 plan 段位：与时间槽位同节拍惰读（异步回执到达才重绘）
         this.#planProbe.tick();
         // 状态列九块：同一 1 秒节拍刷新（单飞、值变化才落状态）
@@ -1496,29 +1497,6 @@ export class App {
     if (enabled === undefined) return;
     if (this.#state.teamEnabled === enabled) return;
     this.dispatch({ type: "team-enabled", enabled });
-  }
-
-  /**
-   * c-push 定时状态刷新（随状态行节拍）：`cPush.status().scheduled` 为真 → 标题栏定时符号
-   * 亮绿；未设置定时 / 服务未挂载 → 灰。只读展示，不提供切换。
-   */
-  #refreshPushScheduled(): void {
-    const service = this.#cPush?.() as { status?: () => unknown } | undefined;
-    if (typeof service?.status !== "function") return;
-    let scheduled: boolean | undefined;
-    try {
-      const raw = service.status();
-      const flag =
-        raw !== null && typeof raw === "object"
-          ? (raw as { scheduled?: unknown }).scheduled
-          : undefined;
-      scheduled = typeof flag === "boolean" ? flag : undefined;
-    } catch {
-      return;
-    }
-    if (scheduled === undefined) return;
-    if (this.#state.daemonEnabled === scheduled) return;
-    this.dispatch({ type: "daemon", enabled: scheduled });
   }
 
   /** 缓存命中判定刷新（随状态行节拍）：值变化才落状态，缺面 / 形状不符不动状态 */

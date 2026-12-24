@@ -1,7 +1,7 @@
 /**
- * `push` / `heartbeat` 命令用例（TASKS 任务 8 扩充）：
- * push on/off 等价 advance/pause；heartbeat on/off 设间隔并排期/清除并撤定时；
- * 只设间隔不改模式、/push off 保留间隔与 /push on 恢复；非法秒数与登记降级。
+ * `push` / `heartbeat` 命令用例：
+ * push on/off 等价 advance/pause；heartbeat <秒> 只设心跳间隔（无 on/off、无 off），
+ * 自动态立即按新间隔排期、暂停态只记录，/push on 后生效；非法秒数与登记降级。
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -56,6 +56,21 @@ function invoke(
   });
 }
 
+/** 执行无子命令的根命令（heartbeat <秒>）。 */
+function invokeRoot(
+  spec: PushCommandSpec,
+  params: PushCommandInput["params"] = {},
+): PushCommandResult {
+  const execute = spec.execute;
+  assert.ok(execute !== undefined, `命令 ${spec.name} 没有执行回调`);
+  return execute({
+    path: [spec.name],
+    params,
+    rawInput: "",
+    attachments: [],
+  });
+}
+
 /** 取手控时钟；缺省面时断言失败。 */
 function clockOf(app: App) {
   const clock = app.clock;
@@ -63,7 +78,7 @@ function clockOf(app: App) {
   return clock;
 }
 
-test("登记的命令声明：push 与 heartbeat 各含 on / off，heartbeat on 的 seconds 必填", () => {
+test("登记的命令声明：push 含 on / off；heartbeat 无子命令，seconds 为 number 位置参数", () => {
   const app = makeApp();
   assert.equal(app.command?.specs.length, 2);
   const push = findSpec(app, PUSH_COMMAND);
@@ -72,16 +87,15 @@ test("登记的命令声明：push 与 heartbeat 各含 on / off，heartbeat on 
     ["on", "off"],
   );
   const heartbeat = findSpec(app, HEARTBEAT_COMMAND);
-  assert.deepEqual(
-    heartbeat.subcommands?.map((sub) => sub.name),
-    ["on", "off"],
-  );
-  const on = findSub(heartbeat, "on");
-  const param = on.params?.[0];
+  assert.equal(heartbeat.subcommands, undefined);
+  assert.equal(typeof heartbeat.execute, "function");
+  const param = heartbeat.params?.[0];
   assert.ok(param !== undefined);
   assert.equal(param.name, HEARTBEAT_PARAM);
   assert.equal(param.type, "number");
-  assert.equal(param.required, true);
+  // 不设 c-command 的 required：缺参时由执行回调回带示例的错误（路由层缺参文案没有示例）
+  assert.notEqual(param.required, true);
+  assert.equal(heartbeat.params?.length, 1);
 });
 
 test("push on 等价 advance：之后回合结束即注入；回执写明根会话", async () => {
@@ -100,42 +114,45 @@ test("push on 等价 advance：之后回合结束即注入；回执写明根会�
   assert.deepEqual(app.agent.texts, ["命令开启后的推进"]);
 });
 
-test("push off 等价 pause：之后回合结束不再注入", async () => {
+test("push off 等价 pause：之后回合结束与心跳都不再注入", async () => {
   const app = makeApp();
   const push = findSpec(app, PUSH_COMMAND);
+  const clock = clockOf(app);
   let calls = 0;
   app.service.register(() => {
     calls += 1;
     return { inject: true, text: "推进" };
   });
   invoke(push, "on");
+  assert.equal(clock.pending, 1);
   app.turnEnd();
   await settle();
   assert.equal(calls, 1);
   const receipt = invoke(push, "off");
   assert.equal(receipt.kind === "success" ? receipt.text : "", PUSH_OFF_TEXT);
+  assert.equal(clock.pending, 0);
   app.turnEnd();
+  clock.advance(60_000);
   await settle();
   assert.equal(calls, 1);
 });
 
-test("heartbeat on 30 在自动推进态：设置间隔并排期，到点注入，模式不变", async () => {
+test("heartbeat 30 在自动推进态：只设间隔并按它排期，到点注入，模式不变", async () => {
   const app = makeApp();
   const clock = clockOf(app);
   app.service.register(() => ({ inject: true, text: "心跳唤醒" }));
   invoke(findSpec(app, PUSH_COMMAND), "on");
-  const receipt = invoke(findSpec(app, HEARTBEAT_COMMAND), "on", {
+  const receipt = invokeRoot(findSpec(app, HEARTBEAT_COMMAND), {
     [HEARTBEAT_PARAM]: 30,
   });
   assert.equal(receipt.kind, "success");
   const text = receipt.kind === "success" ? (receipt.text ?? "") : "";
   assert.match(text, /30 秒/);
   assert.match(text, /根会话/);
-  assert.match(text, /已按间隔排期/);
+  assert.match(text, /自动推进/);
   assert.deepEqual(app.service.status(), {
-    scheduled: true,
-    armed: true,
     mode: "automatic",
+    heartbeatIntervalMs: 30_000,
   });
   assert.equal(clock.pending, 1);
   clock.advance(29_999);
@@ -145,27 +162,25 @@ test("heartbeat on 30 在自动推进态：设置间隔并排期，到点注入�
   await settle();
   assert.deepEqual(app.agent.texts, ["心跳唤醒"]);
   assert.deepEqual(app.service.status(), {
-    scheduled: true,
-    armed: true,
     mode: "automatic",
+    heartbeatIntervalMs: 30_000,
   });
 });
 
-test("heartbeat on 30 在暂停态：只记录间隔不排期，/push on 后才开始计时", async () => {
+test("heartbeat 30 在暂停态：只记录间隔不排期，/push on 后才开始计时", async () => {
   const app = makeApp();
   const clock = clockOf(app);
   app.service.register(() => ({ inject: true, text: "心跳唤醒" }));
-  const receipt = invoke(findSpec(app, HEARTBEAT_COMMAND), "on", {
+  const receipt = invokeRoot(findSpec(app, HEARTBEAT_COMMAND), {
     [HEARTBEAT_PARAM]: 30,
   });
   assert.equal(receipt.kind, "success");
   const text = receipt.kind === "success" ? (receipt.text ?? "") : "";
-  assert.match(text, /暂停态/);
+  assert.match(text, /暂停/);
   assert.match(text, /\/push on/);
   assert.deepEqual(app.service.status(), {
-    scheduled: true,
-    armed: false,
     mode: "paused",
+    heartbeatIntervalMs: 30_000,
   });
   assert.equal(clock.pending, 0);
   clock.advance(60_000);
@@ -173,9 +188,8 @@ test("heartbeat on 30 在暂停态：只记录间隔不排期，/push on 后才�
   assert.deepEqual(app.agent.texts, []);
   invoke(findSpec(app, PUSH_COMMAND), "on");
   assert.deepEqual(app.service.status(), {
-    scheduled: true,
-    armed: true,
     mode: "automatic",
+    heartbeatIntervalMs: 30_000,
   });
   assert.equal(clock.pending, 1);
   clock.advance(30_000);
@@ -183,12 +197,12 @@ test("heartbeat on 30 在暂停态：只记录间隔不排期，/push on 后才�
   assert.deepEqual(app.agent.texts, ["心跳唤醒"]);
 });
 
-test("heartbeat on 非法秒数：回错误回执且不改已有排期", () => {
+test("heartbeat 非法秒数 / 缺参：回错误回执并给示例，不改间隔与已有排期", () => {
   const app = makeApp();
   const clock = clockOf(app);
   invoke(findSpec(app, PUSH_COMMAND), "on");
   const heartbeat = findSpec(app, HEARTBEAT_COMMAND);
-  const valid = invoke(heartbeat, "on", { [HEARTBEAT_PARAM]: 30 });
+  const valid = invokeRoot(heartbeat, { [HEARTBEAT_PARAM]: 30 });
   assert.equal(valid.kind, "success");
   const invalidParams: PushCommandInput["params"][] = [
     {},
@@ -198,66 +212,36 @@ test("heartbeat on 非法秒数：回错误回执且不改已有排期", () => {
     { [HEARTBEAT_PARAM]: 0.0004 },
   ];
   for (const params of invalidParams) {
-    const receipt = invoke(heartbeat, "on", params);
+    const receipt = invokeRoot(heartbeat, params);
     assert.equal(receipt.kind, "error", `应拒绝：${JSON.stringify(params)}`);
     if (receipt.kind === "error") {
-      assert.match(receipt.text, /heartbeat on/);
-      assert.match(receipt.text, /\/heartbeat on 30/);
+      assert.match(receipt.text, /heartbeat/);
+      assert.match(receipt.text, /\/heartbeat 10/);
     }
   }
   assert.equal(
     HEARTBEAT_INVALID_TEXT,
-    "heartbeat on 需要正数秒数（例如 /heartbeat on 30）",
+    "heartbeat 需要正数秒数（例如 /heartbeat 10）",
   );
   assert.deepEqual(app.service.status(), {
-    scheduled: true,
-    armed: true,
     mode: "automatic",
+    heartbeatIntervalMs: 30_000,
   });
   assert.equal(clock.pending, 1);
 });
 
-test("heartbeat off：清除间隔并撤销定时，推进模式不变", async () => {
-  const app = makeApp();
-  const clock = clockOf(app);
-  app.service.register(() => ({ inject: true, text: "心跳唤醒" }));
-  invoke(findSpec(app, PUSH_COMMAND), "on");
-  invoke(findSpec(app, HEARTBEAT_COMMAND), "on", { [HEARTBEAT_PARAM]: 30 });
-  assert.equal(clock.pending, 1);
-  const receipt = invoke(findSpec(app, HEARTBEAT_COMMAND), "off");
-  assert.equal(receipt.kind, "success");
-  const text = receipt.kind === "success" ? (receipt.text ?? "") : "";
-  assert.match(text, /心跳已关闭/);
-  assert.match(text, /根会话/);
-  assert.match(text, /自动推进/);
-  assert.deepEqual(app.service.status(), {
-    scheduled: false,
-    armed: false,
-    mode: "automatic",
-  });
-  assert.equal(clock.pending, 0);
-  clock.advance(60_000);
-  await settle();
-  assert.deepEqual(app.agent.texts, []);
-  // 只关心跳：模式仍为自动，回合末照常注入
-  app.turnEnd();
-  await settle();
-  assert.deepEqual(app.agent.texts, ["心跳唤醒"]);
-});
-
-test("push off 保留间隔：push on 按原间隔恢复排期", async () => {
+test("push off 保留间隔：push on 按原间隔恢复心跳", async () => {
   const app = makeApp();
   const clock = clockOf(app);
   app.service.register(() => ({ inject: true, text: "心跳唤醒" }));
   const push = findSpec(app, PUSH_COMMAND);
   invoke(push, "on");
-  invoke(findSpec(app, HEARTBEAT_COMMAND), "on", { [HEARTBEAT_PARAM]: 30 });
+  invokeRoot(findSpec(app, HEARTBEAT_COMMAND), { [HEARTBEAT_PARAM]: 30 });
   assert.equal(clock.pending, 1);
   invoke(push, "off");
   assert.deepEqual(app.service.status(), {
-    scheduled: true,
-    armed: false,
     mode: "paused",
+    heartbeatIntervalMs: 30_000,
   });
   assert.equal(clock.pending, 0);
   clock.advance(60_000);
@@ -265,9 +249,8 @@ test("push off 保留间隔：push on 按原间隔恢复排期", async () => {
   assert.deepEqual(app.agent.texts, []);
   invoke(push, "on");
   assert.deepEqual(app.service.status(), {
-    scheduled: true,
-    armed: true,
     mode: "automatic",
+    heartbeatIntervalMs: 30_000,
   });
   assert.equal(clock.pending, 1);
   clock.advance(30_000);
@@ -275,15 +258,16 @@ test("push off 保留间隔：push on 按原间隔恢复排期", async () => {
   assert.deepEqual(app.agent.texts, ["心跳唤醒"]);
 });
 
-test("重复 heartbeat on：新间隔覆盖旧间隔", async () => {
+test("重复 heartbeat：新间隔覆盖旧间隔", async () => {
   const app = makeApp();
   const clock = clockOf(app);
   app.service.register(() => ({ inject: true, text: "心跳唤醒" }));
   invoke(findSpec(app, PUSH_COMMAND), "on");
   const heartbeat = findSpec(app, HEARTBEAT_COMMAND);
-  invoke(heartbeat, "on", { [HEARTBEAT_PARAM]: 30 });
-  invoke(heartbeat, "on", { [HEARTBEAT_PARAM]: 10 });
+  invokeRoot(heartbeat, { [HEARTBEAT_PARAM]: 30 });
+  invokeRoot(heartbeat, { [HEARTBEAT_PARAM]: 10 });
   assert.equal(clock.pending, 1);
+  assert.equal(app.service.status().heartbeatIntervalMs, 10_000);
   clock.advance(10_000);
   await settle();
   assert.deepEqual(app.agent.texts, ["心跳唤醒"]);

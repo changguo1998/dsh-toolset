@@ -200,7 +200,7 @@ test("findRootSession：候选全为 side / 子代理时回 undefined", () => {
   );
 });
 
-test("定时触发补认根会话：跳过排在前面的 side agent，只向非 side agent 注入", async () => {
+test("心跳触发补认根会话：跳过排在前面的 side agent，只向非 side agent 注入", async () => {
   const app = makeApp({ agents: false, agentOnSession: false });
   const sideAgent = new FakeAgent("s-side");
   const rootAgent = new FakeAgent("s-root");
@@ -211,8 +211,8 @@ test("定时触发补认根会话：跳过排在前面的 side agent，只向非
     ],
   });
   app.service.register(() => ({ inject: true, text: "补认根会话后注入" }));
+  app.service.setHeartbeatInterval(1000);
   app.service.advance();
-  app.service.schedule({ intervalMs: 1000 });
   const clock = app.clock;
   assert.ok(clock !== undefined);
   clock.advance(1000);

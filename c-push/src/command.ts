@@ -1,10 +1,10 @@
 /**
- * c-push 的 slash 命令声明（`push` 开关与 `heartbeat` 心跳开关）。
+ * c-push 的 slash 命令声明（`push` 开关与 `heartbeat` 心跳间隔设置）。
  *
- * 职责: 声明 `push` 的 on / off 子命令（等价 `advance` / `pause`）与 `heartbeat` 的 on / off
- *   子命令（设置/清除心跳间隔并排期/撤定时；不改推进模式）, 回执写明作用于根会话与当前状态。
+ * 职责: 声明 `push` 的 on / off 子命令（等价 `advance` / `pause`）与 `heartbeat <秒>` 直接设置
+ *   心跳间隔, 回执写明作用于根会话与当前状态；心跳随推进模式自动开关, 不提供单独启停。
  * 边界: 自持结构类型, 不 import c-command（不产生构建边）; cCommand 缺面只告警一次并由调用方在
- *   `ready` 后重试; 心跳开关的排期注销句柄由入口持有（经 `PushCommandDeps` 传入）, 本文件不碰状态。
+ *   `ready` 后重试。
  */
 
 import { asDisposer, readService } from "./ctx.ts";
@@ -14,10 +14,10 @@ import type { PushStatus } from "./types.ts";
 /** 推进开关命令名（5.0.3 命令树第 4 条）。 */
 export const PUSH_COMMAND = "push";
 
-/** 心跳开关命令名（2026-12-15 用户裁定新增）。 */
+/** 心跳间隔命令名（2026-12-15 用户裁定新增；2026-12-24 改为只设间隔）。 */
 export const HEARTBEAT_COMMAND = "heartbeat";
 
-/** 心跳间隔参数名（`heartbeat on <seconds>`）。 */
+/** 心跳间隔参数名（`heartbeat <seconds>`）。 */
 export const HEARTBEAT_PARAM = "seconds";
 
 /** 心跳间隔下限（秒）：换算后不足 1 毫秒按非法处理。 */
@@ -79,10 +79,8 @@ export interface PushCommandDeps {
   readonly advance: () => void;
   /** 等价 `cPush.pause`。 */
   readonly pause: () => void;
-  /** 设置心跳间隔（毫秒）并排期; 返回安排后的只读快照。 */
-  readonly setHeartbeat: (intervalMs: number) => PushStatus;
-  /** 清除心跳间隔并撤销定时; 返回清理后的只读快照。 */
-  readonly clearHeartbeat: () => PushStatus;
+  /** 设置心跳间隔（毫秒）; 返回设置后的只读快照。 */
+  readonly setHeartbeatInterval: (intervalMs: number) => PushStatus;
 }
 
 /** 回执文案（作用范围写明根会话, 见 `c-push/PLAN.md` 第 7 节 7.4）。 */
@@ -91,18 +89,19 @@ export const PUSH_OFF_TEXT = "自动推进已暂停（作用于根会话）";
 
 /** 非法秒数的统一错误回执（含可直接照抄的示例）。 */
 export const HEARTBEAT_INVALID_TEXT =
-  "heartbeat on 需要正数秒数（例如 /heartbeat on 30）";
+  "heartbeat 需要正数秒数（例如 /heartbeat 10）";
 
 /** 建 `push` 命令声明：on / off 各调一次服务面, 结构自持。 */
 export function buildPushCommand(deps: PushCommandDeps): PushCommandSpec {
   return {
     name: PUSH_COMMAND,
-    description: "自主推进开关：on 开启 / off 暂停（作用于根会话）",
+    description:
+      "自主推进开关：on 开启 / off 暂停（回合末与心跳同时开关；作用于根会话）",
     subcommands: [
       {
         name: "on",
         description:
-          "开启自动推进（等价 cPush.advance；已有心跳间隔时按它恢复排期）",
+          "开启自动推进（等价 cPush.advance；回合末与心跳同时开启，心跳按当前间隔触发）",
         execute: (): PushCommandResult => {
           deps.advance();
           return { kind: "success", text: PUSH_ON_TEXT };
@@ -110,8 +109,7 @@ export function buildPushCommand(deps: PushCommandDeps): PushCommandSpec {
       },
       {
         name: "off",
-        description:
-          "暂停自动推进（等价 cPush.pause；撤销定时但保留已设心跳间隔）",
+        description: "暂停自动推进（等价 cPush.pause；回合末与心跳同时停止）",
         execute: (): PushCommandResult => {
           deps.pause();
           return { kind: "success", text: PUSH_OFF_TEXT };
@@ -121,12 +119,12 @@ export function buildPushCommand(deps: PushCommandDeps): PushCommandSpec {
   };
 }
 
-/** 心跳 `on` 的入参解析结果。 */
+/** 心跳间隔的入参解析结果。 */
 type HeartbeatParse =
   | { readonly ok: true; readonly seconds: number; readonly intervalMs: number }
   | { readonly ok: false; readonly text: string };
 
-/** 解析 `heartbeat on <秒>`：正数且换算后至少 1 毫秒。 */
+/** 解析 `heartbeat <秒>`：正数且换算后至少 1 毫秒。 */
 export function parseHeartbeatSeconds(raw: unknown): HeartbeatParse {
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) {
     return { ok: false, text: HEARTBEAT_INVALID_TEXT };
@@ -135,7 +133,7 @@ export function parseHeartbeatSeconds(raw: unknown): HeartbeatParse {
   if (intervalMs < 1) {
     return {
       ok: false,
-      text: `heartbeat on 的间隔至少 ${HEARTBEAT_MIN_SECONDS} 秒（例如 /heartbeat on 30）`,
+      text: `heartbeat 的间隔至少 ${HEARTBEAT_MIN_SECONDS} 秒（例如 /heartbeat 10）`,
     };
   }
   return { ok: true, seconds: raw, intervalMs };
@@ -146,8 +144,8 @@ function secondsText(seconds: number): string {
   return String(seconds);
 }
 
-/** 执行 `heartbeat on <秒>`：只设间隔并排期, 不改推进模式。 */
-function runHeartbeatOn(
+/** 执行 `heartbeat <秒>`：只设心跳间隔，不改推进模式。 */
+function runHeartbeat(
   deps: PushCommandDeps,
   input: PushCommandInput,
 ): PushCommandResult {
@@ -155,69 +153,37 @@ function runHeartbeatOn(
   if (!parsed.ok) return { kind: "error", text: parsed.text };
   let status: PushStatus;
   try {
-    status = deps.setHeartbeat(parsed.intervalMs);
+    status = deps.setHeartbeatInterval(parsed.intervalMs);
   } catch (error) {
     return {
       kind: "error",
-      text: `心跳设置失败（推进状态未变更）：${String(error)}`,
+      text: `心跳间隔设置失败（状态未变更）：${String(error)}`,
     };
   }
-  const stateText = status.armed
-    ? "已按间隔排期"
-    : status.mode === "automatic"
-      ? "当前推进为自动态，但定时未排期"
-      : "当前推进为暂停态，/push on 后开始计时";
+  const stateText =
+    status.mode === "automatic"
+      ? "当前自动推进，心跳按此间隔触发"
+      : "当前推进暂停，/push on 后按此间隔触发";
   return {
     kind: "success",
-    text: `心跳已开启：每 ${secondsText(parsed.seconds)} 秒（作用于根会话，${stateText}）`,
+    text: `心跳间隔已设为 ${secondsText(parsed.seconds)} 秒（作用于根会话，${stateText}）`,
   };
 }
 
-/** 执行 `heartbeat off`：清除间隔并撤定时, 不改推进模式。 */
-function runHeartbeatOff(deps: PushCommandDeps): PushCommandResult {
-  let status: PushStatus;
-  try {
-    status = deps.clearHeartbeat();
-  } catch (error) {
-    return {
-      kind: "error",
-      text: `心跳关闭失败（推进状态未变更）：${String(error)}`,
-    };
-  }
-  const modeText = status.mode === "automatic" ? "自动推进" : "暂停";
-  return {
-    kind: "success",
-    text: `心跳已关闭：已清除间隔并撤销定时（作用于根会话；推进模式保持${modeText}）`,
-  };
-}
-
-/** 建 `heartbeat` 命令声明：on <秒> 设间隔并排期, off 清除间隔并撤定时。 */
+/** 建 `heartbeat` 命令声明：`<秒>` 直接设间隔，无子命令、无 off。 */
 export function buildHeartbeatCommand(deps: PushCommandDeps): PushCommandSpec {
   return {
     name: HEARTBEAT_COMMAND,
     description:
-      "心跳开关：on <秒> 设置间隔并排期 / off 清除间隔并撤销定时（作用于根会话，不改推进模式）",
-    subcommands: [
+      "设置心跳间隔（秒，作用于根会话；心跳随推进自动开关，不单独启停）",
+    params: [
       {
-        name: "on",
-        description:
-          "设置心跳间隔（秒，必填）并排期；暂停态下只记录，/push on 后开始计时",
-        params: [
-          {
-            name: HEARTBEAT_PARAM,
-            type: "number",
-            required: true,
-            hint: "间隔秒数（正数，例如 30）",
-          },
-        ],
-        execute: (input): PushCommandResult => runHeartbeatOn(deps, input),
-      },
-      {
-        name: "off",
-        description: "清除心跳间隔并撤销定时（不改推进模式）",
-        execute: (): PushCommandResult => runHeartbeatOff(deps),
+        name: HEARTBEAT_PARAM,
+        type: "number",
+        hint: "间隔秒数（正数，例如 10）",
       },
     ],
+    execute: (input): PushCommandResult => runHeartbeat(deps, input),
   };
 }
 

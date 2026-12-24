@@ -271,7 +271,7 @@ TUI 自己的界面命令目录在 `src/app/commands.ts`（单一来源），**�
 | 5    | Task   | 同一份回执的「根 → 当前节点」任务栈（纵向，末位 = 当前帧）                            |
 | 6    | Memory | `cMemory.recall()` 的 C 级保持项（每 owner 一条；块头 `Memory`，条目带 `•` 与 owner） |
 
-Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说明」）。Todo 标题的完成数 / 总数按这批同父兄弟算；Task 标题给未完成数 / 整树节点数，「整树完成」时保留末节点完成态、不出现空态。Memory 块空列表去块、读失败保留既有快照。宿主 `todo/write` 不再进状态列（事件与状态字段仍保留）。标题栏的靶子（任务目标 / 推进态）与 flow-track 符号由同一份 `cFlow.status` 快照驱动；状态列隐藏时仍只跑这一路标题符号探针，不读其余状态列快照。
+Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说明」）。Todo 标题的完成数 / 总数按这批同父兄弟算；Task 标题给未完成数 / 整树节点数，「整树完成」时保留末节点完成态、不出现空态。Memory 块空列表去块、读失败保留既有快照。宿主 `todo/write` 不再进状态列（事件与状态字段仍保留）。标题栏的靶子（任务目标 + 心跳）由 `cFlow.status` 的任务树与 `cPush.status().mode` 驱动：有目标且自动推进（心跳开）绿 / 有目标但暂停黄 / 无目标或读不到推进状态灰；flow-track 符号由同一份 `cFlow.status` 快照驱动；状态列隐藏时仍只跑这一路标题符号探针，不读其余状态列快照。时钟符号已与 c-push 解绑，保留位置且恒灰，定时能力另立 `docs/BACKLOG.md` 条目。
 
 折叠按帧高自动分级：L0 不折叠、L1 隐藏已完成条目（Goal 留最近 1 条历史）、L2 只留进行中条目
 （Goal 压成标题行）、L3 进行中条目也压 1 行（Task / Todo 的标题与条目同样只占 1 行并截断）。
@@ -353,7 +353,8 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
   「时间上下文已更新」（不露 `<system-reminder>` 外框、不占用户块），`inbox-claim` 更新排队块认领。交付入口丢弃跨来源的整段纯空白分片（保留同来源内部空白），
   turn 结束时对剔除的非打印控制字符告警一次并清零计数。
 - 服务面：标题栏 plan 段位、靶子与 flow-track、状态列 Todo / Task 经 `ctx.get("cFlow")` 的
-  `status({ sessionId })` 惰读（未挂载按灰）；命令目录与补全经 `ctx.get("cCommand")`；slash 行派发经
+  `status({ sessionId })` 惰读（未挂载按灰）；靶子另读 `ctx.get("cPush").status().mode`（未挂载或抛错按灰）；
+  时钟符号不再读 c-push；命令目录与补全经 `ctx.get("cCommand")`；slash 行派发经
   `ctx.get("commands")`；`@` 提及经 `ctx.get("fileReferences")`；模型面板经 `ctx.get("llm")` 与
   `agentDefaultModel`；`/policy` 写 `ctx.get("approval")`；`/permission` 读
   `ctx.get("permissionPresets")`；`/settings` 读 `ctx.get("settings")`、`/config` 写
@@ -391,7 +392,7 @@ Pin / Daemon / Group 三块因本仓无服务面整块省略（见「缺面说�
   （每条命令一段，带时间戳与退出码；文件超 1 MiB 轮转为 `shell.log.1`），notice 给出文件路径与
   本次行区间；模型经 `c_log` 工具按来源读取（见「模型面工具」）。
 - 标题栏：段序为「预设段 → 环境 / 行为符号组 → `•` → 工作流符号组 → 会话别名 `@别名` → 标题」。
-  环境组：沙箱、审批策略、符号统一、声音提醒、任务靶子（始终显示）、c-push 定时（始终显示）、
+  环境组：沙箱、审批策略、符号统一、声音提醒、任务靶子（目标 + 心跳，始终显示）、定时（待接定时条目，当前恒灰）、
   Agent Teams；工作流组：plan 段位、flow-track（服务未读到则整项省略）。`cSync.aliasList` 有该会话
   条目才显示 `@别名`。窄宽让位顺序：预设段 → 别名段 → 整组符号 → 标题截断。
 - 状态行：时间（`HH:MM`，与旧代一致只到分钟）、当前目录（家目录缩成 `~`）、git 摘要

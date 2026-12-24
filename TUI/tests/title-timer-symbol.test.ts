@@ -1,63 +1,98 @@
-// TUI/tests/title-timer-symbol.test.ts — 标题栏定时符号（c-push 定时状态，只读）
+// TUI/tests/title-timer-symbol.test.ts — 标题栏时钟符号与 c-push 解绑（恒灰）
 //
-// 覆盖：`cPush.status().scheduled` 为真 → `daemonEnabled` 落 true（符号转绿）；为假 / 形状
-// 不符 / 抛错 / 服务未挂载 → false 或保持 undefined（都按灰）。
+// 覆盖：时钟符号（`TITLE_ICON.daemon` / `daemonEnabled`）本任务与 c-push 解绑——
+//  不论 `cPush.status()` 返回旧形状 `{ scheduled: true, armed: true, mode: "automatic" }`，
+//  还是新形状 `{ mode: "automatic", heartbeatIntervalMs: 10000 }`，`daemonEnabled` 都不落值
+//  （保持 undefined），标题栏时钟符号仍渲染为灰；形状不符 / 抛错 / 服务未挂载同样保持灰。
+//  靶子链路仍经 `readPush` 读 `mode`，由 title-bar-status.test.ts 覆盖。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createTestApp } from "./helpers/appHarness.ts";
+
+import { TITLE_ICON } from "../src/app/layout/title-bar.ts";
+import type { FrameRow } from "../src/renderer/index.ts";
+import { createTestApp, type TestAppOptions } from "./helpers/appHarness.ts";
 
 function settle(ms = 30): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-test("cPush.status().scheduled 为真 → daemonEnabled 落 true（定时符号转绿）", async () => {
-  const { app } = createTestApp({
+/** 标题栏首行某段的前景色；段不存在返回 `null`。 */
+function fgOf(rows: FrameRow[], text: string): string | null {
+  const segments = rows[0]?.segments ?? [];
+  const found = segments.find((segment) => segment.text === text);
+  if (found === undefined) return null;
+  return found.style?.fg ?? null;
+}
+
+test("cPush.status() 返回旧形状（scheduled: true）→ daemonEnabled 仍 undefined、时钟符号仍灰", async () => {
+  const { app, renderer } = createTestApp({
+    size: { cols: 120, rows: 24 },
     cPush: () => ({
       status: () => ({ scheduled: true, armed: true, mode: "automatic" }),
     }),
     tickerIntervalMs: 5,
   });
-  await settle();
-  assert.equal(app.state.daemonEnabled, true);
+  await settle(50);
+  assert.equal(app.state.daemonEnabled, undefined);
+  assert.equal(
+    fgOf(renderer.frames.at(-1)?.rows ?? [], TITLE_ICON.daemon),
+    "gray",
+    "时钟符号始终渲染为灰",
+  );
   app.dispose({ exit: false });
 });
 
-test("未设置定时 → false（仍渲染，按灰）", async () => {
-  const { app } = createTestApp({
+test("cPush.status() 返回新形状（mode + heartbeatIntervalMs）→ daemonEnabled 仍 undefined、时钟符号仍灰", async () => {
+  const { app, renderer } = createTestApp({
+    size: { cols: 120, rows: 24 },
     cPush: () => ({
-      status: () => ({ scheduled: false, armed: false, mode: "paused" }),
+      status: () => ({ mode: "automatic", heartbeatIntervalMs: 10000 }),
     }),
     tickerIntervalMs: 5,
   });
-  await settle();
-  assert.equal(app.state.daemonEnabled, false);
+  await settle(50);
+  assert.equal(app.state.daemonEnabled, undefined);
+  assert.equal(
+    fgOf(renderer.frames.at(-1)?.rows ?? [], TITLE_ICON.daemon),
+    "gray",
+    "时钟符号始终渲染为灰",
+  );
   app.dispose({ exit: false });
 });
 
-test("形状不符 / 抛错 / 未挂载 → 保持 undefined（按灰）", async () => {
-  const loose = createTestApp({
-    cPush: () => ({ status: () => ({}) }),
-    tickerIntervalMs: 5,
-  });
-  await settle();
-  assert.equal(loose.app.state.daemonEnabled, undefined);
-  loose.app.dispose({ exit: false });
-
-  const broken = createTestApp({
-    cPush: () => ({
-      status: () => {
-        throw new Error("boom");
+test("形状不符 / 抛错 / 未挂载 → daemonEnabled 保持 undefined、时钟符号仍灰", async () => {
+  const cases: { label: string; options: TestAppOptions }[] = [
+    { label: "形状不符", options: { cPush: () => ({ status: () => ({}) }) } },
+    {
+      label: "抛错",
+      options: {
+        cPush: () => ({
+          status: () => {
+            throw new Error("boom");
+          },
+        }),
       },
-    }),
-    tickerIntervalMs: 5,
-  });
-  await settle();
-  assert.equal(broken.app.state.daemonEnabled, undefined);
-  broken.app.dispose({ exit: false });
-
-  const absent = createTestApp({ tickerIntervalMs: 5 });
-  await settle();
-  assert.equal(absent.app.state.daemonEnabled, undefined);
-  absent.app.dispose({ exit: false });
+    },
+    { label: "未挂载", options: {} },
+  ];
+  for (const { label, options } of cases) {
+    const { app, renderer } = createTestApp({
+      size: { cols: 120, rows: 24 },
+      ...options,
+      tickerIntervalMs: 5,
+    });
+    await settle(50);
+    assert.equal(
+      app.state.daemonEnabled,
+      undefined,
+      `${label}：状态保持 undefined`,
+    );
+    assert.equal(
+      fgOf(renderer.frames.at(-1)?.rows ?? [], TITLE_ICON.daemon),
+      "gray",
+      `${label}：时钟符号仍灰`,
+    );
+    app.dispose({ exit: false });
+  }
 });

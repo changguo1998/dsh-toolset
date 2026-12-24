@@ -6,6 +6,7 @@
 //  - preset 段名：`agent-preset/selected` 事件 → 拼图符号 + 预设名；
 //  - 开关态：symbol-unify / bell 取本包状态与配置（配置关 → 灰）；
 //  - plan 段位：`ctx.get("cFlow").status({sessionId})` 惰读（服务未挂载 → 灰；有树 → 按阶段着色）；
+//  - 任务目标靶子：「目标+心跳」口径（有树 + automatic 心跳开 → 绿 / paused 心跳停 → 黄 / 无树或读不到推进状态 → 灰）；
 //  - 事件归一化器对新增两类事件的窄化（非法值丢弃）。
 
 import { test } from "node:test";
@@ -215,7 +216,7 @@ test("plan 段位：服务未挂载 → plan 符号灰；cFlow 有树 → 按阶
   withFlow.app.dispose({ exit: false });
 });
 
-test("任务目标靶子符号：无树灰 / 自动推进绿 / 暂停黄", async () => {
+test("任务目标靶子符号（目标+心跳）：无树灰 / automatic（心跳开）绿 / paused（心跳停）黄", async () => {
   const mk = (
     status: (() => Promise<unknown>) | undefined,
     mode: "automatic" | "paused",
@@ -224,7 +225,7 @@ test("任务目标靶子符号：无树灰 / 自动推进绿 / 暂停黄", async
       size: { cols: 120, rows: 24 },
       tickerIntervalMs: 5,
       cFlow: () => (status === undefined ? {} : { status }),
-      cPush: () => ({ status: () => ({ mode, scheduled: false }) }),
+      cPush: () => ({ status: () => ({ mode, heartbeatIntervalMs: 10000 }) }),
     });
 
   // 没有任务树（服务面抛错）→ 灰
@@ -239,7 +240,7 @@ test("任务目标靶子符号：无树灰 / 自动推进绿 / 暂停黄", async
   );
   none.app.dispose({ exit: false });
 
-  // 有树 + cPush 自动推进 → 绿
+  // 有树 + cPush automatic（心跳开）→ 绿
   const auto = mk(
     () => Promise.resolve({ rootId: "root", currentNodeId: "root", tree: [] }),
     "automatic",
@@ -250,11 +251,11 @@ test("任务目标靶子符号：无树灰 / 自动推进绿 / 暂停黄", async
   assert.equal(
     fgOf(auto.renderer.frames.at(-1)?.rows ?? [], TITLE_ICON.target),
     "green",
-    "自动推进 → 靶子绿",
+    "automatic（心跳开）→ 靶子绿",
   );
   auto.app.dispose({ exit: false });
 
-  // 有树 + cPush 暂停 → 黄
+  // 有树 + cPush paused（心跳停）→ 黄
   const paused = mk(
     () => Promise.resolve({ rootId: "root", currentNodeId: "root", tree: [] }),
     "paused",
@@ -265,9 +266,28 @@ test("任务目标靶子符号：无树灰 / 自动推进绿 / 暂停黄", async
   assert.equal(
     fgOf(paused.renderer.frames.at(-1)?.rows ?? [], TITLE_ICON.target),
     "yellow",
-    "暂停 → 靶子黄",
+    "paused（心跳停）→ 靶子黄",
   );
   paused.app.dispose({ exit: false });
+
+  // 有树但读不到推进状态（cPush 未挂载）→ 灰
+  const noPush = createTestApp({
+    size: { cols: 120, rows: 24 },
+    tickerIntervalMs: 5,
+    cFlow: () => ({
+      status: () =>
+        Promise.resolve({ rootId: "root", currentNodeId: "root", tree: [] }),
+    }),
+  });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await noPush.flush();
+  assert.equal(noPush.app.state.taskTarget, "none");
+  assert.equal(
+    fgOf(noPush.renderer.frames.at(-1)?.rows ?? [], TITLE_ICON.target),
+    "gray",
+    "读不到推进状态 → 靶子灰",
+  );
+  noPush.app.dispose({ exit: false });
 });
 
 test("归一化器：approval/policy 与 agent-preset/selected 的窄化（非法值丢弃）", () => {

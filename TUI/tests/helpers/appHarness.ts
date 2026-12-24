@@ -156,7 +156,7 @@ export interface TestAppOptions {
   cacheHitMonitor?: () => unknown;
   /** 宿主 `agentTeams` 惰读（标题栏 team 符号；缺省不挂载 = 保持灰） */
   agentTeams?: () => unknown;
-  /** `cPush` 惰读（标题栏定时符号：已设置定时绿；缺省不挂载 = 保持灰） */
+  /** `cPush` 惰读（标题栏靶子符号读推进模式；缺省不挂载 = 靶子按无目标灰） */
   cPush?: () => unknown;
   /** `session.autoCleanEmpty`（启动与退出时清理空会话；缺省关闭） */
   autoCleanEmpty?: boolean;

@@ -5,7 +5,7 @@
  *   决定是否交推进周期: `completed` / `max-tokens` 与网络连接类 `error` 续推, `aborted` / `blocked` /
  *   其余 `error` / `interrupted` / `forked` 跳过并告警一次（用户 2026-12-15 口径）。周期延后一拍
  *   微任务再跑，让同一 `turn/end` 的其它订阅者先登记本轮待决工作（回合末门闸据此等待）。
- * 边界: 不维护活跃标志（在 `c-push/src/active.ts`）, 不做定时（在 `c-push/src/timer.ts`）;
+ * 边界: 不维护活跃标志（在 `c-push/src/active.ts`）, 不做心跳定时（在 `c-push/src/timer.ts`）;
  *   不回写宿主事件, 判定异常一律在周期内消化; 注入前等宿主空闲与门闸在 `c-push/src/cycle.ts` 与
  *   `c-push/src/inject.ts`。
  */
@@ -145,7 +145,7 @@ export interface TurnDeps {
   readonly state: PushState;
   /** 告警去重面。 */
   readonly warner: Warner;
-  /** 跑一次推进周期（定时与回合末共用同一入口）。 */
+  /** 跑一次推进周期（心跳与回合末共用同一入口）。 */
   readonly runCycle: (trigger: PushTrigger) => Promise<unknown>;
   /** 调用方 ctx（可选）：订阅注销随它释放。 */
   readonly ctx?: unknown;

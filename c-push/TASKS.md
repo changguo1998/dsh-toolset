@@ -54,3 +54,8 @@
 ## 后续变更追记（2026-12-20）
 
 1. side 会话排除（PLAN 第 8 节第 15 条）：`session.ts` 的 `resolveRootSession` 与 `inject.ts` 的 `findRootSession` 跳过 `origin: "side"` 会话（`rewind` 按普通会话），不锁定根会话、不推进也不置活跃；抽 `sideSession` / `rewindSession` 假面并补 5 例（`turn.test.ts`、`inject.test.ts`），全包 92 → 97 例；`pnpm -C c-push run check` / `build` / `test` 全过；追踪文档 `docs/archived/2026-12-20-cflow-logger-side-fixes.md`。
+
+## 后续变更追记（2026-12-24）
+
+1. 心跳与推进同开关、取消 `schedule`、`/heartbeat <秒>`（PLAN 第 7.11 节、第 8 节第 16 条）：`CPush` 去掉 `schedule`，新增 `setHeartbeatInterval(intervalMs)` 与 `status(): { mode, heartbeatIntervalMs }`；配置新增 `heartbeatIntervalMs`（缺省 10000 毫秒）；心跳与回合末触发只由 `mode` 同时开关，无任务树时照常触发；`PushTrigger` 的 `"timer"` 改为 `"heartbeat"`；`/heartbeat <秒>` 只设间隔（无 `on` / `off`），无参或非法参数报错并给 `/heartbeat 10` 示例；`/push off` 停止心跳并保留间隔，`/push on` 按当前间隔恢复。
+2. 用例：`state.test.ts`、`timer.test.ts`、`command.test.ts`、`assemble.test.ts`、`push-message.test.ts`、`integration.test.ts`、`turn.test.ts`、`gate.test.ts`、`inject.test.ts` 同步口径并补默认 10 秒、同开同关、配置回退、无任务树默认消息等用例；`pnpm -C c-push run check` 通过，`pnpm -C c-push run test` → `tests 95 / pass 95 / fail 0`；`c-push/README.md`、`PLAN.md`、`TASKS.md` 与根契约文档同步；追踪文档 `docs/archived/2026-12-24-c-push-heartbeat.md`。

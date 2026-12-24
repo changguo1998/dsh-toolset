@@ -477,7 +477,8 @@ export interface StatusExtras {
     | undefined;
 }
 
-/** 标题栏靶子符号态：有任务目标且自动推进（含回合末触发）/ 暂停 / 无目标。 */
+/** 标题栏靶子符号态（目标+心跳）：有目标且 automatic（心跳开）/ 有目标但 paused（心跳停）/
+ *  无目标或读不到推进状态。 */
 export type TaskTargetState = "none" | "automatic" | "paused";
 
 /** 缓存命中率判定快照（A5：懒读 `cacheHitMonitor` 服务面 `summary(sessionId)`）。
@@ -692,12 +693,12 @@ export interface AppState {
    *  值 = 配置 enabled 且活跃会话经 flow-arbiter 选中了流程）。undefined =
    *  还没读到服务（标题栏不渲染该符号）/ true = 打开（绿）/ false = 关闭（灰） */
   flowTrackEnabled: boolean | undefined;
-  /** 任务目标态（标题栏靶子符号）：`none` = 没有任务树或取不到推进状态（灰）/
-   *  `automatic` = 自动推进含回合末触发（绿）/ `paused` = 推进暂停（黄）；
+  /** 任务目标态（标题栏靶子符号，目标+心跳口径）：`none` = 没有任务树或读不到推进状态（灰）/
+   *  `automatic` = 有目标且自动推进（心跳开，绿）/ `paused` = 有目标但推进暂停（心跳停，黄）；
    *  undefined = 还没读到（按灰）。数据源 `cFlow.status` + `cPush.status().mode`。 */
   taskTarget: TaskTargetState | undefined;
-  /** c-push 定时状态（`cPush.status().scheduled` 懒读，随状态行 ticker 同步）。
-   *  true = 已设置定时（标题栏符号绿）/ false = 未设置（灰）/ undefined = 还没读到服务（仍渲染，按灰） */
+  /** 时钟符号态（标题栏 `daemon` 符号）：本任务与 c-push 解绑，恒不写入（undefined），
+   *  时钟符号始终按关（灰）显示；字段保留，待定时能力条目接入后再赋值。 */
   daemonEnabled: boolean | undefined;
   /** 状态列新增五块的快照（task / flow / pin / daemon / group；随状态行 ticker 刷新）。
    *  undefined = 还没读到可用来源 → 五块都不渲染 */

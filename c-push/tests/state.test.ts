@@ -1,5 +1,5 @@
 /**
- * 两态状态机用例（TASKS 任务 3）：初值、幂等迁移、根会话锁定与复位。
+ * 两态状态机用例（TASKS 任务 3）：初值、幂等迁移、根会话锁定与复位；心跳间隔初值与配置。
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -11,18 +11,25 @@ import {
   pauseMode,
   resetState,
 } from "../src/state.ts";
+import { DEFAULT_HEARTBEAT_INTERVAL_MS } from "../src/timer.ts";
 
-test("初值：暂停态、非活跃、未排期、未锁定根会话", () => {
+test("初值：暂停态、非活跃、未排期、未锁定根会话，心跳间隔取缺省 10 秒", () => {
   const state = createState();
   assert.equal(state.mode, "paused");
   assert.equal(state.active, false);
   assert.equal(state.judging, false);
-  assert.equal(state.schedule, undefined);
+  assert.equal(state.heartbeatIntervalMs, DEFAULT_HEARTBEAT_INTERVAL_MS);
+  assert.equal(state.heartbeatIntervalMs, 10_000);
   assert.equal(state.armed, false);
   assert.equal(state.timers.size, 0);
   assert.equal(state.rootSessionId, undefined);
   assert.equal(state.rootSession, undefined);
   assert.equal(state.lastCycleAt, undefined);
+});
+
+test("初值：可传配置缺省心跳间隔", () => {
+  const state = createState(2500);
+  assert.equal(state.heartbeatIntervalMs, 2500);
 });
 
 test("advance 迁移幂等：第二次起不改态", () => {
@@ -69,7 +76,7 @@ test("复位：状态回到初值且句柄集合清空", () => {
   advanceMode(state);
   state.active = true;
   state.judging = true;
-  state.schedule = { intervalMs: 1000 };
+  state.heartbeatIntervalMs = 3000;
   state.timers.add(() => {});
   state.armed = true;
   claimRootSession(state, "s-root", { id: "s-root" });
@@ -78,7 +85,7 @@ test("复位：状态回到初值且句柄集合清空", () => {
   assert.equal(state.mode, "paused");
   assert.equal(state.active, false);
   assert.equal(state.judging, false);
-  assert.equal(state.schedule, undefined);
+  assert.equal(state.heartbeatIntervalMs, DEFAULT_HEARTBEAT_INTERVAL_MS);
   assert.equal(state.timers.size, 0);
   assert.equal(state.armed, false);
   assert.equal(state.rootSessionId, undefined);

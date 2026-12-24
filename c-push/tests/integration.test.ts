@@ -8,15 +8,15 @@ import test from "node:test";
 import { PUSH_TEXT } from "../src/cycle.ts";
 import { makeApp, settle, subagentSession } from "./fake-host.ts";
 
-test("联调主链路：开 → 回合末 → 定时 → 活跃挡住定时 → pause → 子代理不推进", async () => {
+test("联调主链路：开 → 回合末 → 心跳 → 活跃挡住心跳 → pause → 子代理不推进", async () => {
   const app = makeApp({ config: { judgeTimeoutMs: 200 } });
   let round = 0;
   app.service.register((trigger) => {
     round += 1;
     return { inject: true, text: `第 ${round} 次推进（${trigger}）` };
   });
+  app.service.setHeartbeatInterval(1000);
   app.service.advance();
-  app.service.schedule({ intervalMs: 1000 });
   const clock = app.clock;
   assert.ok(clock !== undefined);
   assert.equal(clock.pending, 1);
@@ -29,7 +29,7 @@ test("联调主链路：开 → 回合末 → 定时 → 活跃挡住定时 → 
   await settle();
   assert.deepEqual(app.agent.texts, [
     "第 1 次推进（turn-end）",
-    "第 2 次推进（timer）",
+    "第 2 次推进（heartbeat）",
   ]);
 
   app.turnStart();
@@ -53,7 +53,7 @@ test("联调主链路：开 → 回合末 → 定时 → 活跃挡住定时 → 
   assert.equal(app.agent.texts.length, 3);
 });
 
-test("重入：同一会话正在判定时，后到的回合末与定时触发都直接跳过", async () => {
+test("重入：同一会话正在判定时，后到的回合末与心跳触发都直接跳过", async () => {
   const app = makeApp();
   let release: (value: { inject: boolean; text?: string }) => void = () => {};
   const gate = new Promise<{ inject: boolean; text?: string }>((resolve) => {
@@ -64,8 +64,8 @@ test("重入：同一会话正在判定时，后到的回合末与定时触发�
     calls += 1;
     return gate;
   });
+  app.service.setHeartbeatInterval(1000);
   app.service.advance();
-  app.service.schedule({ intervalMs: 1000 });
   const clock = app.clock;
   assert.ok(clock !== undefined);
 

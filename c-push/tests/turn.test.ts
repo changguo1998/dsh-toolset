@@ -112,18 +112,18 @@ test("side 会话不触发推进、不锁定根会话，也不置活跃标志", 
   app.turnEnd(sideSession());
   await settle();
   assert.deepEqual(calls, [], "side 会话回合事件不触发判定");
-  // side 的 turn/start 没置活跃：定时触发仍照常执行
-  app.service.schedule({ intervalMs: 1000 });
+  // side 的 turn/start 没置活跃：心跳触发仍照常执行
+  app.service.setHeartbeatInterval(1000);
   const clock = app.clock;
   assert.ok(clock !== undefined);
   clock.advance(1000);
   await settle();
-  assert.deepEqual(calls, [["timer", "s-root"]]);
+  assert.deepEqual(calls, [["heartbeat", "s-root"]]);
   // side 没锁根会话：根会话回合末照常触发，不报 other-root
   app.turnEnd();
   await settle();
   assert.deepEqual(calls, [
-    ["timer", "s-root"],
+    ["heartbeat", "s-root"],
     ["turn-end", "s-root"],
   ]);
   assert.equal(
@@ -159,7 +159,7 @@ test("活跃标志：回合开始时置位，回合结束时清位", async () =>
   app.service.advance();
   app.turnStart();
   await settle();
-  // 活跃期间定时触发被跳过（详见 timer 用例），回合结束仍照常判定
+  // 活跃期间心跳触发被跳过（详见 timer 用例），回合结束仍照常判定
   app.turnEnd();
   await settle();
   const calls: string[] = [];
@@ -167,13 +167,13 @@ test("活跃标志：回合开始时置位，回合结束时清位", async () =>
     calls.push(trigger);
     return { inject: false };
   });
-  // 清位后定时可以再次触发
+  // 清位后心跳可以再次触发
   const clock = app.clock;
   assert.ok(clock !== undefined);
-  app.service.schedule({ intervalMs: 1000 });
+  app.service.setHeartbeatInterval(1000);
   clock.advance(1000);
   await settle();
-  assert.deepEqual(calls, ["timer"]);
+  assert.deepEqual(calls, ["heartbeat"]);
 });
 
 test("取不到会话 id 时告警一次并跳过", async () => {
@@ -270,21 +270,21 @@ test("等待空闲期间暂停：本次注入跳过，后续回合末也不再�
   assert.deepEqual(app.agent.texts, []);
 });
 
-test("定时触发不等待 whenIdle：到点即注入", async () => {
+test("心跳触发不等待 whenIdle：到点即注入", async () => {
   const app = makeApp();
   let release!: () => void;
   app.agent.whenIdleGate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  app.service.register(() => ({ inject: true, text: "定时推进" }));
+  app.service.register(() => ({ inject: true, text: "心跳推进" }));
   app.service.advance();
-  app.service.schedule({ intervalMs: 1000 });
+  app.service.setHeartbeatInterval(1000);
   const clock = app.clock;
   assert.ok(clock !== undefined);
   clock.advance(1000);
   await settle();
   assert.equal(app.agent.whenIdleCalls, 0);
-  assert.deepEqual(app.agent.texts, ["定时推进"]);
+  assert.deepEqual(app.agent.texts, ["心跳推进"]);
   release();
 });
 
