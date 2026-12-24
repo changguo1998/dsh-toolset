@@ -1,6 +1,6 @@
 # 承接 symbol-normalizer：符号规范与 `/symbol-unify` 生效（并入 TUI）（接取条目：`docs/BACKLOG.md`「承接 symbol-normalizer：符号规范与 `/symbol-unify` 生效」）
 
-状态：进行中　　开启：2026-12-23　　关闭：-
+状态：已关闭　　开启：2026-12-23　　关闭：2026-12-24
 本文件是本任务唯一的追踪文档与文档改动位置；计划外的文件不改。
 
 ## 目标
@@ -101,3 +101,4 @@
 3. `docs/archived/2026-12-13-backlog-new-gen-completed-index.md` 新增第 113 条（第 132 行）。
 4. 残留：计划外改动均已补入计划改动文件清单并记偏差（`dev/standard/rules.mjs` / `README.md`、`TUI/src/app/commands.ts`、`runtime/frame.ts`、`layout/frame-build.ts`、`layout/top-region.ts`、`pipeline/rows.ts`、`pipeline/structure.ts`）；临时自检文件（`tmp/check-symbol-b1.mjs`、`tmp/b2-verify.test.mts`、`tmp/b3-verify.test.mts`）已清理，`tmp/` 仅余既有 `tmp/e2e`；真实 `fff` 已由用户 09:41 同步并重启，`fff-test` 为仓库 link；`/symbol-unify` off 真机切换与指南段在压缩后的常驻性未在真机单独复验（分别由 App 集成用例与旧代静态段口径覆盖）。
 5. 提交检查点（2026-12-24）：按流程询问「现在提交？」，用户选择「是：现在提交」；已提交 `feat(tui): symbol-normalizer 并入 TUI（符号规范与 /symbol-unify 生效）`（含 TUI 代码 / 测试 / README / DESIGN / SPEC、`dev/standard` 符号表豁免路径、`docs/PACKAGES.md` / `docs/ROADMAP.md`、`docs/BACKLOG.md` 整理、本归档文件与完成索引第 113 条；未 push）。
+6. 归档状态修正（2026-12-24）：`root3/a2` 语义验收打回，指出归档文档状态行仍为「进行中 / 关闭：-」；已改为「状态：已关闭　　开启：2026-12-23　　关闭：2026-12-24」（与同批归档文档一致）。其余归档、BACKLOG 清理、完成索引第 113 条与 `check:docs` 均不变。
