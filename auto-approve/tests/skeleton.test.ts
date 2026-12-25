@@ -19,7 +19,7 @@ test("bundle 契约：id / 服务面 / inject / bundle 声明齐备", () => {
   assert.deepEqual(inject, ["approval", "tools"]);
   assert.equal(manifest.name, "@dsh-toolset/auto-approve");
   assert.equal(manifest.dsh?.bundle?.patch, "./cordis.patch.yml");
-  assert.equal(manifest.engines?.node, "^24.22.3 || >=26.13.1");
+  assert.equal(manifest.engines?.node, ">=26.13.1");
   assert.equal(manifest.scripts?.test, "node --test 'tests/*.test.ts'");
 });
 

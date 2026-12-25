@@ -2,7 +2,7 @@
 # 新机器安装脚本：装 dsh → 构建本项目插件 → 配 profile（插件挂载）。
 #
 # 默认值：profile 名 fff、dsh 版本 0.3.0-rc.4、插件取 canonical_pkgs 全部包。
-# Node 要求与宿主 0.3.0-rc.4 一致：^24.22.3 || >=26.13.1。
+# Node 要求：>=26.13.1（按当前默认 Node 26 口径；宿主 0.3.0-rc.4 另允许 24.22.3+）。
 # 本项目只用 TUI：agent 面由 profile 全局组合提供，脚本不配置 agent preset
 # （说明见 docs/host/AGENT-COMPOSITION.md）。
 #
@@ -259,10 +259,10 @@ log "1/5 前置检查"
 # 这样从 scripts/ 目录直接 `./install.sh` 运行也可用。
 cd "$repo_root" || die "无法进入仓库根：$repo_root"
 have node || die "需要 node（脚本用它读 package.json / 生成 manifest）"
-node_version="$(node -p 'process.versions.node' 2>/dev/null | tr -d '\r' || true)"
+node_version="$(node -p 'process.versions.node' 2> /dev/null | tr -d '\r' || true)"
 case "$node_version" in
     [0-9]*.[0-9]*.[0-9]*) ;;
-    *) die "无法识别 node 版本：${node_version:-未知}（宿主 0.3.0-rc.4 要求 ^24.22.3 或 >=26.13.1）" ;;
+    *) die "无法识别 node 版本：${node_version:-未知}（需要 Node >=26.13.1）" ;;
 esac
 node_major="${node_version%%.*}"
 node_rest="${node_version#*.}"
@@ -270,21 +270,17 @@ node_minor="${node_rest%%.*}"
 node_patch="${node_rest#*.}"
 node_patch="${node_patch%%[!0-9]*}"
 case "$node_major.$node_minor.$node_patch" in
-    *[!0-9.]*|.*|*..*|*.) die "无法识别 node 版本：$node_version（宿主 0.3.0-rc.4 要求 ^24.22.3 或 >=26.13.1）" ;;
+    *[!0-9.]* | .* | *..* | *.) die "无法识别 node 版本：$node_version（需要 Node >=26.13.1）" ;;
 esac
 node_ok=0
-if [ "$node_major" -eq 24 ]; then
-    if [ "$node_minor" -gt 22 ] || { [ "$node_minor" -eq 22 ] && [ "$node_patch" -ge 3 ]; }; then
-        node_ok=1
-    fi
-elif [ "$node_major" -eq 26 ]; then
+if [ "$node_major" -eq 26 ]; then
     if [ "$node_minor" -gt 13 ] || { [ "$node_minor" -eq 13 ] && [ "$node_patch" -ge 1 ]; }; then
         node_ok=1
     fi
 elif [ "$node_major" -gt 26 ]; then
     node_ok=1
 fi
-[ "$node_ok" = 1 ] || die "node 版本不满足宿主 0.3.0-rc.4 要求：当前 ${node_version}（需要 ^24.22.3 或 >=26.13.1）"
+[ "$node_ok" = 1 ] || die "node 版本不满足要求：当前 ${node_version}（需要 >=26.13.1）"
 have npm || die "需要 npm（安装全局 dsh）"
 have pnpm || die "需要 pnpm（profile 的依赖管理走 pnpm）：corepack enable pnpm 或 npm i -g pnpm"
 run mkdir -p "$dsh_home" "$dsh_home/profiles"

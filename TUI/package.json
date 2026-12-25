@@ -23,7 +23,7 @@
     "tui.config.json"
   ],
   "engines": {
-    "node": "^24.22.3 || >=26.13.1"
+    "node": ">=26.13.1"
   },
   "dsh": {
     "bundle": {

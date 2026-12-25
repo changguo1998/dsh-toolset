@@ -63,7 +63,7 @@ dsh-toolset/
 ```sh
 pnpm run check   # 全部子包类型检查(tsc --noEmit; 与 test 同款并行调度)
 pnpm run build   # 全部子包编译到 dist/(并行; 按 scripts/pkg-order.sh 的拓扑分波)
-pnpm run test    # 全部子包测试并行运行(scripts/test-parallel.sh; Node 26 基线, Node 24.16 同样可运行, 见 docs/DEVELOPMENT.md)
+pnpm run test    # 全部子包测试并行运行(scripts/test-parallel.sh; Node 26 基线, 见 docs/DEVELOPMENT.md)
 pnpm run test:tui          # TUI 单包测试快捷入口
 pnpm run check:docs        # 文档与注释标准检查
 sh scripts/run-new-gen.sh  # 人工验收: 在临时 DSH_HOME + 临时 profile 里起 TUI
@@ -81,7 +81,7 @@ scripts/install.sh                 # profile 名默认 fff; 同时生成 fff-tes
 scripts/install.sh --help          # --profile/--profile-test/--no-test-profile/--mode/--plugins/--dsh-version/--skip-dsh/--skip-build/--force/--sync/--dry-run/--skip-verify
 ```
 
-需要 Node `^24.22.3 || >=26.13.1`(与随包宿主 `dsh 0.3.0-rc.4` 一致); `scripts/install.sh` 缺省 `--dsh-version 0.3.0-rc.4`, 低版本 Node 会直接退出。
+需要 Node `>=26.13.1`(Node 26 基线); `scripts/install.sh` 缺省 `--dsh-version 0.3.0-rc.4`, 低版本 Node 会直接退出。
 
 21 包已齐备, 缺省 `--plugins all` 可用; 只装子集时仍用 `--plugins <列表>`。
 

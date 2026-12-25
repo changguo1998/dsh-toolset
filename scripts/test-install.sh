@@ -486,7 +486,7 @@ assert_eq "$(wave_of c-memory)" "2" "c-memory 在第二波（依赖 c-path 已�
 assert_eq "$(wave_of c-command)" "2" "c-command 在第二波（依赖 c-parse 已建）"
 assert_eq "$(wave_of c-channel)" "2" "c-channel 在第二波（依赖 c-sync 已建）"
 
-# 15）Node 版本门槛：只接受 ^24.22.3 或 >=26.13.1（其余命令委托真 node）
+# 15）Node 版本门槛：只接受 >=26.13.1（其余命令委托真 node）
 real_node="$(command -v node)"
 gatebin="$work/gatebin"
 mkdir -p "$gatebin"
@@ -502,13 +502,14 @@ assert_node_rejected() { # assert_node_rejected <版本>
         fail "Node $1 应被拒绝但退出 0"
     fi
     cat "$lastlog" >> "$log"
-    assert_log_contains "node 版本不满足宿主 0.3.0-rc.4 要求" "Node $1 被拒绝"
-    assert_eq "$( [ -e "$home/profiles/gate-$1" ] && echo yes || echo no )" "no" "Node $1 被拒时不建 profile"
+    assert_log_contains "node 版本不满足要求" "Node $1 被拒绝"
+    assert_eq "$([ -e "$home/profiles/gate-$1" ] && echo yes || echo no)" "no" "Node $1 被拒时不建 profile"
 }
 assert_node_rejected "24.16.0"
+assert_node_rejected "24.22.3"
 assert_node_rejected "25.0.0"
 assert_node_rejected "26.13.0"
-for okver in 24.22.3 26.13.1; do
+for okver in 26.13.1 26.15.1 27.0.0; do
     fake_node "$okver"
     if ! PATH="$gatebin:$fakebin:$PATH" DSH_HOME="$home" sh "$repo_root/scripts/install.sh" \
         --skip-dsh --skip-build --profile "gate-$okver" --plugins "$sample" --no-test-profile > "$lastlog" 2>&1; then
@@ -516,7 +517,7 @@ for okver in 24.22.3 26.13.1; do
         fail "Node $okver 应放行但退出非 0"
     fi
     cat "$lastlog" >> "$log"
-    assert_log_not_contains "node 版本不满足宿主" "Node $okver 放行"
+    assert_log_not_contains "node 版本不满足" "Node $okver 放行"
 done
 
 printf '[test-install] 全部 %s 项通过\n' "$checks"

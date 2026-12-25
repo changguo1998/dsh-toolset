@@ -28,7 +28,7 @@ pnpm run run:new-gen       # 人工验收：临时 DSH_HOME + 临时 profile 里
 
 构建序不写死包名：`scripts/pkg-order.sh <包名...>` 读各包 `package.json` 的 `@dsh-toolset/*` 依赖做拓扑分波，`scripts/test-parallel.sh` 与 `scripts/install.sh` 共用同一份逻辑。
 
-`test:tui` 直接转给 `pnpm -C TUI run test`，即 `node --test 'tests/*.test.ts'`；要按测试名过滤时，在 `TUI/` 目录下跑 `node --test --test-name-pattern '<正则>' 'tests/*.test.ts'`。2026-12-18 起全仓测试适配 Node 26 strip-only 类型擦除：21 包 `test` 脚本、`scripts/test-e2e.sh` 与测试子进程去掉已移除的 `--experimental-transform-types`，源码与用例中的构造器参数属性改为可擦除写法。全仓测试基线为 Node `v26.15.1`（`TEST_CACHE=0 pnpm run test`），Node 24.16 同样可运行；环境依赖与告警口径：`c-spawn` 真会话用例依赖本机 herdr socket（缺省 `$XDG_CONFIG_HOME/herdr/herdr.sock` 或 `~/.config/herdr/herdr.sock`，缺失时打印 `herdr-channel-missing` 跳过；验证时可用空 `XDG_CONFIG_HOME` 显式跳过）；`e2e` 需真宿主与本机模型网关，前置与实测状态见 `e2e/README.md`；`c-path` 真宿主对照用例在并行全量高负载下可能触发宿主 watcher 上限告警（inotify `ENOSPC`，本机 `fs.inotify.max_user_watches=65536`），单包复测 50/50 通过且无告警，属环境限制（见 `c-path/TASKS.md` 追记）。
+`test:tui` 直接转给 `pnpm -C TUI run test`，即 `node --test 'tests/*.test.ts'`；要按测试名过滤时，在 `TUI/` 目录下跑 `node --test --test-name-pattern '<正则>' 'tests/*.test.ts'`。2026-12-18 起全仓测试适配 Node 26 strip-only 类型擦除：21 包 `test` 脚本、`scripts/test-e2e.sh` 与测试子进程去掉已移除的 `--experimental-transform-types`，源码与用例中的构造器参数属性改为可擦除写法。全仓测试基线为 Node `v26.15.1`（`TEST_CACHE=0 pnpm run test`）；环境依赖与告警口径：`c-spawn` 真会话用例依赖本机 herdr socket（缺省 `$XDG_CONFIG_HOME/herdr/herdr.sock` 或 `~/.config/herdr/herdr.sock`，缺失时打印 `herdr-channel-missing` 跳过；验证时可用空 `XDG_CONFIG_HOME` 显式跳过）；`e2e` 需真宿主与本机模型网关，前置与实测状态见 `e2e/README.md`；`c-path` 真宿主对照用例在并行全量高负载下可能触发宿主 watcher 上限告警（inotify `ENOSPC`，本机 `fs.inotify.max_user_watches=65536`），单包复测 50/50 通过且无告警，属环境限制（见 `c-path/TASKS.md` 追记）。
 
 单个子包内直接运行各自的 `pnpm run check / build / test`（新代 TUI 只有这三个脚本，旧代的 `demo` / `bench` / `smoke:pty` 未随新代重建）。
 
@@ -41,7 +41,7 @@ scripts/install.sh          # profile 名默认 fff；默认安装 dsh 0.3.0-rc.
 scripts/install.sh --help   # 全部选项见 README.md「Wiring into a DSH profile」（README.zh.md「接入 DSH profile」）
 ```
 
-安装默认版本为 `dsh 0.3.0-rc.4`；脚本要求 Node `^24.22.3 || >=26.13.1`（与宿主一致），不满足时直接退出。`--dsh-version` 可覆盖版本；根与 21 包的 `engines.node` 已同步。
+安装默认版本为 `dsh 0.3.0-rc.4`；脚本要求 Node `>=26.13.1`（Node 26 基线），不满足时直接退出。`--dsh-version` 可覆盖版本；根与 21 包的 `engines.node` 已同步。
 
 本项目只用 TUI：agent 面走 profile 全局组合，**不配置 agent preset**（依据见 `docs/host/AGENT-COMPOSITION.md`），改组合落 profile 用户 patch。
 

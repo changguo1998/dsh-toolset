@@ -63,7 +63,7 @@ The repository root `package.json` delegates to all subpackages:
 ```sh
 pnpm run check   # type-check all subpackages (tsc --noEmit; same parallel scheduler as test)
 pnpm run build   # compile all subpackages to dist/ (parallel; topological waves via scripts/pkg-order.sh)
-pnpm run test    # run all subpackage tests in parallel (scripts/test-parallel.sh; Node 26 baseline, also runs on Node 24.16, see docs/DEVELOPMENT.md)
+pnpm run test    # run all subpackage tests in parallel (scripts/test-parallel.sh; Node 26 baseline, see docs/DEVELOPMENT.md)
 pnpm run test:tui          # TUI single-package test shortcut
 pnpm run check:docs        # document and comment standard check
 sh scripts/run-new-gen.sh  # manual acceptance: start the TUI in a temporary DSH_HOME + temp profile
@@ -81,7 +81,7 @@ scripts/install.sh                 # profile name defaults to fff; also creates 
 scripts/install.sh --help          # --profile/--profile-test/--no-test-profile/--mode/--plugins/--dsh-version/--skip-dsh/--skip-build/--force/--sync/--dry-run/--skip-verify
 ```
 
-Requires Node `^24.22.3 || >=26.13.1` (same as the bundled dsh `0.3.0-rc.4`); `scripts/install.sh` defaults to `--dsh-version 0.3.0-rc.4` and exits early on older Node versions.
+Requires Node `>=26.13.1` (Node 26 baseline); `scripts/install.sh` defaults to `--dsh-version 0.3.0-rc.4` and exits early on older Node versions.
 
 All 21 packages are in place, so the default (`--plugins all`) is usable; `--plugins <列表>` still selects a subset for partial installs.
 
