@@ -41,7 +41,7 @@ scripts/install.sh          # profile 名默认 fff；默认安装 dsh 0.3.0-rc.
 scripts/install.sh --help   # 全部选项见 README.md「Wiring into a DSH profile」（README.zh.md「接入 DSH profile」）
 ```
 
-安装默认版本为 `dsh 0.3.0-rc.4`；脚本要求 Node `>=26.13.1`（Node 26 基线），不满足时直接退出。`--dsh-version` 可覆盖版本；根与 21 包的 `engines.node` 已同步。
+安装默认版本为 `dsh 0.3.0-rc.4`；脚本要求 Node `>=26.13.1`（Node 26 基线；`.nvmrc` 固定 `26.15.1`），不满足时直接退出。`--dsh-version` 可覆盖版本；根与 21 包的 `engines.node` 已同步。
 
 本项目只用 TUI：agent 面走 profile 全局组合，**不配置 agent preset**（依据见 `docs/host/AGENT-COMPOSITION.md`），改组合落 profile 用户 patch。
 

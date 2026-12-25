@@ -35,7 +35,7 @@
 7. `src/context.ts`: 注入主通道 —— 运行时上下文快照注册。经 `ctx.get("systemPrompt")` 的 `context()` 注册 `{ name: "c-memory:retain", order: 130, text: () => 渲染正文, required: true }`, `order` 取内置 `SUBAGENT_DELEGATION`(120) 与 `HARNESS_SOURCE`(200) 之间, `required: true` 保证 `includeRuntimeContext` 关闭时该段仍投; 去重(与上一份快照深比较, 不变不重投)、变更时发新快照并声明取代旧版(含压缩摘要里的旧版)由宿主 `RuntimeContextProjection` 负责, 本包不自行投递、不调 `session.append` / `flush`。`systemPrompt` 面缺失时降级: 经 `cCascade.subscribe("agent/pre-step", "hook", …)` 折叠决策加 `subscribe("compaction/end", "notify", …)` 清「本步已投」标记, 并告警一次。
 8. `src/tools.ts` 与 `src/command.ts`: 工具与命令的声明与登记面, 自持结构类型, 不 `import` c-tool 与 c-command。
 9. `src/index.ts`: 服务面实现与 `apply`(注册服务面、快照注册或降级订阅、工具与命令登记, 记录全部卸载函数)。配置键四个: `root`(库根, 缺省 `DSH_HOME/c-memory`)、`limit`(检索条数, 缺省 20)、`injectMaxChars`(单条注入上限, 缺省 4000)、`enabled`(是否注入, 缺省开)。
-10. 依赖增补: 无。SQLite 用内置 `node:sqlite`(当时根 `engines` 为 Node >= 24.9.0; rc.4 起统一为 `^24.22.3 || >=26.13.1`, 仍内置 `node:sqlite`; 旧代 `memory-base` 同为无第三方依赖实现), 不引入 better-sqlite3 这类原生包, 故无安装任务。
+10. 依赖增补: 无。SQLite 用内置 `node:sqlite`(当时根 `engines` 为 Node >= 24.9.0; rc.4 起统一为 `^24.22.3 || >=26.13.1`; 2026-12-25 起统一为 `>=26.13.1`, 仍内置 `node:sqlite`; 旧代 `memory-base` 同为无第三方依赖实现), 不引入 better-sqlite3 这类原生包, 故无安装任务。
 11. 存续与缓存: 库句柄进程内缓存、随 ctx 释放关闭; 保持位只在内存, 降级路径的「本步已投」标记同样只在内存, 重启即空。
 
 ## 3. 实现步骤与顺序

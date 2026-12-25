@@ -8,6 +8,9 @@
     "@dsh-toolset/c-constrain": "link:/path/to/dsh-toolset/c-constrain",
     "@dsh-toolset/c-flow": "link:/path/to/dsh-toolset/c-flow"
   },
+  "engines": {
+    "node": ">=26.13.1"
+  },
   "dsh": {
     "profile": {
       "bundles": [

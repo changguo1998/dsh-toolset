@@ -25,6 +25,9 @@
     "@dsh-toolset/auto-approve": "link:../../auto-approve",
     "@dsh-toolset/tui": "link:../../TUI"
   },
+  "engines": {
+    "node": ">=26.13.1"
+  },
   "dsh": {
     "profile": {
       "bundles": [

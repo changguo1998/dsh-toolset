@@ -81,7 +81,7 @@ scripts/install.sh                 # profile name defaults to fff; also creates 
 scripts/install.sh --help          # --profile/--profile-test/--no-test-profile/--mode/--plugins/--dsh-version/--skip-dsh/--skip-build/--force/--sync/--dry-run/--skip-verify
 ```
 
-Requires Node `>=26.13.1` (Node 26 baseline); `scripts/install.sh` defaults to `--dsh-version 0.3.0-rc.4` and exits early on older Node versions.
+Requires Node `>=26.13.1` (Node 26 baseline; `.nvmrc` pins `26.15.1`); `scripts/install.sh` defaults to `--dsh-version 0.3.0-rc.4` and exits early on older Node versions.
 
 All 21 packages are in place, so the default (`--plugins all`) is usable; `--plugins <列表>` still selects a subset for partial installs.
 

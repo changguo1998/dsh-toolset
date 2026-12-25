@@ -15,6 +15,9 @@
     "@dsh-toolset/c-run": "link:../../c-run",
     "@dsh-toolset/c-flow": "link:../../c-flow"
   },
+  "engines": {
+    "node": ">=26.13.1"
+  },
   "dsh": {
     "profile": {
       "bundles": [

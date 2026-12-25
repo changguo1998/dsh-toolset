@@ -5,6 +5,8 @@
 > 过期条件：出现下一版宿主 tag 时由新对照文档接替；实装升级后同步刷新本文状态与 `HOST-PACKAGES.md`
 > 实装注记（2026-12-18）：`dsh 0.3.0-rc.4` 已装于 Node `v26.15.1` 并切换为 fnm 默认环境；c-tool 适配、安装脚本默认版本/Node 门槛、根 devDep 与锁、21 包 engines、安装脚本测试与文档回写已完成（见 §5.3）；真实 `fff` / `fff-test` 已同步并在 15:54 重启验收，工具面与门禁正常，临时 `tmp/` 与测试 tmux 会话已清理。2026-12-18 文档复核已补齐 `DSH-CTX-API.md` / `AGENT-COMPOSITION.md` / 旧升级文档注记与 `HOST-PACKAGES.md` 全量重生成；TUI `/tools`、`/fork` 已于 2026-12-19 适配（见 §5.3 第 12–13 行）；Node 26 全仓测试基础设施已适配（见 §5.3 第 8 行）；D4 `apply_patch` 裁定与 profile 配置核对已于 2026-12-19 完成（见 §5.3 第 9 行）。2026-12-20 更新：08:32 已将 21 包同步到真实 `fff` 快照与 `fff-test` link 并重启；08:35 起新会话 `tui-mxv47brq-2d90xz5q`，`/tools` 真机验收通过；`/fork` 真机验收发现 live 子会话 `/session` 不可切，已以 `04c5971a` 修复（2026-12-20 08:59 同步 21 包并重启；见 §5.3 第 17 行）；真机验收余项核验与 `/config` 文案修正见 §5.3 第 18 行；`time-context` 折叠见第 19 行，TUI bundle 挂载与 09:03 同步见第 20 行；09:05 重启后两项真机验收通过（`time-context` 注入并在界面显示提示行；`/fork` → `/session` 切换子会话正常）；TUI 历史与日志读取迁移 live `Session.readEvents()` 见 §5.3 第 21 行；2026-12-20 隔离真宿主验证完成（c-flow 正常 / 失败路径、c-push、c-boundary、c-constrain、c-cascade、origin side/rewind、TUI 界面），结果见 §5.3 第 22 行；其中 c-flow workflow 失败归类缺陷登记于 `docs/BACKLOG.md` §1（§3.3 第 6 条）；2026-12-20 随后修复 c-flow 失败归类与 `value` 摘要、四包 logger 告警出口与 TUI / c-flow / c-push / c-channel 的 side 排除三项并关闭（见 §5.3 第 23 行与完成索引第 102 条），真实 profile 未同步、未重启。全部对照以 `dsh-v0.2.2-rc.5` 与 `dsh-v0.3.0-rc.4` 两个 tag 为准。官方 clone 的 `master` 比 rc.4 多 258 个未发版提交，单独列于 §6，不并入 rc.4 结论。
 
+> 后续状态（2026-12-25）：本仓 Node 门槛、根 / 21 包 `engines.node` 与 3 个 profile 已统一为 `>=26.13.1`，`.nvmrc` 固定 `26.15.1`，`@types/node` 升到 `^26.6.6`；宿主 `0.3.0-rc.4` 自身要求仍为 `^24.22.3 || >=26.13.1`，下文旧记录按当时口径保留。
+
 ## 0. 版本与来源
 
 1. 对比源：官方 clone `~/GithubRepos/deepseek-harness`，tag `dsh-v0.2.2-rc.5..dsh-v0.3.0-rc.4`。核对时间 2026-12-18。
