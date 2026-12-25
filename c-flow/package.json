@@ -20,7 +20,7 @@
     "@dsh-toolset/c-run": "link:../c-run"
   },
   "devDependencies": {
-    "@types/node": "^24.13.3",
+    "@types/node": "^26.6.6",
     "typescript": "^5.9.3"
   },
   "files": [
